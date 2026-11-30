@@ -49,7 +49,9 @@ conditions, deadlines and links.
 
 ## Layer 4: run time
 
-**Guided pages.** `app/selectors/state.py` adapts the `TopicFlow` graph and stored facts into the shared state projection. Every authored question group participates according to its conditions. The page renders the next unfinished component through `app/topic_flow/rows.py` and provides navigation to all applicable components. Saving writes reviewed facts through the reducer; Continue records the displayed content signature. Hidden answers stay stored and reappear when their conditions apply again.
+**Shared state.** [`state/`](../../litigant_portal/state/README.md) owns domain models, queries, rules, transitions, projection, persistence, and Docassemble mapping. HTTP handlers and presentation stay in the application layer.
+
+**Guided pages.** `state/selectors.py` adapts the `TopicFlow` graph and stored facts into the shared state projection. Every authored question group participates according to its conditions. The page renders the next unfinished component through `app/topic_flow/rows.py` and provides navigation to all applicable components. Saving writes reviewed facts through the reducer; Continue records the displayed content signature. Hidden answers stay stored and reappear when their conditions apply again.
 
 **Chat.** The assistant (`agents/assistant.py`) separates shared instructions and court sources from the identity prompt. `LoadTopicFlow` selects the thread's active flow and refreshes the identity prompt with its projected guidance, applicable facts, and progress. `RecordFact` writes unreviewed facts through the same reducer and requests another refresh. `ReviewFacts` displays applicable answers for human confirmation.
 

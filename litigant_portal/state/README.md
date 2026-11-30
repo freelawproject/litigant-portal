@@ -1,82 +1,46 @@
 # State reduction and projection
 
-This package owns state models, queries, validation, transitions, computed progress, persistence, and the Docassemble handoff. Application services own identity resolution and account lifecycle orchestration; HTTP handlers and presentation stay in the application.
+`state/` gives chat, guided pages, review, and document prefill one set of decisions about a person's case. Facts and viewing history are stored; applicability, progress, forms, and deadlines are computed. Adding a court flow changes its authored rules; adding a consumer reuses the projection. A future model backend can implement these same boundaries.
 
-The current checkpoint includes the domain layer, shared corpus conditions, stored-row adapters, guided selection and Continue actions, chat integration, and corpus cleanup. The optional System One backend is scaffolded only. The single `0038_state` migration, local database rebuild, and corpus sync are verified. Test consolidation and end-to-end verification remain.
+## Ownership
 
-## Contract
+| Module                        | Responsibility                                                                      |
+| ----------------------------- | ----------------------------------------------------------------------------------- |
+| `models.py`                   | Fact, flow, form, and viewing models; retains Django's `app` label and table names. |
+| `types.py`, `rules.py`        | Validated snapshots, actions, conditions, and value rules.                          |
+| `reducer.py`, `projector.py`  | Pure state transitions and computed guidance.                                       |
+| `selectors.py`, `services.py` | Database reads, adapters, locked writes, and identity-state merge/reset.            |
+| `docassemble.py`              | Session client, explicit prefill mapping, and lifecycle placeholder.                |
+| `system_one.py`               | Optional reducer/projector placeholders.                                            |
 
-`reduce(current_state, action)` returns an independent `StateType`. It does not query the database, read the clock, call a model, or mutate either input.
+HTTP, templates, formatting, and account lifecycle orchestration stay in `app/`. State types describe function inputs and results; Django models store durable records.
 
-The Pydantic contracts reject unknown fields and carry explicit actor authority:
+## Writes
 
-| Action                   | Authority          | Result                                                                             |
-| ------------------------ | ------------------ | ---------------------------------------------------------------------------------- |
-| `SetFactsActionType`     | Human or assistant | Save or clear the supplied facts. Changed assistant values require human review.   |
-| `ConfirmFactsActionType` | Human              | Confirm named, nonempty facts last changed at or before the review card's `as_of`. |
-| `MarkViewedActionType`   | Human              | Record a component signature within the snapshot's selected flow.                  |
+`reduce(current_state, action)` returns an independent snapshot without database access, clock reads, or input mutation:
 
-An unchanged fact retains its timestamp, existing evidence, and confirmation. It can gain missing evidence or explicit human confirmation. A cleared value removes its evidence. Viewing history never changes fact values or confirmation.
+- `SetFactsActionType`: human or assistant saves/clears supplied facts. Changed assistant values require review; human saves confirm them.
+- `ConfirmFactsActionType`: human-only confirmation of nonempty values last changed no later than the card's `as_of`.
+- `MarkViewedActionType`: human-only recording of a component signature within one flow.
 
-## Application boundary
+Unchanged values retain timestamps, existing evidence, and confirmation; they can gain missing evidence or human confirmation. Clearing removes evidence. Viewing never confirms facts.
 
-`state/services.py` owns the shared write boundary:
+Services lock the identity, read a snapshot, validate the action, reduce, and persist changed fields. Django supplies persisted timestamps. Confirmation reprojects under that lock using the card's flow. Identity merge preserves existing target answers and views; reset clears them.
 
-- `variable_answer_set` and `variable_answer_set_many` preserve the existing single-write and atomic-batch interfaces.
-- `variable_answers_record` accepts the assistant's valid facts in one batch. `RecordFact` reports invalid siblings separately; the service cannot accept human confirmation authority.
-- `variable_answer_confirm` requires the review card's flow and reprojects under the identity lock. It retains the timestamp guard and confirms only answers in currently applicable question groups. Cards with missing or unavailable flow context require a fresh review.
-- `topic_flow_section_viewed` records a server-resolved component reference and signature for a human Continue action. The HTTP caller must establish applicability before invoking it.
+## Reads
 
-The service locks the identity before reading its snapshot, validates the action against current glossary rows, invokes the reducer, and persists changed fields only. Django assigns persisted answer timestamps; the next snapshot reads those timestamps rather than reusing the reducer's in-memory result.
+`project(state, court_rules, time_context, limit=1)` takes a flow-scoped snapshot, authored rules, and explicit local date. It returns applicable components and questions, missing/unconfirmed answers, forms, deadlines, and the next N unfinished components in authored order. Python candidates have no fit score.
 
-`FlowViewState` stores viewing history by identity and flow. State services transfer answers and views during identity merging, preserving the target's existing rows, and clear them during reset. Application identity services own the surrounding locks, transactions, and identity deletion.
+Required answers need human confirmation. Optional questions can be skipped. Information and output components finish when their content signature is viewed. Changed guidance, questions, forms, or deadlines invalidate that signature. Empty question groups and outputs are omitted; an available interview keeps its packet visible.
 
-## Docassemble
+Conditions use `{variable, value}`, optional `operator`, and nested `all`, `any`, or `not`. Variables retain `asked_when`; components use `when`; checkbox mappings retain `checked_when`. Missing or cleared prerequisites stay unknown under negation. Hidden answers retain values, evidence, review, and timestamps for later restoration.
 
-`state/docassemble.py` owns the existing session client and explicit prefill mapping. HTTP redirects and fallback handling stay in the application view. `docassemble.request_interview` remains an intentional no-op lifecycle boundary; it creates no session, operation result, or completion status.
+Guided GET/POST requests select or revisit components, reject stale signatures, and save only submitted applicable fields. Valid siblings can save alongside errors. Chat refreshes its projection each turn and after relevant tools, with a fixed turn date. Stored prompt snapshots mask private values and derived dates; shared prompt artifacts contain no identity projection.
 
-## System One
+## Integration and verification
 
-`system_one.reduce` and `system_one.project` are no-op placeholders with the same inputs as their Python counterparts. Both return `None`, perform no model calls, and leave their inputs unchanged. They are not wired into the application; Python reduction and projection remain active. Implementing the model backend and its validated result contracts is deferred.
+Docassemble receives explicitly mapped, applicable, reviewed answers with values unchanged. HTTP fallback handling stays in the view. `request_interview` is an unused lifecycle no-op. `system_one.reduce/project` also return `None` and are unwired; Python remains active.
 
-## Conditions
+`0038_state` follows `0037`; corpus sync restores condition definitions after schema replacement. This migration targets the disposable development database and performs no legacy data conversion.
 
-`types.ConditionType` accepts `{variable, value}` comparisons with an optional `operator` (`equals` by default, or `not_equals`), and nested `all`, `any`, and `not` expressions. `condition_matches` returns true only for a satisfied condition. Missing or cleared prerequisites remain unknown under negation; they do not satisfy `not_equals`.
-
-Variables retain `asked_when`, components and packet entries use `when`, and checkbox mappings retain `checked_when`. Corpus validation checks every nested comparison against the glossary and stores these expressions as JSON. Conditional pages must place their prerequisites on earlier pages.
-
-`applicable_facts` evaluates prerequisites before dependents. Hidden answers stay stored with their evidence, review status, and timestamps. The projector excludes them from current requirements and outputs; restoring a matching condition makes them available again.
-
-## Projection
-
-`project(state, court_rules, time_context, limit=1)` accepts a flow-scoped snapshot, validated rules, and the explicit local calendar date. Components arrive in authored layout order. Their `content` is authored source text, including question wording and choices, supplied by the selector; candidates reference that content by component ID.
-
-`state/selectors.py` adapts already-loaded answer rows into snapshots and the prefetched flow graph into court rules. The write service uses the snapshot adapter inside its existing identity lock. The rules adapter includes every authored interview page and preserves layout order, conditions, question wording, forms, and deadline metadata without embedding identity answers.
-
-The result contains applicable variables in question order, answered and unconfirmed variables, missing required answers, applicable components with completion and `can_continue` status, selected form references, resolved deadlines, and the next N unfinished components. Python candidates have no fit score. Empty question groups, packets without forms or an available interview, and calendars without applicable deadlines are omitted.
-
-Required questions remain unfinished until answered and confirmed. Optional questions can be skipped by viewing the component. Information and output components finish when their current content signature is viewed. Signatures incorporate authored content, applicable question definitions, selected forms, and computed deadlines, so a previously viewed output can become unfinished when its contents change.
-
-The projector leaves its inputs unchanged and never records a view or confirms a fact. A flow mismatch or nonpositive candidate limit is rejected. Deadline calculation now lives here; application display formatting stays in `app/topic_flow/deadlines.py`.
-
-The guided view displays projected candidates and links to every applicable component for revisiting. Saving accepts only that component's applicable questions and preserves valid siblings when another answer fails validation. Continue records the displayed content signature, rejects stale content, and cannot bypass required answers or their confirmation. Optional questions may be skipped. The calendar download uses the same projected deadlines as the page. These paths reuse the existing forms and work through ordinary GET and POST requests.
-
-The assistant's identity prompt contains the active flow's projected guidance, facts, forms, deadlines, and progress. It refreshes each turn and after `LoadTopicFlow` or a fact change, using the turn's fixed local date. The stored snapshot masks private fact values and dates derived from private facts. Shared prompt artifacts contain no identity projection. Successful historical `LoadTopicFlow` payloads are replaced only in the outgoing model context; stored history stays intact, and citation diagnostics inspect the actual model request.
-
-`ReviewFacts`, the active-flow briefcase, and Docassemble prefill use projected answers. Prefill additionally requires human confirmation. The briefcase follows the displayed chat thread, verifies thread ownership, and ignores late responses for a different thread. Hidden answers remain stored so changing a condition can reveal them again.
-
-Both North Dakota name-change flows place conviction details in their own question group, conditional on the existing criminal-history answer. General criminal-history guidance remains unconditional. Fee-waiver answers select the additional packet form, and the standard flow computes the publication waiting date. The retired `on_page` flag is absent from the application schema and corpus; every question group uses projected applicability.
-
-## Verification
-
-Run the domain tests without a database:
-
-```sh
-uv run --no-sync pytest -c /dev/null --noconftest -p no:django \
-  litigant_portal/app/tests/test_state_reducer.py \
-  litigant_portal/app/tests/test_state_rules.py \
-  litigant_portal/app/tests/test_state_projector.py \
-  litigant_portal/app/tests/test_topic_flow_deadlines.py
-```
-
-These checks make no database or model calls. Full application verification remains part of final assembly.
+Run `make test` with the local stack running. The [evaluation tests](../app/tests/test_agent_eval_runtime.py) and [interview-mapping checks](../app/tests/test_corpus_interview_mapping.py) also need a full checkout outside Docker. Automated tests use no live models. Browser and live Docassemble verification remain pending.
