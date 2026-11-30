@@ -14,6 +14,7 @@ order: 0
 # is no summary block.
 layout:
   - overview
+  - other_ways
   - filing_fee
   - criminal_history
   - where_to_file
@@ -25,6 +26,7 @@ layout:
   - form_gotchas
   - hearing
   - objections
+  - second_declaration
   - calendar
   - contacts
   - resources
@@ -67,6 +69,15 @@ sections:
       - Background check: The judge may require a criminal history check. This can take several weeks, so it helps to ask early.
 
       This process follows North Dakota Century Code Chapter 32-28, linked in the resources at the end of this page.
+
+  - id: other_ways
+    heading: 'You may not need to go to court'
+    content: |
+      North Dakota has three ways to change an adult's name: a marriage certificate, a divorce decree, or the court process on this page. Check the first two before you start.
+
+      Marriage certificate: if you married in North Dakota, your marriage certificate can change your name. It must show each spouse's full name before and after the marriage, and be signed by two witnesses and the person who performed the ceremony. If yours does, you can show it directly to the places where you want to change your name. The County Recorder in the county that issued your marriage license can tell you more. The court locator in the contacts at the end of this page lists each County Recorder.
+
+      Divorce decree: if you asked for a name change in your divorce and the judge granted it, your divorce decree says so and states your new name. You don't need to start a separate case.
 
   - id: filing_fee
     heading: 'Filing fee'
@@ -139,6 +150,10 @@ sections:
       - Only the judge signs the Proposed Order.
       - The Confidential Information Form is sealed and stays out of the public file. A copy must be attached to every certified copy of your Order, or North Dakota Vital Records will reject your updates later. Keep copies.
       - If you published, the newspaper's Affidavit or Declaration of Publication is filed with everything else. Without it, the court has nothing showing the 30-day requirement was met.
+      - The Declaration asks for your reasons for the change. The judge must find a proper and reasonable cause before granting it.
+      - Your full date of birth goes only on the Confidential Information Form. The Declaration and the Order show only your birth year.
+      - Check that your current name and your new name are spelled exactly right on every form, and that your address is correct.
+      - Make a copy of every document you file, for your own records.
 
   - id: hearing
     heading: 'Will there be a hearing?'
@@ -150,9 +165,24 @@ sections:
     content: |
       During the 30 days after publication, someone may serve a written objection to your name change on you. If that happens, keep a copy for your records and file the original along with your other documents. The clerk will tell you how the judge wants it handled from there.
 
+  - id: second_declaration
+    heading: 'If the court asks for a background check or a report on objections'
+    content: |
+      After you file, the court may send you a notice asking you to do one or both of these:
+      - Get a criminal history records check.
+      - Wait 30 calendar days after your notice was published, then tell the court whether anyone objected.
+
+      You answer with a separate form: the Declaration of Petitioner: Criminal History Records Checks and/or Objections. It is not in the packet on this page. You can find it on the North Dakota name change page linked in the resources at the end of this page.
+
+      On it you give the date of the court's notice and what it asked you to do, the date you requested your background check, and whether you received any objections. If your background check has not arrived yet, you can ask the court to hold your file open until it does. Attach the original of each objection you received, and keep a copy of each one.
+
+      You sign this form under penalty of perjury, so everything in it must be true. File the original with the clerk in the county where your case is filed, and keep a copy.
+
   - id: after_order
     heading: 'After the judge signs your Order'
     content: |
+      Your name is not changed until the judge signs the Order granting your name change. If the judge grants it, you receive a copy of the signed Order.
+
       Ask the clerk for at least three certified copies of your Order. Certified copies cost $10 for the first and $5 for each additional copy requested at the same time, and each one needs the Confidential Information Form attached.
 
       Then update your records in this order, because each step verifies against the one before it: Social Security Administration first, then the North Dakota DMV, then your passport, then financial accounts, your employer and health insurance, your home title, and voter registration.
