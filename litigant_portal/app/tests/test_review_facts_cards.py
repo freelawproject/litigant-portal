@@ -52,7 +52,6 @@ def _data(**overrides):
         "as_of": AS_OF,
         "all_reviewed": False,
         "interview_available": True,
-        "page_url": GUIDE_URL,
         **TRACK,
     }
     data.update(overrides)

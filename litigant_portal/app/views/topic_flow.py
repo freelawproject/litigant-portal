@@ -58,19 +58,20 @@ def topic_flow(request, court, topic, role):
     """The guided page at the full address /t/{court}/{topic}/{role}/.
 
     A topic with one enabled flow lives at its short address, so a GET here
-    redirects there permanently, whatever the role: the current flow's own
-    address, and a removed or disabled flow's, so links saved before a
-    merge still land (#1283). A POST for the current flow is still served,
-    so a page loaded before the move doesn't lose its answers.
+    redirects there, whatever the role: the current flow's own address, and
+    a removed or disabled flow's, so links saved before a merge still land
+    (#1283). The redirect is temporary, since the topic may gain a second
+    flow, and keeps the query string.
+
+    A POST is never redirected, since that would drop the answers with no
+    message: the current flow's is served, so a page loaded before the
+    move still saves, and a removed flow's gets the usual 404.
     """
     sole = topic_flow_row_sole_find(court, topic)
-    if sole is not None and not (
-        request.method == "POST" and role == sole.slug
-    ):
-        return redirect(
-            reverse("pages:topic", kwargs={"court": court, "topic": topic}),
-            permanent=True,
-        )
+    if sole is not None and request.method in ("GET", "HEAD"):
+        url = reverse("pages:topic", kwargs={"court": court, "topic": topic})
+        query = request.META.get("QUERY_STRING")
+        return redirect(f"{url}?{query}" if query else url)
     return _topic_flow_page(request, court, topic, role)
 
 

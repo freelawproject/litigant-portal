@@ -414,9 +414,28 @@ def test_flow_urls_of_a_single_flow_topic_redirect_to_the_topic_url(
 ):
     # The current flow, a disabled one, and one that was never there all
     # land on the one address, so links saved before a merge still work.
+    # A 302, not a 301: a browser keeps a 301, and the topic may gain a
+    # second flow later, when the short address stops serving it.
     response = client.get(f"/t/{COURT}/{SOLE_TOPIC}/{role}/")
-    assert response.status_code == 301
+    assert response.status_code == 302
     assert response["Location"] == SOLE_URL
+
+
+@pytest.mark.postgres
+def test_redirect_to_the_topic_url_keeps_the_query_string(client, synced):
+    response = client.get(f"/t/{COURT}/{SOLE_TOPIC}/old/?utm_source=court")
+    assert response["Location"] == f"{SOLE_URL}?utm_source=court"
+
+
+@pytest.mark.postgres
+def test_post_to_a_disabled_flow_of_a_single_flow_topic_is_404(client, synced):
+    # A redirect would turn the POST into a GET and drop the answers with
+    # no message; a 404 at least says they were not saved.
+    response = client.post(
+        f"/t/{COURT}/{SOLE_TOPIC}/old/", {"first_name": "Ada"}
+    )
+    assert response.status_code == 404
+    assert not VariableAnswer.objects.exists()
 
 
 @pytest.mark.postgres

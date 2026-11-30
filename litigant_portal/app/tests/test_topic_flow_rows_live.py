@@ -9,10 +9,12 @@ and contacts files (#1017). The Python-built corpus tests live in
 """
 
 import re
+from collections import Counter
 
 import pytest
 
 from litigant_portal.app.models import UserIdentity, Variable, VariableAnswer
+from litigant_portal.app.selectors.corpus import corpus_load_topics
 from litigant_portal.app.selectors.topic_flow import (
     topic_flow_list,
     topic_flow_url,
@@ -42,10 +44,18 @@ def test_every_live_flow_renders_with_an_anchor_per_section_key(
     flows = topic_flow_list()
     assert flows
 
+    court_of = {topic: court for court, topic in corpus_load_topics()}
+    flow_count = Counter(flow.topic.slug for flow in flows)
+
     for flow in flows:
         # The flow's own address: the short topic one when it is its
-        # topic's only enabled flow (#1283).
-        url = topic_flow_url(flow)
+        # topic's only enabled flow (#1283). Built here from the corpus,
+        # not by the helper under test, then checked against it.
+        topic = flow.topic.slug
+        url = f"/t/{court_of[topic]}/{topic}/"
+        if flow_count[topic] > 1:
+            url += f"{flow.slug}/"
+        assert topic_flow_url(flow) == url
         response = client.get(url)
         assert response.status_code == 200, url
         anchors = re.findall(
