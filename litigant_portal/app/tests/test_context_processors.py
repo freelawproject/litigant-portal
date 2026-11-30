@@ -13,7 +13,7 @@ from litigant_portal.app.context_processors import app_meta, court_branding
 from litigant_portal.app.models import Site, Topic, TopicFlow
 from litigant_portal.app.selectors import corpus
 from litigant_portal.app.selectors.corpus import corpus_load_courts
-from litigant_portal.app.services.topic_flow import topic_create
+from litigant_portal.state.services import topic_create
 
 
 class AppMetaTests(SimpleTestCase):

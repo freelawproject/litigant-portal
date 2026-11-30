@@ -34,11 +34,6 @@ from litigant_portal.app.selectors.user import (
     user_tier,
 )
 from litigant_portal.app.services.site import site_update
-from litigant_portal.app.services.topic_flow import (
-    topic_create,
-    topic_delete,
-    topic_update,
-)
 from litigant_portal.app.services.user import (
     user_active_set,
     user_create,
@@ -55,6 +50,11 @@ from litigant_portal.app.views.utils import (
     role_value,
 )
 from litigant_portal.state.selectors import topic_get, topic_list
+from litigant_portal.state.services import (
+    topic_create,
+    topic_delete,
+    topic_update,
+)
 
 USERS_PER_PAGE = 20
 

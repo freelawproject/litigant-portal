@@ -20,12 +20,12 @@ from litigant_portal.agents.assistant import LitigantAssistant
 
 TOOLS_DIR = Path(inspect.getsourcefile(LitigantAssistant)).parent / "tools"
 FORBIDDEN = re.compile(r"reviewed\s*=\s*True|variable_answer_confirm")
-# The batch write has no reviewed argument; validation performs no writes.
+# The assistant batch write has no reviewed argument.
 # Anything else from the services module, or any
 # ORM write, could set reviewed by a path the regex above does not see
 # (``reviewed=flag``, ``.update(reviewed=...)``).
-ANSWER_SERVICES = "litigant_portal.app.services.topic_flow"
-ALLOWED_SERVICE_NAMES = {"variable_answers_record", "variable_value_validate"}
+ANSWER_SERVICES = "litigant_portal.state.services"
+ALLOWED_SERVICE_NAMES = {"variable_answers_record"}
 ORM_WRITE_METHODS = {
     "save",
     "update",

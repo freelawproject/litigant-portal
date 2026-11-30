@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
+from datetime import date, datetime
 from graphlib import TopologicalSorter
 from typing import assert_never
 
+from django.core.exceptions import ValidationError
 from pydantic import JsonValue, TypeAdapter
 
 from litigant_portal.state.types import (
@@ -115,3 +117,47 @@ def _evaluate(
             return None if value is None else not value
         case _:
             assert_never(condition)
+
+
+def variable_value_validate(
+    *, data_type: str, choices: list[dict] | None, value: JsonValue
+) -> JsonValue:
+    """
+    Check a raw value against a variable's data_type and choices.
+
+    The one place that decides whether a value is legal, for both the
+    answer-writing path and the corpus loader. No ORM access or Django
+    initialization is needed. ``choices`` contains stored {value, label}
+    dicts. Returns the value unchanged when valid; None always passes (it
+    clears the answer). Raises ValidationError otherwise, worded as a
+    fragment so callers can embed it in a fuller sentence.
+    """
+    if value is None:
+        return None
+
+    if data_type == "number":
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise ValidationError("must be a number")
+    elif data_type == "boolean":
+        if not isinstance(value, bool):
+            raise ValidationError("must be true or false")
+    elif data_type in ("date", "datetime"):
+        parser = (
+            date.fromisoformat
+            if data_type == "date"
+            else datetime.fromisoformat
+        )
+        try:
+            parser(value)
+        except (TypeError, ValueError) as exc:
+            raise ValidationError(
+                f"must be an ISO {data_type} string"
+            ) from exc
+    elif data_type == "choice":
+        values = [c["value"] for c in choices or []]
+        if value not in values:
+            raise ValidationError(f"must be one of {values}")
+    elif not isinstance(value, str):
+        raise ValidationError("must be a string")
+
+    return value

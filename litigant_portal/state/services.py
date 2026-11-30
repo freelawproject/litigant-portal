@@ -1,28 +1,31 @@
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 
-from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
 from django.utils.text import slugify
+from pydantic import JsonValue
 
 from litigant_portal.app.cache import (
     COURT_SWITCHER_CHOICES_CACHE_KEY,
     TOPIC_FLOW_LIST_CACHE_KEY,
     TOPIC_LIST_CACHE_KEY,
 )
-from litigant_portal.app.models import (
+from litigant_portal.app.models import UserIdentity
+from litigant_portal.app.services.utils import busts_cache
+from litigant_portal.state.models import (
     FlowViewState,
     Topic,
     TopicFlow,
-    UserIdentity,
     Variable,
     VariableAnswer,
 )
-from litigant_portal.state.models import VariableDataType
 from litigant_portal.state.reducer import reduce
-from litigant_portal.state.rules import applicable_facts
+from litigant_portal.state.rules import (
+    applicable_facts,
+    variable_value_validate,
+)
 from litigant_portal.state.selectors import state_snapshot
 from litigant_portal.state.types import (
     ActionType,
@@ -31,8 +34,6 @@ from litigant_portal.state.types import (
     MarkViewedActionType,
     SetFactsActionType,
 )
-
-from .utils import busts_cache
 
 
 def _topic_unique_slug(*, title: str) -> str:
@@ -50,7 +51,9 @@ def _topic_unique_slug(*, title: str) -> str:
     COURT_SWITCHER_CHOICES_CACHE_KEY,
 )
 def topic_create(**fields) -> Topic:
-    """Create a topic, appended to the display order."""
+    """
+    Create a topic, appended to the display order.
+    """
     last = Topic.objects.aggregate(m=Max("order"))["m"]
     return Topic.objects.create(
         slug=_topic_unique_slug(title=fields["title"]),
@@ -65,7 +68,9 @@ def topic_create(**fields) -> Topic:
     COURT_SWITCHER_CHOICES_CACHE_KEY,
 )
 def topic_update(*, topic: Topic, **fields) -> Topic:
-    """Update a topic's editable fields."""
+    """
+    Update a topic's editable fields.
+    """
     for name, value in fields.items():
         setattr(topic, name, value)
     topic.save(update_fields=[*fields, "updated_at"])
@@ -79,48 +84,6 @@ def topic_update(*, topic: Topic, **fields) -> Topic:
 )
 def topic_delete(*, topic: Topic) -> None:
     topic.delete()
-
-
-def variable_value_validate(*, data_type: str, choices: list, value):
-    """Check a raw value against a variable's data_type and choices.
-
-    The one place that decides whether a value is legal, for both the
-    answer-writing path and the corpus loader (``_variable_value_problem``
-    in selectors/corpus.py adapts this to a message string). Pure and
-    DB-free. ``choices`` is the stored shape, a list of {value, label}
-    dicts. Returns the value unchanged when valid; None always passes (it
-    clears the answer). Raises ValidationError otherwise, worded as a
-    fragment so callers can embed it in a fuller sentence.
-    """
-    if value is None:
-        return None
-
-    if data_type == VariableDataType.NUMBER:
-        if isinstance(value, bool) or not isinstance(value, int | float):
-            raise ValidationError("must be a number")
-    elif data_type == VariableDataType.BOOLEAN:
-        if not isinstance(value, bool):
-            raise ValidationError("must be true or false")
-    elif data_type in (VariableDataType.DATE, VariableDataType.DATETIME):
-        parser = (
-            date.fromisoformat
-            if data_type == VariableDataType.DATE
-            else datetime.fromisoformat
-        )
-        try:
-            parser(value)
-        except (TypeError, ValueError) as exc:
-            raise ValidationError(
-                f"must be an ISO {data_type} string"
-            ) from exc
-    elif data_type == VariableDataType.CHOICE:
-        values = [c["value"] for c in choices or []]
-        if value not in values:
-            raise ValidationError(f"must be one of {values}")
-    elif not isinstance(value, str):
-        raise ValidationError("must be a string")
-
-    return value
 
 
 @dataclass(frozen=True)
@@ -239,9 +202,9 @@ def _state_apply(
 
 def variable_answer_set(
     *,
-    identity,
+    identity: UserIdentity,
     variable: Variable,
-    value,
+    value: JsonValue,
     reviewed: bool = False,
     evidence: dict[str, str | None] | None = None,
 ) -> VariableAnswer:
@@ -268,9 +231,10 @@ def variable_answer_set(
 
 
 def variable_answer_confirm(
-    *, identity, names: list[str], as_of: datetime
+    *, identity: UserIdentity, names: list[str], as_of: datetime
 ) -> int:
-    """Mark an identity's answers to ``names`` as human-reviewed.
+    """
+    Mark an identity's answers to ``names`` as human-reviewed.
 
     ``as_of`` is when the surface the person confirmed from read the
     answers; a row written after it shows a value the person never saw,
@@ -292,7 +256,10 @@ def variable_answer_confirm(
 
 
 def variable_answer_set_many(
-    *, identity, values: dict, reviewed: bool = False
+    *,
+    identity: UserIdentity,
+    values: dict[str, JsonValue],
+    reviewed: bool = False,
 ) -> int:
     """
     Upsert answers keyed by variable name; return how many were processed.
@@ -356,3 +323,35 @@ def topic_flow_section_viewed(
             actor="human", component_id=component_id, signature=signature
         ),
     )
+
+
+def identity_state_merge(
+    *, source_identity: UserIdentity, target_identity: UserIdentity
+) -> int:
+    """
+    Transfer answers and flow views, preserving the target's existing rows.
+
+    The account's answers win so anonymous values cannot replace confirmed
+    facts used to prefill court forms.
+    The identity service holds both owner locks in its transaction and
+    deletes the source afterward. Conflicting source rows stay on that
+    identity and are removed by cascade. Return the number of answers moved.
+    """
+    answered = set(
+        target_identity.variable_answers.values_list("variable_id", flat=True)
+    )
+    moved = source_identity.variable_answers.exclude(
+        variable_id__in=answered
+    ).update(identity=target_identity)
+    source_identity.flow_views.exclude(
+        flow_id__in=target_identity.flow_views.values("flow_id")
+    ).update(identity=target_identity)
+    return moved
+
+
+def identity_state_reset(*, identity: UserIdentity) -> None:
+    """
+    Clear answers and flow views within the caller's locked identity reset.
+    """
+    identity.variable_answers.all().delete()
+    identity.flow_views.all().delete()

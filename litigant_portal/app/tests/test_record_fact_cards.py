@@ -15,7 +15,7 @@ from django.test import Client
 from litigant_portal.agents.tools.record_fact import RecordFact
 from litigant_portal.app.models import ChatThread, UserIdentity, Variable
 from litigant_portal.app.services.chat_engine import chat_message_create
-from litigant_portal.app.services.topic_flow import variable_answer_set
+from litigant_portal.state.services import variable_answer_set
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
 

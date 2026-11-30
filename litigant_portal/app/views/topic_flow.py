@@ -16,11 +16,6 @@ from django.views.csrf import csrf_failure as _django_csrf_failure
 from django.views.decorators.http import require_http_methods, require_POST
 
 from litigant_portal.app.selectors.site import contact_list, resource_list
-from litigant_portal.app.services.topic_flow import (
-    topic_flow_section_viewed,
-    variable_answer_confirm,
-    variable_answer_set_many,
-)
 from litigant_portal.app.topic_flow import rows
 from litigant_portal.app.topic_flow.contacts import contact_dicts
 from litigant_portal.app.topic_flow.downloads import ics_artifact, vcf_artifact
@@ -40,6 +35,11 @@ from litigant_portal.state.selectors import (
     flow_pages,
     flow_state,
     variable_answer_unreviewed_names,
+)
+from litigant_portal.state.services import (
+    topic_flow_section_viewed,
+    variable_answer_confirm,
+    variable_answer_set_many,
 )
 
 logger = logging.getLogger(__name__)

@@ -38,8 +38,8 @@ from litigant_portal.app.services.chat_engine import (
     prompt_artifact_content_hash,
     prompt_artifact_get_or_create,
 )
-from litigant_portal.app.services.topic_flow import variable_answer_set
 from litigant_portal.state.models import VariableDataType
+from litigant_portal.state.services import variable_answer_set
 
 pytestmark = pytest.mark.usefixtures("resolved_bedrock_model")
 

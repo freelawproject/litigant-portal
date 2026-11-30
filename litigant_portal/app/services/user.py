@@ -16,6 +16,10 @@ from litigant_portal.app.selectors.user import (
     user_identity_counts,
     user_identity_find,
 )
+from litigant_portal.state.services import (
+    identity_state_merge,
+    identity_state_reset,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -90,25 +94,6 @@ def user_identity_ensure(*, user) -> UserIdentity:
     return identity
 
 
-def _variable_answers_migrate(
-    *, source_identity: UserIdentity, target_identity: UserIdentity
-) -> int:
-    """Move ``source``'s answers to ``target``; returns how many moved.
-
-    ``(identity, variable)`` is unique, so an answer both identities gave
-    can't move. The target's wins: it belongs to the account being logged
-    into, and dropping the anonymous one only re-asks a question, where
-    overwriting a confirmed answer could prefill a court form with the
-    wrong value. The losers stay on ``source`` and die with it via CASCADE.
-    """
-    answered = set(
-        target_identity.variable_answers.values_list("variable_id", flat=True)
-    )
-    return source_identity.variable_answers.exclude(
-        variable_id__in=answered
-    ).update(identity=target_identity)
-
-
 @transaction.atomic
 def user_identity_merge(
     *, source_identity: UserIdentity, target_identity: UserIdentity
@@ -132,12 +117,9 @@ def user_identity_merge(
         )
     threads = source_identity.chat_threads.update(identity=target_identity)
     uploads = source_identity.uploads.update(identity=target_identity)
-    answers = _variable_answers_migrate(
+    answers = identity_state_merge(
         source_identity=source_identity, target_identity=target_identity
     )
-    source_identity.flow_views.exclude(
-        flow_id__in=target_identity.flow_views.values("flow_id")
-    ).update(identity=target_identity)
 
     source_identity.delete()
 
@@ -227,8 +209,7 @@ def user_identity_reset(*, identity: UserIdentity) -> None:
         return
     _uploads_delete(identity.uploads.all())
     identity.chat_threads.all().delete()
-    identity.variable_answers.all().delete()
-    identity.flow_views.all().delete()
+    identity_state_reset(identity=identity)
 
 
 @transaction.atomic

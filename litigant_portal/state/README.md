@@ -1,6 +1,6 @@
 # State reduction and projection
 
-This package owns state models, snapshot loading, database-free transitions, computed progress, and the Docassemble handoff. Application services still own identity resolution, glossary validation, transactions, and persistence.
+This package owns state models, queries, validation, transitions, computed progress, persistence, and the Docassemble handoff. Application services own identity resolution and account lifecycle orchestration; HTTP handlers and presentation stay in the application.
 
 The current checkpoint includes the domain layer, shared corpus conditions, stored-row adapters, guided selection and Continue actions, chat integration, and corpus cleanup. The optional System One backend is scaffolded only. The application is intentionally incomplete; the single feature migration, database rebuild, and live verification come during final assembly.
 
@@ -20,7 +20,7 @@ An unchanged fact retains its timestamp, existing evidence, and confirmation. It
 
 ## Application boundary
 
-The existing write boundary in `app/services/topic_flow.py` is retained for the integration stage:
+`state/services.py` owns the shared write boundary:
 
 - `variable_answer_set` and `variable_answer_set_many` preserve the existing single-write and atomic-batch interfaces.
 - `variable_answers_record` accepts the assistant's valid facts in one batch. `RecordFact` reports invalid siblings separately; the service cannot accept human confirmation authority.
@@ -29,7 +29,7 @@ The existing write boundary in `app/services/topic_flow.py` is retained for the 
 
 The service locks the identity before reading its snapshot, validates the action against current glossary rows, invokes the reducer, and persists changed fields only. Django assigns persisted answer timestamps; the next snapshot reads those timestamps rather than reusing the reducer's in-memory result.
 
-`FlowViewState` stores viewing history by identity and flow. Identity merging preserves the target's existing viewing record, transfers nonconflicting records, and deletes the source. Reset and deletion remove viewing history along with the identity's other data.
+`FlowViewState` stores viewing history by identity and flow. State services transfer answers and views during identity merging, preserving the target's existing rows, and clear them during reset. Application identity services own the surrounding locks, transactions, and identity deletion.
 
 ## Docassemble
 

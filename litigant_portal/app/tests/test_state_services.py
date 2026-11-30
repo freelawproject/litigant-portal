@@ -13,14 +13,14 @@ from litigant_portal.app.models import (
     Variable,
     VariableAnswer,
 )
-from litigant_portal.app.services.topic_flow import (
-    topic_flow_section_viewed,
-    variable_answer_set,
-    variable_answer_set_many,
-)
 from litigant_portal.app.services.user import (
     user_identity_merge,
     user_identity_reset,
+)
+from litigant_portal.state.services import (
+    topic_flow_section_viewed,
+    variable_answer_set,
+    variable_answer_set_many,
 )
 
 

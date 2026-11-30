@@ -26,12 +26,12 @@ from litigant_portal.app.models import (
 )
 from litigant_portal.app.selectors.topic_flow import variable_answer_groups
 from litigant_portal.app.services.chat_engine import chat_thread_state_merge
-from litigant_portal.app.services.topic_flow import (
+from litigant_portal.state.models import VariableDataType
+from litigant_portal.state.selectors import variable_answer_unreviewed_names
+from litigant_portal.state.services import (
     variable_answer_confirm,
     variable_answer_set,
 )
-from litigant_portal.state.models import VariableDataType
-from litigant_portal.state.selectors import variable_answer_unreviewed_names
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
 

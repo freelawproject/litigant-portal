@@ -24,13 +24,13 @@ from litigant_portal.app.models.choices import (
     JurisdictionLevel,
     State,
 )
-from litigant_portal.app.services.topic_flow import variable_value_validate
 from litigant_portal.state.models import VariableDataType
 from litigant_portal.state.rules import (
     LAYOUT_BLOCKS,
     condition_leaves,
     condition_names,
     default_layout,
+    variable_value_validate,
 )
 from litigant_portal.state.types import ConditionType
 

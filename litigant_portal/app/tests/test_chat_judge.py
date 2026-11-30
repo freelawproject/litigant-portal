@@ -27,7 +27,7 @@ from litigant_portal.app.services.chat_engine import (
     chat_thread_render_items,
 )
 from litigant_portal.app.services.corpus import corpus_sync
-from litigant_portal.app.services.topic_flow import variable_answer_set
+from litigant_portal.state.services import variable_answer_set
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
 MODEL = "bedrock_mantle/openai.gpt-5.6-luna"

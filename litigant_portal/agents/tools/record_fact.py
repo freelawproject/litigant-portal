@@ -51,10 +51,8 @@ class RecordFact(Tool):
         from litigant_portal.app.selectors.chat_engine import (
             chat_thread_identity_get,
         )
-        from litigant_portal.app.services.topic_flow import (
-            variable_answers_record,
-            variable_value_validate,
-        )
+        from litigant_portal.state.rules import variable_value_validate
+        from litigant_portal.state.services import variable_answers_record
 
         if not self.facts:
             return ToolOutput(
