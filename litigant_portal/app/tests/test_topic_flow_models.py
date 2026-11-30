@@ -310,7 +310,7 @@ class FlowDeletionTests(TestCase):
         # sections, links, deadlines, condition rows, and interview pages
         # with their placements. It must NOT reach the shared pools the
         # composition points at: the glossary, its answers, and the forms.
-        # PROTECT on conditions and deadlines blocks deleting a variable,
+        # PROTECT on deadlines blocks deleting a variable,
         # never deleting the flow whose rows reference it.
         flow = build_flow()
         TopicFlowSection.objects.create(flow=flow, heading="h")
@@ -327,7 +327,9 @@ class FlowDeletionTests(TestCase):
         form = build_form()
         FormField.objects.create(form=form, pdf_field="Field1")
         TopicFlowFormCondition.objects.create(
-            flow=flow, form=form, variable=variable, value=True
+            flow=flow,
+            form=form,
+            when={"variable": variable.name, "value": "2026-08-01"},
         )
         TopicFlowDeadline.objects.create(
             flow=flow, label="Answer due", offset_days=7, offset_from=variable

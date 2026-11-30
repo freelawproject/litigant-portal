@@ -109,7 +109,9 @@ def topic_flow(request, court, topic, role):
             }
             private = {n for n, v in variables.items() if v.is_private}
             keep = private & answers.keys()
-            posted = {n: request.POST.get(n, "") for n in variables}
+            posted = {
+                n: request.POST[n] for n in variables if n in request.POST
+            }
             posted.update(
                 {
                     f"{n}__clear": "on"

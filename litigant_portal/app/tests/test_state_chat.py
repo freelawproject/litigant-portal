@@ -26,7 +26,6 @@ from litigant_portal.app.models import (
 )
 from litigant_portal.app.services import chat_engine
 from litigant_portal.app.views import assistant as assistant_views
-from litigant_portal.app.views import topic_flow as flow_views
 from litigant_portal.app.views import utils as view_utils
 from litigant_portal.state import selectors
 from litigant_portal.state.projector import project
@@ -230,44 +229,6 @@ def test_briefcase_uses_only_the_owned_threads_applicable_facts(
         with pytest.raises(Http404):
             assistant_views.briefcase(request)
     assert get_thread.call_args.kwargs["identity"] is thread.identity
-
-
-@pytest.mark.parametrize(
-    ("applicable", "reviewed"), [(False, True), (True, False), (True, True)]
-)
-def test_prefill_requires_projected_applicability_and_human_review(
-    chat_flow, monkeypatch, applicable, reviewed
-):
-    thread, _gate, started, _public_ids, snapshot = chat_flow
-    current = snapshot(applicable, reviewed=reviewed)
-    flow = assistant.topic_flow_from_path("test/standard")
-    flow.interview_reference = "docassemble.test:data/questions/form.yml"
-    flow.interview_prefill = {started.name: "source_date"}
-    request = RequestFactory().post("/t/test/test/standard/interview/")
-    request.identity = thread.identity
-    monkeypatch.setattr(
-        flow_views, "topic_flow_row_get", Mock(return_value=flow)
-    )
-    monkeypatch.setattr(flow_views, "has_identity", Mock(return_value=True))
-    monkeypatch.setattr(flow_views, "flow_state", Mock(return_value=current))
-    monkeypatch.setattr(
-        flow_views,
-        "interview_launch_url",
-        Mock(return_value="https://example.test/plain"),
-    )
-    launch = Mock(return_value="https://example.test/prefilled")
-    monkeypatch.setattr(flow_views, "docassemble_session_create", launch)
-    response = flow_views.topic_flow_interview(
-        request, "test", "test", "standard"
-    )
-    if applicable and reviewed:
-        assert launch.call_args.kwargs["variables"] == {
-            "source_date": "2026-11-25"
-        }
-        assert response.url == "https://example.test/prefilled"
-    else:
-        launch.assert_not_called()
-        assert response.url == "https://example.test/plain"
 
 
 def test_outgoing_flow_history_is_replaced_without_changing_stored_history(

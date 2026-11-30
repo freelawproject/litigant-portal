@@ -20,6 +20,7 @@ from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 
 from litigant_portal.app.models import (
+    FlowViewState,
     TopicFlow,
     UserIdentity,
     Variable,
@@ -290,6 +291,27 @@ def _has_option(flat, value, label):
     )
 
 
+def _form_data(response):
+    """
+    Read the rendered controls so requests exercise the real form contract.
+    """
+    flat = _flat(response)
+    return {
+        name: re.search(r'value="([^"]+)"', _field_tag(flat, name)).group(1)
+        for name in ("component", "signature", "csrfmiddlewaretoken")
+    }
+
+
+def _post(client, component, values=None, *, action="save", follow=False):
+    page = client.get(URL, {"component": component})
+    assert page.status_code == 200
+    return client.post(
+        URL,
+        {**_form_data(page), "action": action, **(values or {})},
+        follow=follow,
+    )
+
+
 def _store(client, name, value, reviewed=False, evidence=None):
     """Store an answer the way another surface would (the assistant, say),
     on the identity the middleware will resolve for this client."""
@@ -362,50 +384,161 @@ def test_get_renders_the_synced_flow(client, synced):
 
 
 @pytest.mark.postgres
-def test_page_emits_an_anchor_per_section_key_in_layout_order(client, synced):
-    assert _section_ids(client.get(URL).content.decode()) == ANCHORS
-
-
-@pytest.mark.postgres
-def test_page_renders_each_section_body(client, synced):
-    html = client.get(URL).content.decode()
-    assert "Read this first." in html
+def test_page_selects_one_component_and_links_to_all_applicable_sections(
+    client, synced
+):
+    response = client.get(URL)
+    html = response.content.decode()
+    assert _section_ids(html) == ["fees"]
     assert "Pay the fee." in html
+    assert "Read this first." not in html
+    assert [
+        link["anchor"] for link in response.context["section_links"]
+    ] == ANCHORS
+    for anchor in ANCHORS:
+        assert f'href="?component={anchor}#{anchor}"' in html
+    revisited = client.get(URL, {"component": "overview"})
+    assert _section_ids(revisited.content.decode()) == ["overview"]
+    assert "Read this first." in revisited.content.decode()
 
 
 @pytest.mark.postgres
-def test_page_lists_every_section_in_the_left_region(client, synced):
-    html = client.get(URL).content.decode()
-    for anchor in ANCHORS:
-        assert f'href="#{anchor}"' in html
+def test_continue_preserves_progress_and_requires_human_review(synced):
+    client = Client(enforce_csrf_checks=True)
+    response = _post(client, "fees", action="continue", follow=True)
+    assert _section_ids(response.content.decode()) == ["interview-1"]
+    for answered in (False, True):
+        if answered:
+            _store(client, "first_name", "Jane")
+            _store(client, "full_name", "Jane Doe")
+        blocked = _post(client, "interview-1", action="continue", follow=True)
+        assert "Answer and confirm the required questions" in _flat(blocked)
+        assert set(FlowViewState.objects.get().viewed) == {"fees"}
+    response = _post(
+        client,
+        "interview-1",
+        {"first_name": "Jane", "full_name": "Jane Doe"},
+        follow=True,
+    )
+    assert _section_ids(response.content.decode()) == ["interview-2"]
+    for skipped, next_component in (
+        ("interview-2", "interview-3"),
+        ("interview-3", "overview"),
+    ):
+        response = _post(client, skipped, action="continue", follow=True)
+        assert _section_ids(response.content.decode()) == [next_component]
+    assert _rows() == {
+        "first_name": ("Jane", True),
+        "full_name": ("Jane Doe", True),
+    }
+    assert set(FlowViewState.objects.get().viewed) == {
+        "fees",
+        "interview-1",
+        "interview-2",
+        "interview-3",
+    }
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("component", "action"),
+    [("overview", "continue"), ("interview-1", "save")],
+)
+def test_stale_forms_cannot_save_answers_or_record_views(
+    client, synced, component, action
+):
+    data = _form_data(client.get(URL, {"component": component}))
+    if action == "save":
+        Variable.objects.filter(name="full_name").update(
+            question="Updated question"
+        )
+    else:
+        TopicFlow.objects.get(slug=ROLE).sections.filter(key=component).update(
+            content="Updated instructions"
+        )
+    response = client.post(
+        URL,
+        {
+            **data,
+            "action": action,
+            "first_name": "Jane",
+            "full_name": "Jane Doe",
+        },
+    )
+    assert response.status_code == 302
+    assert response["Location"] == f"{URL}?component={component}#{component}"
+    assert not VariableAnswer.objects.exists()
+    assert not FlowViewState.objects.exists()
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("overrides", "status"),
+    [
+        ({"action": ""}, 400),
+        ({"action": "save"}, 400),
+        ({"component": "missing"}, 404),
+    ],
+)
+def test_invalid_actions_leave_facts_and_views_unchanged(
+    client, synced, overrides, status
+):
+    response = _post(client, "fees", overrides, action="continue")
+    assert response.status_code == status
+    assert not VariableAnswer.objects.exists()
+    assert not FlowViewState.objects.exists()
+
+
+@pytest.mark.postgres
+def test_a_hidden_question_group_retains_answers_and_rejects_old_forms(
+    client, synced
+):
+    TopicFlow.objects.get(slug=ROLE).interview_pages.filter(
+        title="Your vet"
+    ).update(when={"variable": "licensed", "value": True})
+    _store(client, "licensed", True)
+    _post(client, "interview-3", {"vet_name": "Dr. Vet"})
+    old_form = _form_data(client.get(URL, {"component": "interview-3"}))
+    _post(client, "interview-2", {"licensed": "false"})
+    assert client.get(URL, {"component": "interview-3"}).status_code == 404
+    rejected = client.post(
+        URL, {**old_form, "action": "save", "vet_name": "Changed"}
+    )
+    assert rejected.status_code == 404
+    assert _rows()["vet_name"] == ("Dr. Vet", True)
+    assert "vet_name" not in _briefcase_names(client)
+    _post(client, "interview-2", {"licensed": "true"})
+    restored = client.get(URL, {"component": "interview-3"})
+    assert 'value="Dr. Vet"' in _field_tag(_flat(restored), "vet_name")
+    assert "vet_name" in _briefcase_names(client)
 
 
 # --- interview pages as forms -----------------------------------------------
 
 
 @pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("component", "names"),
+    [
+        ("interview-1", ("first_name", "full_name")),
+        ("interview-2", ("pet_kind", "licensed")),
+        ("interview-3", ("vet_name",)),
+    ],
+)
 def test_each_interview_page_renders_a_post_form_with_a_field_per_variable(
-    client, synced
+    client, synced, component, names
 ):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": component}))
     # Interview forms only: the frame's "Start over" dialog is a POST too.
-    assert len(re.findall(r'<form[^>]*aria-labelledby="interview-', flat)) == 2
+    assert len(re.findall(r'<form[^>]*aria-labelledby="interview-', flat)) == 1
     assert "csrfmiddlewaretoken" in flat
-    for name in ("first_name", "full_name", "pet_kind", "licensed"):
+    for name in names:
         assert _field_tag(flat, name), name
-    assert re.search(r"<h2[^>]*>\s*About your pet\s*</h2>", flat)
-
-
-@pytest.mark.postgres
-def test_any_applicable_question_group_can_be_selected(client, synced):
-    flat = _flat(client.get(URL, {"component": "interview-3"}))
-    assert "Your vet" in flat
-    assert _field_tag(flat, "vet_name")
 
 
 @pytest.mark.postgres
 def test_each_interview_form_is_named_by_its_section_heading(client, synced):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert re.search(
         r'<h2 id="interview-2-heading"[^>]*>\s*About your pet\s*</h2>', flat
     )
@@ -416,14 +549,14 @@ def test_each_interview_form_is_named_by_its_section_heading(client, synced):
 
 @pytest.mark.postgres
 def test_choice_field_renders_option_values_and_labels(client, synced):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert _has_option(flat, "dog", "Dog")
     assert _has_option(flat, "cat", "Cat")
 
 
 @pytest.mark.postgres
 def test_boolean_field_renders_a_yes_no_select(client, synced):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert _field_tag(flat, "licensed").startswith("<select")
     assert _has_option(flat, "true", "Yes")
     assert _has_option(flat, "false", "No")
@@ -433,14 +566,16 @@ def test_boolean_field_renders_a_yes_no_select(client, synced):
 def test_required_variable_marks_the_field_required_and_optional_stays_unmarked(
     client, synced
 ):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-1"}))
     assert re.search(r"\brequired\b", _field_tag(flat, "full_name"))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
+    assert _field_tag(flat, "pet_kind")
     assert not re.search(r"\brequired\b", _field_tag(flat, "pet_kind"))
 
 
 @pytest.mark.postgres
 def test_an_authored_question_is_the_fields_label(client, synced):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert re.search(
         r'<label for="licensed"[^>]*>\s*Is your pet already licensed\?', flat
     )
@@ -449,7 +584,7 @@ def test_an_authored_question_is_the_fields_label(client, synced):
 
 @pytest.mark.postgres
 def test_help_text_renders_beside_the_field(client, synced):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-1"}))
     assert 'aria-describedby="full_name-help"' in _field_tag(flat, "full_name")
     assert re.search(
         r'<p id="full_name-help"[^>]*>As it appears on your ID\.</p>', flat
@@ -458,7 +593,7 @@ def test_help_text_renders_beside_the_field(client, synced):
 
 @pytest.mark.postgres
 def test_page_description_renders_above_the_fields(client, synced):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     description = flat.index("A few facts the license needs.")
     assert description < flat.index('name="pet_kind"')
     assert flat.count("A few facts the license needs.") == 1
@@ -466,10 +601,10 @@ def test_page_description_renders_above_the_fields(client, synced):
 
 @pytest.mark.postgres
 def test_glossary_default_preselects_until_an_answer_is_stored(client, synced):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert re.search(r'<option value="cat"[^>]*selected', flat)
     _store(client, "pet_kind", "dog")
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert re.search(r'<option value="dog"[^>]*selected', flat)
     assert not re.search(r'<option value="cat"[^>]*selected', flat)
 
@@ -497,27 +632,35 @@ def test_stored_answers_prefill_and_only_unreviewed_evidence_is_shown(
         reviewed=True,
         evidence={"quote": "My full name is Jane Doe."},
     )
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert re.search(r'<option value="dog"[^>]*selected', flat)
     assert re.search(r'<option value="false"[^>]*selected', flat)
     assert "Because you said: I own a &lt;dog&gt;." in flat
     assert "From your document: License: none" in flat
-    assert "My full name is Jane Doe." not in flat
     assert "I own a <dog>." not in flat
+    about_you = _flat(client.get(URL, {"component": "interview-1"}))
+    assert 'value="Jane Doe"' in _field_tag(about_you, "full_name")
+    assert "My full name is Jane Doe." not in about_you
 
 
 @pytest.mark.postgres
 def test_gated_field_appears_after_the_gate_answer_is_stored(client, synced):
-    assert not _field_tag(_flat(client.get(URL)), "vaccinated")
+    assert not _field_tag(
+        _flat(client.get(URL, {"component": "interview-2"})), "vaccinated"
+    )
     _store(client, "licensed", False)
-    assert not _field_tag(_flat(client.get(URL)), "vaccinated")
+    assert not _field_tag(
+        _flat(client.get(URL, {"component": "interview-2"})), "vaccinated"
+    )
     _store(client, "licensed", True)
-    assert _field_tag(_flat(client.get(URL)), "vaccinated")
+    assert _field_tag(
+        _flat(client.get(URL, {"component": "interview-2"})), "vaccinated"
+    )
 
 
 @pytest.mark.postgres
 def test_protected_field_never_echoes_the_stored_value(client, synced):
-    before = _flat(client.get(URL))
+    before = _flat(client.get(URL, {"component": "interview-1"}))
     assert 'name="first_name__clear"' not in before
     _store(
         client,
@@ -525,7 +668,7 @@ def test_protected_field_never_echoes_the_stored_value(client, synced):
         "Sandra",
         evidence={"quote": "My name is Sandra."},
     )
-    after = _flat(client.get(URL))
+    after = _flat(client.get(URL, {"component": "interview-1"}))
     # The input stays blank (the briefcase panel may still list the fact).
     field = _field_tag(after, "first_name")
     assert field and "Sandra" not in field
@@ -541,7 +684,7 @@ def test_protected_field_never_echoes_the_stored_value(client, synced):
 def test_date_field_disables_browser_autocomplete(client, synced):
     # #638: on a shared terminal the browser's own autofill could otherwise
     # suggest a prior user's typed date, independent of our session.
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert 'autocomplete="off"' in _field_tag(flat, "license_date")
 
 
@@ -550,9 +693,9 @@ def test_date_field_disables_browser_autocomplete(client, synced):
 
 def _packet(client):
     """The packet block's HTML, whitespace collapsed."""
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "packet"}))
     block = flat[flat.index('<section id="packet"') :]
-    return block[: block.index("<section id=", 1)]
+    return block[: block.index("</section>")]
 
 
 @pytest.mark.postgres
@@ -682,6 +825,32 @@ def test_interview_post_never_sends_an_unreviewed_answer(
 
 
 @pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("applicable", "reviewed"), [(False, True), (True, False), (True, True)]
+)
+def test_prefill_requires_projected_applicability_and_human_review(
+    client, synced, docassemble, applicable, reviewed
+):
+    flow = TopicFlow.objects.get(slug=ROLE)
+    flow.interview_pages.filter(title="Your vet").update(
+        when={"variable": "licensed", "value": True}
+    )
+    flow.interview_prefill = {"vet_name": "veterinarian"}
+    flow.save(update_fields=["interview_prefill"])
+    _store(client, "licensed", applicable)
+    _store(client, "vet_name", "Dr. Vet", reviewed=reviewed)
+    response = client.post(INTERVIEW_URL)
+    if applicable and reviewed:
+        assert response["Location"] == DA_RESUME
+        assert docassemble.calls == [
+            {"interview": REFERENCE, "variables": {"veterinarian": "Dr. Vet"}}
+        ]
+    else:
+        assert response["Location"] == DA_LAUNCH
+        assert docassemble.calls == []
+
+
+@pytest.mark.postgres
 def test_interview_post_with_nothing_to_prefill_goes_to_the_plain_link(
     client, synced, docassemble
 ):
@@ -725,7 +894,7 @@ def test_the_same_answer_is_sent_once_the_litigant_confirms_it(
     client, synced, docassemble
 ):
     _store(client, "full_name", "Jane Doe", reviewed=False)
-    client.post(URL, {"first_name": "", "full_name": "Jane Doe"})
+    _post(client, "interview-1", {"first_name": "", "full_name": "Jane Doe"})
     client.post(INTERVIEW_URL)
     assert docassemble.calls[0]["variables"] == {"petitioner_name": "Jane Doe"}
 
@@ -737,7 +906,13 @@ def test_an_answer_confirmed_through_the_chat_endpoint_reaches_the_payload(
     _store(client, "full_name", "Jane Doe", reviewed=False)
     client.post(
         "/facts/confirm/",
-        {"names": ["full_name"], "as_of": timezone.now().isoformat()},
+        {
+            "names": ["full_name"],
+            "as_of": timezone.now().isoformat(),
+            "court": COURT,
+            "topic": TOPIC,
+            "role": ROLE,
+        },
     )
     client.post(INTERVIEW_URL)
     assert docassemble.calls[0]["variables"] == {"petitioner_name": "Jane Doe"}
@@ -757,7 +932,7 @@ def test_an_assistant_overwrite_drops_a_confirmed_answer_again(
 def test_answers_still_reach_the_payload_after_login(
     client, synced, docassemble
 ):
-    client.post(URL, {"first_name": "", "full_name": "Jane Doe"})
+    _post(client, "interview-1", {"first_name": "", "full_name": "Jane Doe"})
     # The GET is load-bearing: AnonymousSessionKeyMiddleware only records
     # the key on a request that already carries a session cookie, and the
     # POST above created the session mid-request. client.login() skips
@@ -897,9 +1072,9 @@ def test_csrf_failure_elsewhere_keeps_the_default_page(synced, docassemble):
 
 def _calendar(client):
     """The calendar block's HTML, whitespace collapsed."""
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "calendar"}))
     block = flat[flat.index('<section id="calendar"') :]
-    return block[: block.index("<section id=", 1)]
+    return block[: block.index("</section>")]
 
 
 @pytest.mark.postgres
@@ -976,7 +1151,7 @@ def test_calendar_download_uid_names_the_flow_and_the_deadline_key(
 
 @pytest.mark.postgres
 def test_resources_block_renders_each_court_resource_as_a_link(client, synced):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "resources"}))
     block = flat[flat.index('<section id="resources"') :]
     links = re.findall(r'<a [^>]*href="([^"]+)"[^>]*>', block)
     assert links[:2] == ["https://help.example", "https://rules.example"]
@@ -988,9 +1163,9 @@ def test_resources_block_renders_each_court_resource_as_a_link(client, synced):
 
 @pytest.mark.postgres
 def test_contacts_block_renders_a_card_per_court_contact(client, synced):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "contacts"}))
     block = flat[flat.index('<section id="contacts"') :]
-    block = block[: block.index('<section id="resources"')]
+    block = block[: block.index("</section>")]
     assert block.index("Clerk of Court") < block.index("Legal Aid")
     assert 'href="tel:555-1234"' in block
     assert 'href="mailto:help@aid.example"' in block
@@ -1002,15 +1177,17 @@ def test_contacts_block_renders_a_card_per_court_contact(client, synced):
 def test_contacts_and_resources_blocks_leave_out_another_courts_rows(
     client, synced
 ):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "contacts"}))
     assert "Clerk of Court" in flat
     assert "Beta Clerk" not in flat
+    flat = _flat(client.get(URL, {"component": "resources"}))
+    assert "https://help.example" in flat
     assert "https://beta.example" not in flat
 
 
 @pytest.mark.postgres
 def test_contacts_block_links_to_the_contacts_download(client, synced):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "contacts"}))
     assert f'href="{DOWNLOAD_URL}contacts/"' in flat
     assert "Add to contacts" in flat
 
@@ -1099,7 +1276,7 @@ def test_first_time_visitor_creates_no_identity(client, synced):
 
 @pytest.mark.postgres
 def test_post_owns_answers_by_the_visitor_identity(client, synced):
-    client.post(URL, {"pet_kind": "dog"})
+    _post(client, "interview-2", {"pet_kind": "dog"})
     identity = UserIdentity.objects.get()
     assert identity.session_key == client.session.session_key
     assert list(identity.variable_answers.all()) == list(
@@ -1111,12 +1288,12 @@ def test_post_owns_answers_by_the_visitor_identity(client, synced):
 def test_answers_survive_login(client, synced):
     # What a guest saved is still theirs, and still confirmed, once they
     # choose to keep it after login.
-    client.post(URL, {"pet_kind": "dog"})
-    client.get(URL)
+    _post(client, "interview-2", {"pet_kind": "dog"})
+    client.get(URL, {"component": "interview-2"})
     user = get_user_model().objects.create_user(username="u", password="p")
     assert client.login(username="u", password="p")
     client.post(reverse("pages:anonymous_answers"), {"choice": "keep"})
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert re.search(r'<option value="dog"[^>]*selected', flat)
     answer = VariableAnswer.objects.get()
     assert answer.identity.user == user
@@ -1142,24 +1319,29 @@ PET_PAGE = {"pet_kind": "dog", "licensed": "true", "pet_count": "2"}
 
 
 @pytest.mark.postgres
-def test_post_persists_answers_and_redirects_to_the_section_anchor(
+def test_post_persists_answers_and_redirects_to_recomputed_progress(
     client, synced
 ):
-    # licensed=false reveals nothing, so the anchor is the section's own.
-    response = client.post(URL, {**PET_PAGE, "licensed": "false"})
+    response = _post(client, "interview-2", {**PET_PAGE, "licensed": "false"})
     assert response.status_code == 302
-    assert response["Location"] == f"{URL}#interview-2"
+    assert response["Location"] == URL
     assert _values() == {"pet_kind": "dog", "licensed": False, "pet_count": 2}
 
 
 @pytest.mark.postgres
-def test_a_save_that_reveals_a_question_redirects_to_that_field(
+def test_a_save_that_reveals_questions_keeps_the_component_unfinished(
     client, synced
 ):
-    response = client.post(URL, {"licensed": "true"})
-    assert response["Location"] == f"{URL}#vaccinated"
-    response = client.post(URL, {"licensed": "false"})
-    assert response["Location"] == f"{URL}#interview-2"
+    _post(client, "fees", action="continue")
+    _post(
+        client, "interview-1", {"first_name": "Jane", "full_name": "Jane Doe"}
+    )
+    response = _post(client, "interview-2", {"licensed": "true"}, follow=True)
+    assert _section_ids(response.content.decode()) == ["interview-2"]
+    assert _field_tag(_flat(response), "vaccinated")
+    response = _post(client, "interview-2", {"licensed": "false"}, follow=True)
+    assert _section_ids(response.content.decode()) == ["interview-2"]
+    assert not _field_tag(_flat(response), "vaccinated")
 
 
 @pytest.mark.postgres
@@ -1187,7 +1369,7 @@ def test_post_marks_saved_answers_reviewed(client, synced):
     _store(client, "pet_kind", "dog", evidence=evidence)
     _store(client, "licensed", False, evidence={"quote": "No license yet."})
     before = VariableAnswer.objects.get(variable__name="pet_kind")
-    client.post(URL, PET_PAGE)
+    _post(client, "interview-2", PET_PAGE)
     assert all(reviewed for _value, reviewed in _rows().values())
     unchanged = VariableAnswer.objects.get(variable__name="pet_kind")
     assert unchanged.evidence == evidence
@@ -1195,12 +1377,14 @@ def test_post_marks_saved_answers_reviewed(client, synced):
     changed = VariableAnswer.objects.get(variable__name="licensed")
     assert changed.value is True
     assert changed.evidence is None
-    assert "I own a dog." not in _flat(client.get(URL))
+    assert "I own a dog." not in _flat(
+        client.get(URL, {"component": "interview-2"})
+    )
 
 
 @pytest.mark.postgres
 def test_post_stores_typed_values(client, synced):
-    client.post(URL, {**PET_PAGE, "license_date": "2026-02-01"})
+    _post(client, "interview-2", {**PET_PAGE, "license_date": "2026-02-01"})
     values = _values()
     assert values["pet_count"] == 2 and type(values["pet_count"]) is int
     assert values["licensed"] is True
@@ -1211,9 +1395,11 @@ def test_post_stores_typed_values(client, synced):
 def test_post_decimal_number_stores_a_float_and_prefills_it(client, synced):
     # The assistant may store a float; the page must round-trip it rather
     # than reject a value the litigant never typed.
-    client.post(URL, {"pet_count": "2.5"})
+    _post(client, "interview-2", {"pet_count": "2.5"})
     assert _values()["pet_count"] == 2.5
-    assert 'value="2.5"' in _field_tag(_flat(client.get(URL)), "pet_count")
+    assert 'value="2.5"' in _field_tag(
+        _flat(client.get(URL, {"component": "interview-2"})), "pet_count"
+    )
 
 
 @pytest.mark.postgres
@@ -1221,7 +1407,7 @@ def test_resaving_an_untouched_float_keeps_its_stored_value(client, synced):
     # The form shows 1e-05 as "0.00001"; posting that back unchanged must
     # not rewrite the answer, and must still mark it reviewed.
     _store(client, "pet_count", 1e-05)
-    client.post(URL, {**PET_PAGE, "pet_count": "0.00001"})
+    _post(client, "interview-2", {**PET_PAGE, "pet_count": "0.00001"})
     assert _rows()["pet_count"] == (1e-05, True)
 
 
@@ -1229,15 +1415,17 @@ def test_resaving_an_untouched_float_keeps_its_stored_value(client, synced):
 def test_number_field_takes_any_step_so_a_stored_decimal_resubmits(
     client, synced
 ):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert 'step="any"' in _field_tag(flat, "pet_count")
+    flat = _flat(client.get(URL, {"component": "interview-1"}))
+    assert _field_tag(flat, "full_name")
     assert "step=" not in _field_tag(flat, "full_name")
 
 
 @pytest.mark.postgres
 def test_reposting_updates_the_same_answer_row(client, synced):
-    client.post(URL, {"pet_kind": "dog"})
-    client.post(URL, {"pet_kind": "cat"})
+    _post(client, "interview-2", {"pet_kind": "dog"})
+    _post(client, "interview-2", {"pet_kind": "cat"})
     answer = VariableAnswer.objects.get()
     assert answer.value == "cat"
     assert answer.reviewed
@@ -1247,16 +1435,18 @@ def test_reposting_updates_the_same_answer_row(client, synced):
 def test_post_ignores_names_that_are_not_asked(client, synced):
     # vaccinated is gated on licensed=True, which is not stored yet, and
     # not_a_variable is a stray key.
-    client.post(
-        URL, {"pet_kind": "dog", "vaccinated": "true", "not_a_variable": "x"}
+    _post(
+        client,
+        "interview-2",
+        {"pet_kind": "dog", "vaccinated": "true", "not_a_variable": "x"},
     )
     assert _values() == {"pet_kind": "dog"}
 
 
 @pytest.mark.postgres
 def test_post_accepts_a_gated_name_once_its_gate_is_stored(client, synced):
-    client.post(URL, {"licensed": "true"})
-    client.post(URL, {"licensed": "true", "vaccinated": "false"})
+    _post(client, "interview-2", {"licensed": "true"})
+    _post(client, "interview-2", {"licensed": "true", "vaccinated": "false"})
     assert _values() == {"licensed": True, "vaccinated": False}
 
 
@@ -1267,13 +1457,13 @@ def _briefcase_names(client):
 
 @pytest.mark.postgres
 def test_flipping_a_gate_retains_hides_and_restores_the_answer(client, synced):
-    client.post(URL, {"licensed": "true"})
-    client.post(URL, {"licensed": "true", "vaccinated": "true"})
+    _post(client, "interview-2", {"licensed": "true"})
+    _post(client, "interview-2", {"licensed": "true", "vaccinated": "true"})
     assert "vaccinated" in _briefcase_names(client)
-    client.post(URL, {"licensed": "false"})
+    _post(client, "interview-2", {"licensed": "false"})
     assert _values() == {"licensed": False, "vaccinated": True}
     assert "vaccinated" not in _briefcase_names(client)
-    client.post(URL, {"licensed": "true"})
+    _post(client, "interview-2", {"licensed": "true"})
     assert "vaccinated" in _briefcase_names(client)
     assert _values()["vaccinated"] is True
 
@@ -1282,8 +1472,8 @@ def test_flipping_a_gate_retains_hides_and_restores_the_answer(client, synced):
 def test_flipping_a_gate_keeps_a_dependent_posted_in_the_same_save(
     client, synced
 ):
-    client.post(URL, {"licensed": "true", "vaccinated": "true"})
-    client.post(URL, {"licensed": "false", "vaccinated": "true"})
+    _post(client, "interview-2", {"licensed": "true", "vaccinated": "true"})
+    _post(client, "interview-2", {"licensed": "false", "vaccinated": "true"})
     assert _values() == {"licensed": False, "vaccinated": True}
     assert "vaccinated" not in _briefcase_names(client)
 
@@ -1294,7 +1484,7 @@ def test_an_unrelated_save_keeps_a_gated_fact_stored_before_its_gate(
 ):
     # The assistant may store a dependent before the gate is answered.
     _store(client, "vaccinated", True)
-    client.post(URL, {"full_name": "Sandra Doe"})
+    _post(client, "interview-1", {"full_name": "Sandra Doe"})
     assert _values()["vaccinated"] is True
 
 
@@ -1302,7 +1492,9 @@ def test_an_unrelated_save_keeps_a_gated_fact_stored_before_its_gate(
 def test_post_empty_required_rerenders_in_place_with_aria_invalid(
     client, synced
 ):
-    response = client.post(URL, {"first_name": "", "full_name": ""})
+    response = _post(
+        client, "interview-1", {"first_name": "", "full_name": ""}
+    )
     assert response.status_code == 200
     assert re.search(
         r'name="full_name"[^>]*aria-invalid="true"', _flat(response)
@@ -1314,7 +1506,7 @@ def test_post_empty_required_rerenders_in_place_with_aria_invalid(
 def test_post_saves_valid_fields_even_when_a_sibling_is_invalid(
     client, synced
 ):
-    response = client.post(URL, {**PET_PAGE, "pet_count": "two"})
+    response = _post(client, "interview-2", {**PET_PAGE, "pet_count": "two"})
     assert response.status_code == 200
     assert "Enter a number" in response.content.decode()
     assert _values() == {"pet_kind": "dog", "licensed": True}
@@ -1326,7 +1518,9 @@ def test_error_rerender_shows_a_field_gated_by_a_sibling_saved_in_the_same_post(
 ):
     # The re-render reads the answers back after the partial save, so the
     # gate that just landed decides which fields show beside the error.
-    response = client.post(URL, {"licensed": "true", "pet_count": "two"})
+    response = _post(
+        client, "interview-2", {"licensed": "true", "pet_count": "two"}
+    )
     assert response.status_code == 200
     flat = _flat(response)
     assert _field_tag(flat, "vaccinated")
@@ -1340,18 +1534,21 @@ def test_an_error_on_a_field_the_same_save_hides_is_dropped_not_lost(
 ):
     # The flipped gate hides vaccinated, so its error has nowhere to show;
     # the save lands and the page says so instead of reloading in silence.
-    client.post(URL, {"licensed": "true"})
-    response = client.post(
-        URL, {"licensed": "false", "vaccinated": "maybe"}, follow=True
+    _post(client, "interview-2", {"licensed": "true"})
+    response = _post(
+        client,
+        "interview-2",
+        {"licensed": "false", "vaccinated": "maybe"},
+        follow=True,
     )
-    assert response.redirect_chain == [(f"{URL}#interview-2", 302)]
+    assert response.redirect_chain == [(URL, 302)]
     assert 'x-data="saveStatus" data-text="Saved"' in response.content.decode()
     assert _values() == {"licensed": False}
 
 
 @pytest.mark.postgres
 def test_post_choice_outside_list_is_rejected_not_stored(client, synced):
-    response = client.post(URL, {**PET_PAGE, "pet_kind": "bird"})
+    response = _post(client, "interview-2", {**PET_PAGE, "pet_kind": "bird"})
     assert response.status_code == 200
     assert "bird" not in response.content.decode()
     assert "pet_kind" not in _values()
@@ -1359,7 +1556,7 @@ def test_post_choice_outside_list_is_rejected_not_stored(client, synced):
 
 @pytest.mark.postgres
 def test_post_unparseable_date_soft_gates_instead_of_erroring(client, synced):
-    response = client.post(URL, {"license_date": "01/02/2026"})
+    response = _post(client, "interview-2", {"license_date": "01/02/2026"})
     assert response.status_code == 200
     assert re.search(
         r'name="license_date"[^>]*aria-invalid="true"', _flat(response)
@@ -1371,7 +1568,7 @@ def test_post_unparseable_date_soft_gates_instead_of_erroring(client, synced):
 def test_post_nan_number_soft_gates_instead_of_erroring(client, synced):
     # float("nan") parses, and Postgres rejects NaN in jsonb: without the
     # whole-digits rule this POST was a 500, not an inline error.
-    response = client.post(URL, {"pet_count": "nan"})
+    response = _post(client, "interview-2", {"pet_count": "nan"})
     assert response.status_code == 200
     assert re.search(
         r'name="pet_count"[^>]*aria-invalid="true"', _flat(response)
@@ -1385,7 +1582,7 @@ def test_post_overflowing_decimal_soft_gates_instead_of_erroring(
 ):
     # Matches the digits rule, but float() gives inf, which Postgres
     # rejects in jsonb.
-    response = client.post(URL, {"pet_count": "9" * 400 + ".0"})
+    response = _post(client, "interview-2", {"pet_count": "9" * 400 + ".0"})
     assert response.status_code == 200
     assert re.search(
         r'name="pet_count"[^>]*aria-invalid="true"', _flat(response)
@@ -1395,14 +1592,16 @@ def test_post_overflowing_decimal_soft_gates_instead_of_erroring(
 
 @pytest.mark.postgres
 def test_post_persists_stripped_value(client, synced):
-    client.post(URL, {"full_name": "  Jane Doe ", "first_name": ""})
+    _post(
+        client, "interview-1", {"full_name": "  Jane Doe ", "first_name": ""}
+    )
     assert _values() == {"full_name": "Jane Doe"}
 
 
 @pytest.mark.postgres
 def test_posted_answers_prefill_on_the_redirected_get(client, synced):
-    client.post(URL, PET_PAGE)
-    flat = _flat(client.get(URL))
+    _post(client, "interview-2", PET_PAGE)
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert re.search(r'<option value="dog"[^>]*selected', flat)
     assert re.search(r'<option value="true"[^>]*selected', flat)
     assert 'value="2"' in _field_tag(flat, "pet_count")
@@ -1410,8 +1609,12 @@ def test_posted_answers_prefill_on_the_redirected_get(client, synced):
 
 @pytest.mark.postgres
 def test_blank_protected_field_keeps_the_stored_answer(client, synced):
-    client.post(URL, {"first_name": "Sandra", "full_name": "Sandra Doe"})
-    client.post(URL, {"first_name": "", "full_name": "Sandra Roe"})
+    _post(
+        client,
+        "interview-1",
+        {"first_name": "Sandra", "full_name": "Sandra Doe"},
+    )
+    _post(client, "interview-1", {"first_name": "", "full_name": "Sandra Roe"})
     assert _values() == {"first_name": "Sandra", "full_name": "Sandra Roe"}
 
 
@@ -1420,11 +1623,21 @@ def test_a_stored_protected_field_renders_without_required(client, synced):
     # It renders blank whatever is stored, so `required` would make the
     # browser refuse every later save of the page.
     assert re.search(
-        r"\brequired\b", _field_tag(_flat(client.get(URL)), "first_name")
+        r"\brequired\b",
+        _field_tag(
+            _flat(client.get(URL, {"component": "interview-1"})), "first_name"
+        ),
     )
-    client.post(URL, {"first_name": "Sandra", "full_name": "Sandra Doe"})
+    _post(
+        client,
+        "interview-1",
+        {"first_name": "Sandra", "full_name": "Sandra Doe"},
+    )
     assert not re.search(
-        r"\brequired\b", _field_tag(_flat(client.get(URL)), "first_name")
+        r"\brequired\b",
+        _field_tag(
+            _flat(client.get(URL, {"component": "interview-1"})), "first_name"
+        ),
     )
 
 
@@ -1433,7 +1646,7 @@ def test_blank_protected_field_keeps_an_unreviewed_answer_unreviewed(
     client, synced
 ):
     _store(client, "first_name", "Sandra", reviewed=False)
-    client.post(URL, {"first_name": "", "full_name": "Sandra Doe"})
+    _post(client, "interview-1", {"first_name": "", "full_name": "Sandra Doe"})
     assert _rows()["first_name"] == ("Sandra", False)
 
 
@@ -1444,15 +1657,22 @@ def test_typing_a_protected_field_overwrites_it_and_marks_it_reviewed(
     # Overwriting is the only correction available for a field the page
     # can't show, so it has to work.
     _store(client, "first_name", "Sandra", reviewed=False)
-    client.post(URL, {"first_name": "Alex", "full_name": "Alex Doe"})
+    _post(
+        client, "interview-1", {"first_name": "Alex", "full_name": "Alex Doe"}
+    )
     assert _rows()["first_name"] == ("Alex", True)
 
 
 @pytest.mark.postgres
 def test_checking_clear_erases_a_protected_answer(client, synced):
-    client.post(URL, {"first_name": "Sandra", "full_name": "Sandra Doe"})
-    client.post(
-        URL,
+    _post(
+        client,
+        "interview-1",
+        {"first_name": "Sandra", "full_name": "Sandra Doe"},
+    )
+    _post(
+        client,
+        "interview-1",
         {"first_name": "", "first_name__clear": "on", "full_name": "S. Doe"},
     )
     assert _values()["first_name"] is None
@@ -1461,8 +1681,9 @@ def test_checking_clear_erases_a_protected_answer(client, synced):
 @pytest.mark.postgres
 def test_clearing_erases_an_unreviewed_assistant_answer_too(client, synced):
     _store(client, "first_name", "Sandra", reviewed=False)
-    client.post(
-        URL,
+    _post(
+        client,
+        "interview-1",
         {"first_name": "", "first_name__clear": "on", "full_name": "S. Doe"},
     )
     assert _values()["first_name"] is None
@@ -1470,9 +1691,14 @@ def test_clearing_erases_an_unreviewed_assistant_answer_too(client, synced):
 
 @pytest.mark.postgres
 def test_a_typed_value_wins_over_the_clear_checkbox(client, synced):
-    client.post(URL, {"first_name": "Sandra", "full_name": "Sandra Doe"})
-    client.post(
-        URL,
+    _post(
+        client,
+        "interview-1",
+        {"first_name": "Sandra", "full_name": "Sandra Doe"},
+    )
+    _post(
+        client,
+        "interview-1",
         {"first_name": "Alex", "first_name__clear": "on", "full_name": "A."},
     )
     assert _values()["first_name"] == "Alex"
@@ -1480,8 +1706,8 @@ def test_a_typed_value_wins_over_the_clear_checkbox(client, synced):
 
 @pytest.mark.postgres
 def test_blank_optional_field_clears_its_answer(client, synced):
-    client.post(URL, PET_PAGE)
-    client.post(URL, {**PET_PAGE, "pet_count": ""})
+    _post(client, "interview-2", PET_PAGE)
+    _post(client, "interview-2", {**PET_PAGE, "pet_count": ""})
     assert _values()["pet_count"] is None
 
 
@@ -1491,10 +1717,10 @@ def test_a_cleared_field_stays_blank_instead_of_showing_its_default(
 ):
     # Otherwise the next save of the page posts the default back as a
     # reviewed fact the litigant had removed.
-    client.post(URL, PET_PAGE)
-    client.post(URL, {**PET_PAGE, "pet_kind": ""})
+    _post(client, "interview-2", PET_PAGE)
+    _post(client, "interview-2", {**PET_PAGE, "pet_kind": ""})
     assert _values()["pet_kind"] is None
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert not re.search(r'<option value="cat"[^>]*selected', flat)
 
 
@@ -1507,7 +1733,9 @@ SAVE_STATUS_RE = re.compile(
 
 @pytest.mark.postgres
 def test_a_plain_save_shows_the_header_status_and_no_toast(client, synced):
-    flat = _flat(client.post(URL, {"pet_kind": "dog"}, follow=True))
+    flat = _flat(
+        _post(client, "interview-2", {"pet_kind": "dog"}, follow=True)
+    )
     assert SAVE_STATUS_RE.search(flat)
     assert "Saved." not in flat
     assert "For your privacy" not in flat
@@ -1516,8 +1744,9 @@ def test_a_plain_save_shows_the_header_status_and_no_toast(client, synced):
 @pytest.mark.postgres
 def test_post_of_a_protected_answer_explains_the_privacy_blank(client, synced):
     flat = _flat(
-        client.post(
-            URL,
+        _post(
+            client,
+            "interview-1",
             {"first_name": "Sandra", "full_name": "Sandra Doe"},
             follow=True,
         )
@@ -1531,17 +1760,21 @@ def test_post_of_a_protected_answer_explains_the_privacy_blank(client, synced):
 
 @pytest.mark.postgres
 def test_a_save_that_reveals_a_question_says_so_in_a_toast(client, synced):
-    flat = _flat(client.post(URL, {"licensed": "true"}, follow=True))
+    flat = _flat(
+        _post(client, "interview-2", {"licensed": "true"}, follow=True)
+    )
     assert "More questions appeared" in flat
     assert not SAVE_STATUS_RE.search(flat)
-    flat = _flat(client.post(URL, {"licensed": "false"}, follow=True))
+    flat = _flat(
+        _post(client, "interview-2", {"licensed": "false"}, follow=True)
+    )
     assert SAVE_STATUS_RE.search(flat)
     assert "More questions appeared" not in flat
 
 
 @pytest.mark.postgres
 def test_the_gate_question_carries_the_more_questions_hint(client, synced):
-    flat = _flat(client.get(URL))
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert re.search(
         r'<p id="licensed-help"[^>]*>[^<]*more questions may appear', flat
     )
@@ -1550,6 +1783,6 @@ def test_the_gate_question_carries_the_more_questions_hint(client, synced):
 
 @pytest.mark.postgres
 def test_post_with_errors_shows_no_confirmation(client, synced):
-    flat = _flat(client.post(URL, {"license_date": "not-a-date"}))
+    flat = _flat(_post(client, "interview-2", {"license_date": "not-a-date"}))
     assert "Saved" not in flat
     assert not SAVE_STATUS_RE.search(flat)

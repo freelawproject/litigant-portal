@@ -75,7 +75,9 @@ class FramedPagesTests(TestCase):
 
         self.assertTrue(response.context["section_links"])
         for item in response.context["section_links"]:
-            self.assertIn(f'href="#{item["anchor"]}"', left)
+            self.assertIn(
+                f'href="?component={item["anchor"]}#{item["anchor"]}"', left
+            )
 
     def test_framed_pages_get_drawer_buttons_and_others_do_not(self):
         for url in (reverse("pages:home"), reverse("pages:chat")):
