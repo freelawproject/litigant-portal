@@ -21,6 +21,12 @@ TOPIC_FLOW_KWARGS = {
     "topic": "eviction",
     "role": "tenant",
 }
+# The topic has one flow, so its page is served at the short topic address
+# (#1283).
+TOPIC_KWARGS = {
+    "court": TOPIC_FLOW_KWARGS["court"],
+    "topic": TOPIC_FLOW_KWARGS["topic"],
+}
 
 
 def _left_region(html):
@@ -59,7 +65,7 @@ class FramedPagesTests(TestCase):
         view hands it the visitor's answers, wherever they were saved."""
         for url in (
             reverse("pages:home"),
-            reverse("pages:topic_flow", kwargs=TOPIC_FLOW_KWARGS),
+            reverse("pages:topic", kwargs=TOPIC_KWARGS),
             reverse("pages:chat"),
         ):
             with self.subTest(url=url):
@@ -68,9 +74,7 @@ class FramedPagesTests(TestCase):
 
     def test_topic_flow_left_region_jumps_to_each_section(self):
         """On a flow page the left region holds the flow's sections."""
-        response = self.client.get(
-            reverse("pages:topic_flow", kwargs=TOPIC_FLOW_KWARGS)
-        )
+        response = self.client.get(reverse("pages:topic", kwargs=TOPIC_KWARGS))
         left = _left_region(response.content.decode())
 
         self.assertTrue(response.context["section_links"])
