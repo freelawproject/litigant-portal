@@ -247,6 +247,8 @@ def test_interview_is_available_when_the_row_handoff_and_docassemble_line_up(
         "name_change",
         "standard",
     )
+    # The topic's only enabled flow links by its short address (#1283).
+    assert data["page_url"] == "/t/test-court/name_change/"
 
 
 def test_interview_is_unavailable_without_docassemble(

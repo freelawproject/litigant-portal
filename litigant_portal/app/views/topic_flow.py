@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST
 
 from litigant_portal.app.selectors.site import contact_list, resource_list
 from litigant_portal.app.selectors.topic_flow import (
+    topic_flow_url,
     variable_answer_unreviewed_names,
 )
 from litigant_portal.app.services.docassemble import (
@@ -37,13 +38,44 @@ from litigant_portal.app.views.utils import (
     topic_flow_row_answers,
     topic_flow_row_cleared_names,
     topic_flow_row_get,
+    topic_flow_row_sole_find,
 )
 
 logger = logging.getLogger(__name__)
 
 
+def topic_page(request, court, topic):
+    """The guided page at the short address /t/{court}/{topic}/ (#1283),
+    for a topic with exactly one enabled flow; 404 for a topic with none or
+    several, so one flow is never served in place of its siblings."""
+    sole = topic_flow_row_sole_find(court, topic)
+    if sole is None:
+        raise Http404(f"No single Topic Flow for {court}/{topic}")
+    return _topic_flow_page(request, court, topic, sole.slug)
+
+
 def topic_flow(request, court, topic, role):
-    """The guided page at /t/{court}/{topic}/{role}/, built from the TopicFlow
+    """The guided page at the full address /t/{court}/{topic}/{role}/.
+
+    A topic with one enabled flow lives at its short address, so a GET here
+    redirects there permanently, whatever the role: the current flow's own
+    address, and a removed or disabled flow's, so links saved before a
+    merge still land (#1283). A POST for the current flow is still served,
+    so a page loaded before the move doesn't lose its answers.
+    """
+    sole = topic_flow_row_sole_find(court, topic)
+    if sole is not None and not (
+        request.method == "POST" and role == sole.slug
+    ):
+        return redirect(
+            reverse("pages:topic", kwargs={"court": court, "topic": topic}),
+            permanent=True,
+        )
+    return _topic_flow_page(request, court, topic, role)
+
+
+def _topic_flow_page(request, court, topic, role):
+    """The guided page for one flow, built from the TopicFlow
     rows ``sync_corpus`` writes (404 on miss).
 
     GET renders the flow's layout with the visitor's stored answers, so the
@@ -140,10 +172,7 @@ def topic_flow(request, court, topic, role):
         # PRG back to the place just saved so the litigant keeps their place
         # and sees the recomputed deadlines, instead of the browser jumping
         # to the top of the page on the redirected GET.
-        url = reverse(
-            "pages:topic_flow",
-            kwargs={"court": court, "topic": topic, "role": role},
-        )
+        url = topic_flow_url(flow)
         # Field ids are variable names, so landing on the first revealed
         # question puts focus in it; otherwise back to the section saved.
         anchor = (

@@ -42,6 +42,7 @@ class ReviewFacts(Tool):
             chat_thread_identity_get,
         )
         from litigant_portal.app.selectors.topic_flow import (
+            topic_flow_url,
             topic_flow_url_kwargs,
             variable_answer_list,
         )
@@ -126,6 +127,9 @@ class ReviewFacts(Tool):
                 "court": page.get("court"),
                 "topic": page.get("topic"),
                 "role": page.get("role"),
+                # The guided page's link: its short topic address when the
+                # topic has one flow (#1283).
+                "page_url": topic_flow_url(flow) if page else "",
                 "interview_available": interview_available,
             },
         )

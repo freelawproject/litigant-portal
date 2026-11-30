@@ -38,7 +38,7 @@ publication, our flow prose carried one, and no check noticed.
 `corpus/` is the contract boundary. It is schema-validated and checked at startup, so
 it is the right emit target for a build tool.
 
-The public flow pages at `/t/<court>/<topic>/<role>/` render from the rows.
+The public flow pages at `/t/<court>/<topic>/<role>/` render from the rows. A topic with exactly one enabled flow is served at `/t/<court>/<topic>/` instead, and its flow addresses redirect there, including those of removed or disabled flows.
 
 ## Layer 3: build step
 

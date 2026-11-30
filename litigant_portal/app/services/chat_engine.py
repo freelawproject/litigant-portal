@@ -12,7 +12,6 @@ from django.conf import settings
 from django.db import transaction
 from django.http import StreamingHttpResponse
 from django.template.loader import render_to_string
-from django.urls import reverse
 from django.utils.translation import gettext as _
 
 from litigant_portal.agents.base import (
@@ -39,7 +38,7 @@ from litigant_portal.app.selectors.chat_engine import (
     chat_thread_get,
 )
 from litigant_portal.app.selectors.site import site_get, site_get_model_target
-from litigant_portal.app.selectors.topic_flow import topic_flow_url_kwargs
+from litigant_portal.app.selectors.topic_flow import topic_flow_url
 from litigant_portal.app.services.bedrock import (
     bedrock_catalog_invalidate_on_error,
 )
@@ -435,9 +434,8 @@ def _stream_error_event(thread: ChatThread) -> dict[str, str]:
             if isinstance(active_path, str)
             else None
         )
-        page = topic_flow_url_kwargs(flow) if flow else None
-        if page:
-            guided_url = reverse("pages:topic_flow", kwargs=page)
+        guided_url = topic_flow_url(flow) if flow else None
+        if flow and guided_url:
             guided_label = flow.name
             guided_message = _(
                 "The assistant is temporarily unavailable. You can continue "

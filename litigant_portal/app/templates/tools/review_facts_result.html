@@ -86,7 +86,7 @@
       {% elif data.court %}
         <p class="text-xs text-greyscale-500 leading-relaxed">
           {% trans "The next step is on the step-by-step guide page:" %}
-          <c-atoms.link href="{% url 'pages:topic_flow' court=data.court topic=data.topic role=data.role %}">
+          <c-atoms.link href="{{ data.page_url }}">
             {% trans "open the guide" %}
           </c-atoms.link>
         </p>
