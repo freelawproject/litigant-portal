@@ -9,7 +9,7 @@
 # declaration are the waiver-track forms over the same PDFs.
 
 name: 'Adult Name Change (Publication Waiver)'
-enabled: true
+enabled: false
 order: 1
 
 # The page, top to bottom. No `calendar`: this track has no deadlines, and

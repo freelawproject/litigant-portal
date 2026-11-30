@@ -7,7 +7,7 @@
 # fee-waiver form joining on a condition.
 
 name: 'Adult Name Change (Publication Required)'
-enabled: true
+enabled: false
 order: 0
 
 # The page, top to bottom. The questions all live in `interview`, and there

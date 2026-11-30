@@ -16,6 +16,7 @@ from litigant_portal.app.selectors.corpus import (
 NAME_CHANGE_FLOWS = [
     ("north-dakota", "adult-name-change", "standard"),
     ("north-dakota", "adult-name-change", "waiver"),
+    ("north-dakota", "adult-name-change", "unified"),
 ]
 IDENTITY_VARIABLES = ["first_name", "middle_name", "last_name", "county"]
 
