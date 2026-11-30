@@ -42,7 +42,8 @@ class ChatSidebarThreadRowTests(TestCase):
         self.assertEqual(row["x-bind:data-thread-id"], "thread.id")
         self.assertEqual(row["x-bind:aria-current"], "thread.ariaCurrent")
         self.assertIn("focus-visible:outline-2", row["class"])
-        self.assertIn("block", row["class"])
+        # c-atoms.link defaults to inline-flex; keep rows full-width.
+        self.assertIn("block!", row["class"])
 
     def test_home_activity_link_renders_from_the_shared_molecule(self):
         content = render_to_string(
