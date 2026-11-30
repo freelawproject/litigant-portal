@@ -148,6 +148,8 @@ def variable_value_validate(
             else datetime.fromisoformat
         )
         try:
+            if not isinstance(value, str):
+                raise TypeError("Expected a date string")
             parser(value)
         except (TypeError, ValueError) as exc:
             raise ValidationError(

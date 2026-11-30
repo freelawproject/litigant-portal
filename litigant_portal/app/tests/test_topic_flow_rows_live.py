@@ -30,7 +30,7 @@ def test_every_live_flow_can_revisit_each_applicable_component(
     for flow in flows:
         topic = flow.topic.slug
         url = f"/t/{flow.topic.court}/{topic}/{flow.slug}/"
-        response = client.get(url)
+        response = client.get(url, follow=True)
         assert response.status_code == 200, url
         anchors = [
             link["anchor"] for link in response.context["section_links"]
@@ -56,7 +56,7 @@ def test_every_live_flow_can_revisit_each_applicable_component(
     )
     fee_page = next(
         link["anchor"]
-        for link in client.get(url).context["section_links"]
+        for link in client.get(url, follow=True).context["section_links"]
         if link["heading"] == "The filing fee"
     )
     selected = client.get(url, {"component": fee_page})
@@ -72,7 +72,7 @@ def test_every_live_flow_can_revisit_each_applicable_component(
         },
     )
     assert response.status_code == 302
-    assert response["Location"] == url
+    assert response["Location"] == f"{url}?component=interview-7#interview-7"
     stored = dict(
         VariableAnswer.objects.filter(reviewed=True).values_list(
             "variable__name", "value"

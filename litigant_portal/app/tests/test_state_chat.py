@@ -1,12 +1,14 @@
 from copy import deepcopy
 from datetime import UTC, date, datetime
-from types import SimpleNamespace
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
+from django.contrib.sessions.backends.db import SessionStore
 from django.http import Http404
 from django.test import RequestFactory
+from django.urls import resolve
 
 from litigant_portal.agents import assistant
 from litigant_portal.agents.assistant import LitigantAssistant
@@ -46,17 +48,22 @@ def chat_flow(monkeypatch):
         TopicFlowInterviewPage(title="Record details", when=when),
     ]
     for page, variable in zip(pages, (gate, started), strict=True):
-        page._prefetched_objects_cache = {
-            "variables": [
-                TopicFlowInterviewVariable(page=page, variable=variable)
-            ]
-        }
+        monkeypatch.setattr(
+            page,
+            "_prefetched_objects_cache",
+            {
+                "variables": [
+                    TopicFlowInterviewVariable(page=page, variable=variable)
+                ]
+            },
+            raising=False,
+        )
     flow = TopicFlow(
         topic=Topic(court="test", slug="test", title="Test"),
         slug="standard",
         name="Test flow",
     )
-    flow._prefetched_objects_cache = {
+    prefetched = {
         "sections": [
             TopicFlowSection(
                 key="record",
@@ -78,6 +85,9 @@ def chat_flow(monkeypatch):
             )
         ],
     }
+    monkeypatch.setattr(
+        flow, "_prefetched_objects_cache", prefetched, raising=False
+    )
     identity = UserIdentity(id=1)
     thread = ChatThread(
         identity=identity, state={"active_topic_flow": "test/standard"}
@@ -131,6 +141,7 @@ def chat_flow(monkeypatch):
             project(state, rules, date(2026, 11, 25)),
             {v.name: v for v in (gate, started)},
             answers,
+            rules,
         )
         monkeypatch.setattr(
             selectors, "flow_state", Mock(return_value=current)
@@ -154,9 +165,12 @@ def test_chat_projection_refreshes_applicability_and_masks_private_dates(
     prompt = agent.generate_identity_prompt(
         thread_id=thread.id, time_context=timing
     )
+    assert prompt is not None
     assert "Conditional instructions." in prompt.text
     assert "2026-12-05" in prompt.text
-    assert selectors.flow_state.call_args.kwargs["time_context"] == date(
+    flow_state_mock = selectors.flow_state
+    assert isinstance(flow_state_mock, Mock)
+    assert flow_state_mock.call_args.kwargs["time_context"] == date(
         2026, 11, 25
     )
     public_ids.return_value = {gate.pk}
@@ -168,9 +182,14 @@ def test_chat_projection_refreshes_applicability_and_masks_private_dates(
     refreshed = agent.generate_identity_prompt(
         thread_id=thread.id, time_context=timing
     )
+    assert refreshed is not None
     assert "Conditional instructions." not in refreshed.text
     assert "Record details" not in refreshed.text
     assert started.name not in refreshed.values
+    public_ids.return_value = {started.pk}
+    assert prompt.for_storage() == refreshed.for_storage()
+    assert "Conditional instructions." not in prompt.for_storage()["text"]
+    assert started.name not in prompt.for_storage()["values"]
 
 
 def test_review_card_uses_projected_answers_and_requirements(
@@ -182,14 +201,17 @@ def test_review_card_uses_projected_answers_and_requirements(
     )
     current = snapshot(False)
     data = review_facts.ReviewFacts()(thread_id=thread.id).render_data
+    assert data is not None
     assert data["confirm_names"] == [gate.name]
     assert data["missing"] == []
     assert current.answers[started.name].value == "2026-11-25"
     snapshot(True, include_started=False)
     data = review_facts.ReviewFacts()(thread_id=thread.id).render_data
+    assert data is not None
     assert data["missing"] == [{"name": started.name, "label": started.name}]
     snapshot(True)
     data = review_facts.ReviewFacts()(thread_id=thread.id).render_data
+    assert data is not None
     assert data["confirm_names"] == [gate.name, started.name]
 
 
@@ -202,9 +224,10 @@ def test_briefcase_uses_only_the_owned_threads_applicable_facts(
     request = RequestFactory().get(
         "/chat/briefcase/", {"thread_id": str(thread.pk)}
     )
-    request.identity = thread.identity
-    request.user = SimpleNamespace(is_authenticated=False)
-    request.session = SimpleNamespace(session_key="owned")
+    monkeypatch.setattr(request, "identity", thread.identity, raising=False)
+    request.user = AnonymousUser()
+    request.session = SessionStore(session_key="briefcase-owned-session")
+    view = resolve(request.path).func
     get_thread = (
         Mock(return_value=thread)
         if owned
@@ -219,7 +242,7 @@ def test_briefcase_uses_only_the_owned_threads_applicable_facts(
         assistant_views, "render", lambda request, template, context: context
     )
     if owned:
-        result = assistant_views.briefcase(request)
+        result = view(request)
         assert [
             answer.variable.name
             for group in result["briefcase_groups"]
@@ -227,7 +250,7 @@ def test_briefcase_uses_only_the_owned_threads_applicable_facts(
         ] == [gate.name]
     else:
         with pytest.raises(Http404):
-            assistant_views.briefcase(request)
+            view(request)
     assert get_thread.call_args.kwargs["identity"] is thread.identity
 
 

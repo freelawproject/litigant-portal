@@ -296,10 +296,21 @@ def _form_data(response):
     Read the rendered controls so requests exercise the real form contract.
     """
     flat = _flat(response)
-    return {
-        name: re.search(r'value="([^"]+)"', _field_tag(flat, name)).group(1)
-        for name in ("component", "signature", "csrfmiddlewaretoken")
-    }
+    values = {}
+    for name in (
+        "component",
+        "signature",
+        "csrfmiddlewaretoken",
+        "as_of",
+        "court",
+        "topic",
+        "role",
+    ):
+        if tag := _field_tag(flat, name):
+            match = re.search(r'value="([^"]+)"', tag)
+            assert match is not None
+            values[name] = match[1]
+    return values
 
 
 def _post(client, component, values=None, *, action="save", follow=False):
@@ -374,7 +385,7 @@ def test_interview_url_resolves_and_reverses():
 
 @pytest.mark.postgres
 def test_get_renders_the_synced_flow(client, synced):
-    response = client.get(URL)
+    response = client.get(URL, follow=True)
     assert response.status_code == 200
     assert "pages/topic_flow.html" in [t.name for t in response.templates]
     assert response.context["page_title"] == "Standard"
@@ -387,7 +398,7 @@ def test_get_renders_the_synced_flow(client, synced):
 def test_page_selects_one_component_and_links_to_all_applicable_sections(
     client, synced
 ):
-    response = client.get(URL)
+    response = client.get(URL, follow=True)
     html = response.content.decode()
     assert _section_ids(html) == ["fees"]
     assert "Pay the fee." in html
@@ -676,6 +687,7 @@ def test_protected_field_never_echoes_the_stored_value(client, synced):
     assert re.search(
         r'<input[^>]*type="checkbox"[^>]*name="first_name__clear"', after
     )
+    assert " checked" not in _field_tag(after, "first_name__clear")
     # The unprotected sibling shows its value, so it never needs the box.
     assert 'name="full_name__clear"' not in after
 
@@ -937,7 +949,7 @@ def test_answers_still_reach_the_payload_after_login(
     # the key on a request that already carries a session cookie, and the
     # POST above created the session mid-request. client.login() skips
     # middleware, so without it the answers page has no key to work from.
-    client.get(URL)
+    client.get(URL, follow=True)
     user = get_user_model().objects.create_user(username="u", password="p")
     assert client.login(username="u", password="p")
     client.post(reverse("pages:anonymous_answers"), {"choice": "keep"})
@@ -1253,14 +1265,14 @@ def test_the_wrong_court_is_404_when_corpus_court_is_set(
     client, synced, settings
 ):
     settings.CORPUS_COURT = COURT
-    assert client.get(URL).status_code == 200
+    assert client.get(URL, follow=True).status_code == 200
     assert client.get(f"/t/beta/{TOPIC}/{ROLE}/").status_code == 404
 
 
 @pytest.mark.postgres
 def test_a_court_that_does_not_own_the_topic_row_is_404(client, synced):
     """``beta`` is a synced court, but ``pets`` is alpha's topic."""
-    assert client.get(URL).status_code == 200
+    assert client.get(URL, follow=True).status_code == 200
     assert client.get(f"/t/beta/{TOPIC}/{ROLE}/").status_code == 404
     assert client.get(f"/t/nowhere/{TOPIC}/{ROLE}/").status_code == 404
 
@@ -1270,7 +1282,7 @@ def test_a_court_that_does_not_own_the_topic_row_is_404(client, synced):
 
 @pytest.mark.postgres
 def test_first_time_visitor_creates_no_identity(client, synced):
-    assert client.get(URL).status_code == 200
+    assert client.get(URL, follow=True).status_code == 200
     assert UserIdentity.objects.count() == 0
 
 
@@ -1324,7 +1336,9 @@ def test_post_persists_answers_and_redirects_to_recomputed_progress(
 ):
     response = _post(client, "interview-2", {**PET_PAGE, "licensed": "false"})
     assert response.status_code == 302
-    assert response["Location"] == URL
+    assert response["Location"] == f"{URL}?component=interview-3#interview-3"
+    wrapped = _post(client, "resources", action="continue", follow=True)
+    assert _section_ids(wrapped.content.decode()) == ["fees"]
     assert _values() == {"pet_kind": "dog", "licensed": False, "pet_count": 2}
 
 
@@ -1451,7 +1465,7 @@ def test_post_accepts_a_gated_name_once_its_gate_is_stored(client, synced):
 
 
 def _briefcase_names(client):
-    groups = client.get(URL).context["briefcase_groups"]
+    groups = client.get(URL, follow=True).context["briefcase_groups"]
     return [a.variable.name for g in groups for a in g["answers"]]
 
 
@@ -1541,7 +1555,9 @@ def test_an_error_on_a_field_the_same_save_hides_is_dropped_not_lost(
         {"licensed": "false", "vaccinated": "maybe"},
         follow=True,
     )
-    assert response.redirect_chain == [(URL, 302)]
+    assert response.redirect_chain == [
+        (f"{URL}?component=interview-2#interview-2", 302)
+    ]
     assert 'x-data="saveStatus" data-text="Saved"' in response.content.decode()
     assert _values() == {"licensed": False}
 
@@ -1648,6 +1664,38 @@ def test_blank_protected_field_keeps_an_unreviewed_answer_unreviewed(
     _store(client, "first_name", "Sandra", reviewed=False)
     _post(client, "interview-1", {"first_name": "", "full_name": "Sandra Doe"})
     assert _rows()["first_name"] == ("Sandra", False)
+
+
+@pytest.mark.postgres
+def test_guided_confirmation_uses_the_displayed_value_and_keeps_edits_separate(
+    synced,
+):
+    client = Client(enforce_csrf_checks=True)
+    _store(client, "first_name", "Sandra")
+    page = client.get(URL, {"component": "interview-1"})
+    assert "Confirm saved answer" in _flat(page)
+    form = {**_form_data(page), "names": "first_name", "full_name": "Unsaved"}
+    _store(client, "first_name", "Alex")
+    confirm_url = reverse("pages:topic_flow_confirm")
+    response = client.post(confirm_url, form, follow=True)
+    assert _rows() == {"first_name": ("Alex", False)}
+    assert "changed" in _flat(response)
+    assert not FlowViewState.objects.exists()
+    response = client.post(
+        confirm_url,
+        {**_form_data(response), "names": "first_name"},
+        follow=True,
+    )
+    assert _rows() == {"first_name": ("Alex", True)}
+    assert _section_ids(response.content.decode()) == ["interview-1"]
+    assert not FlowViewState.objects.exists()
+    response = _post(
+        client,
+        "interview-1",
+        {"first_name": "", "full_name": "Alex Doe"},
+        follow=True,
+    )
+    assert _section_ids(response.content.decode()) == ["interview-2"]
 
 
 @pytest.mark.postgres
@@ -1763,13 +1811,13 @@ def test_a_save_that_reveals_a_question_says_so_in_a_toast(client, synced):
     flat = _flat(
         _post(client, "interview-2", {"licensed": "true"}, follow=True)
     )
-    assert "More questions appeared" in flat
+    assert "More questions are available" in flat
     assert not SAVE_STATUS_RE.search(flat)
     flat = _flat(
         _post(client, "interview-2", {"licensed": "false"}, follow=True)
     )
     assert SAVE_STATUS_RE.search(flat)
-    assert "More questions appeared" not in flat
+    assert "More questions are available" not in flat
 
 
 @pytest.mark.postgres

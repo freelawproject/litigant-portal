@@ -50,14 +50,9 @@ def cited(marker: str, text: str) -> str:
     return f"{marker} {text}" if marker else text
 
 
-def topic_flow_markdown(
-    flow, projection: ProjectionType, *, public_names: set[str] | None = None
-) -> str:
+def topic_flow_markdown(flow, projection: ProjectionType) -> str:
     """
     Applicable authored content and computed progress for this identity.
-
-    Public names are supplied only for the stored prompt snapshot, where
-    dates derived from private source facts must also be masked.
     """
     lines = [f"# {flow.name}", f"Topic: {flow.topic.title}"]
     components = {
@@ -94,14 +89,8 @@ def topic_flow_markdown(
             line += f"{when} {anchor}"
             if d.description:
                 line += f". {d.description}"
-            if resolved[d.ref] is not None:
-                computed = (
-                    resolved[d.ref].isoformat()
-                    if public_names is None
-                    or d.offset_from.name in public_names
-                    else "[private]"
-                )
-                line += f". Computed date: {computed}"
+            if (computed_date := resolved[d.ref]) is not None:
+                line += f". Computed date: {computed_date.isoformat()}"
             lines.append(line)
 
     forms = {

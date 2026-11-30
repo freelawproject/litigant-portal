@@ -414,6 +414,8 @@ class LitigantAssistant(Agent):
             contact_list,
             resource_list,
         )
+        from litigant_portal.state.projector import project
+        from litigant_portal.state.rules import applicable_facts
         from litigant_portal.state.selectors import (
             flow_state,
             variable_answer_list,
@@ -455,18 +457,14 @@ class LitigantAssistant(Agent):
             return None
         values = _fact_values(answers)
 
-        def render_text(
-            fact_values: dict[str, str], public_names: set[str] | None = None
-        ) -> str:
+        def render_text(rows, fact_values, projection=None) -> str:
             return "\n\n".join(
                 section
                 for section in (
                     time_prompt,
-                    _facts_prompt(answers, fact_values) if answers else "",
-                    topic_flow_markdown(
-                        flow, current.projection, public_names=public_names
-                    )
-                    if current
+                    _facts_prompt(rows, fact_values) if rows else "",
+                    topic_flow_markdown(flow, projection)
+                    if projection
                     else "",
                 )
                 if section
@@ -487,18 +485,55 @@ class LitigantAssistant(Agent):
                 for variable in variables
                 if variable.pk in public_ids
             }
+            projection = None
+            if current:
+                public_state = current.state.model_copy(
+                    update={
+                        "facts": {
+                            name: fact
+                            for name, fact in current.state.facts.items()
+                            if name in public_names
+                        },
+                        "viewed": {},
+                    }
+                )
+                projection = project(
+                    public_state, current.rules, current.projection.as_of
+                )
+                visible = [
+                    current.answers[name] for name in projection.answered
+                ]
+            else:
+                public_facts = applicable_facts(
+                    {
+                        answer.variable.name: answer.value
+                        for answer in answers
+                        if answer.variable.name in public_names
+                    },
+                    {
+                        answer.variable.name: answer.variable.condition
+                        for answer in answers
+                    },
+                )
+                visible = [
+                    answer
+                    for answer in answers
+                    if answer.variable.is_asked(public_facts)
+                ]
             public_values = {
-                name: value
-                for name, value in values.items()
-                if name in public_names
+                answer.variable.name: values[answer.variable.name]
+                for answer in visible
+                if answer.variable.name in public_names
             }
             return {
-                "text": render_text(public_values, public_names),
+                "text": render_text(visible, public_values, projection),
                 "values": public_values,
             }
 
         return IdentityPrompt(
-            text=render_text(values),
+            text=render_text(
+                answers, values, current.projection if current else None
+            ),
             values=values,
             render_snapshot=render_snapshot,
         )

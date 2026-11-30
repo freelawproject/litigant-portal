@@ -425,17 +425,12 @@ def coerce_value(variable, raw: str):
     return value
 
 
-def validate_answers(variables, submitted, keep=frozenset()) -> dict:
-    """``{name: [error]}`` for invalid submitted answers, over glossary rows.
-
-    The sibling of ``validation.validate_answers``. Scoped to what was
-    submitted: a page POSTs only its own fields, so a variable absent from
-    ``submitted`` is skipped. ``keep`` names the protected fields with a
-    stored answer: they render blank, so a blank there means "keep what is
-    stored", not a missing required answer. The type check is
-    ``variable_value_validate``, the same rule the answer-writing service
-    applies, so nothing passes here that the store would reject.
+def parse_answers(variables, submitted, keep=frozenset()) -> tuple[dict, dict]:
     """
+    Coerce submitted fields and collect errors. A saved private answer
+    satisfies a required field whose input renders blank.
+    """
+    values = {}
     errors: dict[str, list] = {}
     for variable in variables:
         name = variable.name
@@ -447,14 +442,14 @@ def validate_answers(variables, submitted, keep=frozenset()) -> dict:
             continue
         try:
             value = coerce_value(variable, submitted[name])
-            variable_value_validate(
+            values[name] = variable_value_validate(
                 data_type=variable.data_type,
                 choices=variable.choices,
                 value=value,
             )
         except (ValueError, ValidationError):
             errors[name] = [_type_error(variable.data_type)]
-    return errors
+    return values, errors
 
 
 def _type_error(data_type):

@@ -51,6 +51,7 @@ class FlowStateType:
     projection: ProjectionType
     variables: dict[str, Variable]
     answers: dict[str, VariableAnswer]
+    rules: CourtRulesType
 
 
 def flow_state(
@@ -101,6 +102,7 @@ def flow_state(
         project(state, rules, time_context or timezone.localdate(), limit),
         variables,
         answers,
+        rules,
     )
 
 

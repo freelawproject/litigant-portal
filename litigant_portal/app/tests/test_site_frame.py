@@ -63,13 +63,13 @@ class FramedPagesTests(TestCase):
             reverse("pages:chat"),
         ):
             with self.subTest(url=url):
-                response = self.client.get(url)
+                response = self.client.get(url, follow=True)
                 self.assertIn("briefcase_groups", response.context)
 
     def test_topic_flow_left_region_jumps_to_each_section(self):
         """On a flow page the left region holds the flow's sections."""
         response = self.client.get(
-            reverse("pages:topic_flow", kwargs=TOPIC_FLOW_KWARGS)
+            reverse("pages:topic_flow", kwargs=TOPIC_FLOW_KWARGS), follow=True
         )
         left = _left_region(response.content.decode())
 

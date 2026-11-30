@@ -8,6 +8,7 @@ from django_ratelimit.decorators import ratelimit
 
 from litigant_portal.agents.assistant import LitigantAssistant
 from litigant_portal.agents.tools.load_topic_flow import topic_flow_from_path
+from litigant_portal.app.middleware import IdentityRequest
 from litigant_portal.app.models import ChatThread, UserUpload
 from litigant_portal.app.models.chat_engine import USER_CHAT_THREAD_TYPE
 from litigant_portal.app.selectors.chat_engine import chat_thread_get
@@ -74,7 +75,7 @@ def thread_delete(request: HttpRequest, thread_id) -> JsonResponse:
 
 @require_GET
 @ratelimit(key="ip", rate="60/m", method="GET", block=True)
-def briefcase(request: HttpRequest) -> HttpResponse:
+def briefcase(request: IdentityRequest) -> HttpResponse:
     """
     Refresh saved facts, scoped to the displayed thread's active flow.
     """

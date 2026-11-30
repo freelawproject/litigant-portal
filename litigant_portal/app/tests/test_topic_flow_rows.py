@@ -821,19 +821,24 @@ VARIABLES = [FULL_NAME, PET_KIND, LICENSED, COUNT, LICENSE_DATE]
         "not-submitted-is-skipped",
     ],
 )
-def test_validate_answers(submitted, expected):
+def test_parse_answers(submitted, expected):
     # The last case leaves the required full_name out of the submission: a
     # field from a page that was not posted is not an error.
-    assert rows.validate_answers(VARIABLES, submitted) == expected
+    _, errors = rows.parse_answers(VARIABLES, submitted)
+    assert errors == expected
 
 
 def test_a_blank_kept_protected_field_is_not_a_missing_required_answer():
     first_name = _variable("first_name", required=True)
     blank = {"first_name": ""}
-    assert rows.validate_answers([first_name], blank) == {
-        "first_name": [rows.REQUIRED_ERROR]
-    }
-    assert rows.validate_answers([first_name], blank, {"first_name"}) == {}
+    assert rows.parse_answers([first_name], blank) == (
+        {},
+        {"first_name": [rows.REQUIRED_ERROR]},
+    )
+    assert rows.parse_answers([first_name], blank, {"first_name"}) == (
+        {"first_name": None},
+        {},
+    )
 
 
 # --- redirect anchor --------------------------------------------------------

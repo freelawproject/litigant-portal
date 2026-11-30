@@ -8,6 +8,7 @@ from pydantic import JsonValue
 
 from litigant_portal.state.rules import applicable_facts, condition_matches
 from litigant_portal.state.types import (
+    AllConditionType,
     CalendarRuleType,
     CandidateType,
     ComponentProjectionType,
@@ -91,16 +92,28 @@ def project(
     if limit < 1:
         raise ValueError("Projection limit must be positive.")
 
+    conditions = {
+        name: rule.asked_when for name, rule in court_rules.variables.items()
+    }
+    for component in court_rules.components:
+        if (
+            isinstance(component, QuestionsRuleType)
+            and component.when is not None
+        ):
+            for name in component.variables:
+                own = conditions[name]
+                conditions[name] = (
+                    component.when
+                    if own is None
+                    else AllConditionType(all=[component.when, own])
+                )
     values = applicable_facts(
         {
             name: fact.value
             for name, fact in state.facts.items()
             if name in court_rules.variables
         },
-        {
-            name: rule.asked_when
-            for name, rule in court_rules.variables.items()
-        },
+        conditions,
     )
     confirmed = {name for name in values if state.facts[name].reviewed}
     components = []

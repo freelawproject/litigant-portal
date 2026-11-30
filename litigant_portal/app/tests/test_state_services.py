@@ -4,6 +4,7 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import OperationalError, connections, transaction
 from django.db.models.signals import pre_save
+from psycopg.errors import LockNotAvailable
 
 from litigant_portal.app.models import (
     FlowViewState,
@@ -37,7 +38,7 @@ def test_fact_writes_lock_the_identity_before_persisting():
                     pk=identity.pk
                 )
         except OperationalError as error:
-            assert error.__cause__.sqlstate == "55P03"
+            assert isinstance(error.__cause__, LockNotAvailable)
             return True
         finally:
             connections.close_all()

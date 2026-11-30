@@ -49,7 +49,9 @@ def test_batch_reduction_preserves_unrelated_state_and_input_ownership():
     assert result.facts["name"].reviewed is False
     assert result.viewed == state.viewed
     result.viewed.clear()
-    result.facts["county"].evidence["quote"] = "Changed outside the reducer."
+    evidence = result.facts["county"].evidence
+    assert evidence is not None
+    evidence["quote"] = "Changed outside the reducer."
     assert state.viewed == {"overview": "a" * 64}
     assert state.facts["county"].value == "Cass"
     assert state.facts["name"].value == "Sandra"

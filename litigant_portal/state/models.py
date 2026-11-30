@@ -1,4 +1,5 @@
 import uuid
+from typing import TYPE_CHECKING
 
 from django.core.validators import RegexValidator
 from django.db import models
@@ -9,6 +10,9 @@ from litigant_portal.state.rules import (
     parse_condition,
 )
 from litigant_portal.state.types import ConditionType
+
+if TYPE_CHECKING:
+    from django.db.models.fields.related_descriptors import RelatedManager
 
 SNAKE_CASE_PATTERN = r"^[a-z][a-z0-9_]*$"
 
@@ -57,6 +61,12 @@ class TopicFlow(BaseModel):
     layout = models.JSONField(default=list, blank=True)
     interview_reference = models.CharField(max_length=255, blank=True)
     interview_prefill = models.JSONField(default=dict, blank=True)
+
+    if TYPE_CHECKING:
+        sections: RelatedManager["TopicFlowSection"]
+        interview_pages: RelatedManager["TopicFlowInterviewPage"]
+        form_conditions: RelatedManager["TopicFlowFormCondition"]
+        deadlines: RelatedManager["TopicFlowDeadline"]
 
     class Meta:
         app_label = "app"
@@ -277,6 +287,9 @@ class TopicFlowInterviewPage(BaseModel):
     description = models.TextField(blank=True)
     when = models.JSONField(null=True, blank=True)
     order = models.PositiveIntegerField(default=0)
+
+    if TYPE_CHECKING:
+        variables: RelatedManager["TopicFlowInterviewVariable"]
 
     class Meta:
         app_label = "app"

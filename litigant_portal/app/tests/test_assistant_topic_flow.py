@@ -161,6 +161,7 @@ class TopicFlowMarkdownTests(TestCase):
         )
 
         flow = topic_flow_find(topic_slug="eviction", flow_slug="tenant")
+        assert flow is not None
         current = flow_state(
             identity=None, flow=flow, contacts=[], resources=[]
         )
@@ -213,6 +214,7 @@ class TopicFlowMarkdownTests(TestCase):
             flow=flow, name="Court site", url="https://example.com/court"
         )
         flow = topic_flow_find(topic_slug="eviction", flow_slug="tenant")
+        assert flow is not None
         current = flow_state(
             identity=None, flow=flow, contacts=[], resources=[]
         )
@@ -224,6 +226,7 @@ class TopicFlowMarkdownTests(TestCase):
     def test_markdown_omits_empty_sections(self):
         _eviction_flow()
         flow = topic_flow_find(topic_slug="eviction", flow_slug="tenant")
+        assert flow is not None
         current = flow_state(
             identity=None, flow=flow, contacts=[], resources=[]
         )

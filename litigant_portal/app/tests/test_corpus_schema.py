@@ -1037,13 +1037,16 @@ def test_template_variable_must_be_placed_in_the_interview():
 @pytest.mark.parametrize("gate_page", [0, 1])
 def test_page_condition_cannot_depend_on_its_own_or_a_later_page(gate_page):
     data = _corpus_data()
-    pages = [
-        {"title": "First", "variables": ["full_name", "pet_kind"]},
-        {"title": "Second", "variables": ["adopted_on"]},
+    variables = [["full_name", "pet_kind"], ["adopted_on"]]
+    variables[gate_page].append("licensed")
+    _flow(data)["interview"] = [
+        {
+            "title": "First",
+            "variables": variables[0],
+            "when": {"variable": "licensed", "value": True},
+        },
+        {"title": "Second", "variables": variables[1]},
     ]
-    pages[gate_page]["variables"].append("licensed")
-    pages[0]["when"] = {"variable": "licensed", "value": True}
-    _flow(data)["interview"] = pages
     with pytest.raises(ValidationError, match="must be placed before page"):
         CorpusSchema.model_validate(data)
 

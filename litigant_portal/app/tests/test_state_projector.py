@@ -173,7 +173,12 @@ def test_component_conditions_control_requirements_and_empty_outputs(rules):
     rules = rules.model_copy(
         update={
             "components": (
-                rules.components[1].model_copy(update={"when": EXTRA}),
+                QuestionsRuleType(
+                    id="gate", content="Gate", variables=("needs_extra",)
+                ),
+                rules.components[1].model_copy(
+                    update={"when": EXTRA, "variables": ("detail",)}
+                ),
                 PacketRuleType(id="empty", content="No available forms"),
                 PacketRuleType(
                     id="launch", content="Interview", interview_available=True
@@ -182,8 +187,10 @@ def test_component_conditions_control_requirements_and_empty_outputs(rules):
         }
     )
     view = project(_state(), rules, TODAY)
-    assert view.applicable_variables == view.missing_required == ()
-    assert [c.id for c in view.components] == ["launch"]
+    assert (
+        view.applicable_variables == view.missing_required == ("needs_extra",)
+    )
+    assert [c.id for c in view.components] == ["gate", "launch"]
 
 
 def test_deadlines_use_explicit_time_and_do_not_invent_missing_dates(rules):
@@ -198,6 +205,34 @@ def test_deadlines_use_explicit_time_and_do_not_invent_missing_dates(rules):
     deadline = project(state, rules, TODAY).deadlines[0]
     assert deadline.date is None
     assert not deadline.is_past
+
+
+def test_hidden_question_group_cannot_supply_a_deadline(rules):
+    intro, questions, dates, packet, calendar = rules.components
+    rules = rules.model_copy(
+        update={
+            "components": (
+                intro,
+                questions,
+                dates.model_copy(update={"when": EXTRA}),
+                packet,
+                calendar.model_copy(
+                    update={
+                        "deadlines": (
+                            calendar.deadlines[0].model_copy(
+                                update={"when": None}
+                            ),
+                        )
+                    }
+                ),
+            )
+        }
+    )
+    for enabled in (True, False, True):
+        state = _state(needs_extra=enabled, started_on="2026-10-26")
+        view = project(state, rules, TODAY)
+        assert ("started_on" in view.answered) == enabled
+        assert view.deadlines[0].date == (TODAY if enabled else None)
 
 
 def test_projection_rejects_cross_flow_viewing_state_and_invalid_limits(rules):

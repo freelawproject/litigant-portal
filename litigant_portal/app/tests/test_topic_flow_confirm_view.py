@@ -236,8 +236,15 @@ def test_a_body_without_names_is_rejected_and_writes_nothing(flow, names):
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     "as_of",
-    [None, "", "yesterday", "2026-09-29T12:00:00"],
-    ids=["missing", "blank", "not-a-date", "naive"],
+    [
+        None,
+        "",
+        "yesterday",
+        "2026-09-29T12:00:00",
+        "2026-02-30T12:00:00Z",
+        "9999-01-01T00:00:00Z",
+    ],
+    ids=["missing", "blank", "not-a-date", "naive", "invalid-date", "future"],
 )
 def test_a_body_without_a_usable_as_of_is_rejected_and_writes_nothing(
     flow, as_of

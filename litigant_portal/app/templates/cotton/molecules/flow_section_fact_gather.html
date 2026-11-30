@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n facts %}
 
 {# fact_gather section body: a server-rendered form, one field per question. #}
 {# Values are prefilled server-side (ctx.questions[].value) — no x-model. The #}
@@ -48,6 +48,16 @@
     :errors="q.errors"
   />
   {% endif %}
+  {% if q.confirm_answer %}
+  <details>
+    <summary>{% trans "Show saved answer" %}: {{ q.label }}</summary>
+    <p>{{ q.confirm_answer|display_answer }}</p>
+    <c-atoms.button type="submit" variant="outline" name="names" value="{{ q.id }}"
+      form="{{ anchor_id }}-confirm">
+      {% trans "Confirm saved answer" %}
+    </c-atoms.button>
+  </details>
+  {% endif %}
   {% if q.saved %}
   {# A protected field renders blank whatever is stored, so the checkbox is #}
   {# the only way to erase the saved answer. Typing a new value replaces it #}
@@ -55,9 +65,19 @@
   <c-atoms.checkbox
     name="{{ q.id }}__clear"
     id="{{ q.id }}__clear"
+    :checked="False"
     label="{{ clear_label }}"
   />
   {% endif %}
   {% endfor %}
   <c-atoms.button type="submit" variant="primary">{% trans "Save and continue" %}</c-atoms.button>
+</form>
+{# Separate form ownership keeps Enter in an edit field from confirming. #}
+<form id="{{ anchor_id }}-confirm" method="post" action="{% url 'pages:topic_flow_confirm' %}">
+  {% csrf_token %}
+  <input type="hidden" name="component" value="{{ anchor_id }}">
+  <input type="hidden" name="as_of" value="{{ ctx.as_of }}">
+  <input type="hidden" name="court" value="{{ ctx.court }}">
+  <input type="hidden" name="topic" value="{{ ctx.topic }}">
+  <input type="hidden" name="role" value="{{ ctx.role }}">
 </form>

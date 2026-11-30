@@ -8,7 +8,7 @@ from django.http import (
     JsonResponse,
 )
 from django.shortcuts import redirect, render
-from django.urls import Resolver404, resolve
+from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.utils.translation import gettext as _
@@ -16,6 +16,7 @@ from django.views.csrf import csrf_failure as _django_csrf_failure
 from django.views.decorators.http import require_http_methods, require_POST
 
 from litigant_portal.app.selectors.site import contact_list, resource_list
+from litigant_portal.app.selectors.topic_flow import topic_flow_url_kwargs
 from litigant_portal.app.topic_flow import rows
 from litigant_portal.app.topic_flow.contacts import contact_dicts
 from litigant_portal.app.topic_flow.downloads import ics_artifact, vcf_artifact
@@ -58,6 +59,7 @@ def topic_flow(request, court, topic, role):
         if request.method == "POST" or has_identity(request)
         else None
     )
+    as_of = timezone.now()
     current = flow_state(
         identity=identity, flow=flow, contacts=contacts, resources=resources
     )
@@ -71,6 +73,14 @@ def topic_flow(request, court, topic, role):
     )
     if selected and component is None:
         raise Http404("This section is not currently applicable.")
+    if (
+        request.method == "GET"
+        and not selected
+        and current.projection.candidates
+    ):
+        return _section_redirect(
+            flow, current.projection.candidates[0].component_id
+        )
     errors = {}
     if request.method == "POST":
         action = request.POST.get("action")
@@ -83,9 +93,7 @@ def topic_flow(request, court, topic, role):
                     "This section has changed. Please review it before continuing."
                 ),
             )
-            return redirect(
-                f"{request.path}?component={component.id}#{component.id}"
-            )
+            return _section_redirect(flow, component.id)
         if action == "continue":
             if not component.can_continue:
                 messages.info(
@@ -94,9 +102,7 @@ def topic_flow(request, court, topic, role):
                         "Answer and confirm the required questions before continuing."
                     ),
                 )
-                return redirect(
-                    f"{request.path}?component={component.id}#{component.id}"
-                )
+                return _section_redirect(flow, component.id)
         else:
             if not component.variables:
                 return HttpResponseBadRequest(
@@ -109,22 +115,8 @@ def topic_flow(request, court, topic, role):
             }
             private = {n for n, v in variables.items() if v.is_private}
             keep = private & answers.keys()
-            posted = {
-                n: request.POST[n] for n in variables if n in request.POST
-            }
-            posted.update(
-                {
-                    f"{n}__clear": "on"
-                    for n in private
-                    if f"{n}__clear" in request.POST
-                }
-            )
             submitted, errors, valid = _accepted_answers(
-                posted,
-                variables,
-                lambda s: rows.validate_answers(variables.values(), s, keep),
-                lambda name, raw: rows.coerce_value(variables[name], raw),
-                private,
+                request.POST, variables, keep, private
             )
             valid = rows.restore_unchanged(
                 variables, submitted, answers, valid
@@ -132,7 +124,7 @@ def topic_flow(request, court, topic, role):
             if valid:
                 asked_before = set(current.projection.applicable_variables)
                 variable_answer_set_many(
-                    identity=identity, values=valid, reviewed=True
+                    identity=request.identity, values=valid, reviewed=True
                 )
                 current = flow_state(
                     identity=identity,
@@ -153,19 +145,50 @@ def topic_flow(request, court, topic, role):
             # Keep the signature of what the human saw. A save can reveal
             # new questions, whose different signature still needs a view.
             topic_flow_section_viewed(
-                identity=identity,
+                identity=request.identity,
                 flow=flow,
                 component_id=component.id,
                 signature=component.signature,
             )
-            return redirect(request.path)
+            current = flow_state(
+                identity=request.identity,
+                flow=flow,
+                contacts=contacts,
+                resources=resources,
+            )
+            return _section_redirect(flow, _next_section(current, selected))
     return _projected_page(
-        request, flow, current, contacts, resources, selected, errors
+        request, flow, current, contacts, resources, selected, errors, as_of
+    )
+
+
+def _next_section(current, selected):
+    order = [component.id for component in current.rules.components]
+    start = order.index(selected)
+    unfinished = {
+        component.id
+        for component in current.projection.components
+        if not component.complete
+    }
+    return next(
+        (name for name in order[start:] + order[:start] if name in unfinished),
+        None,
+    )
+
+
+def _section_redirect(flow, component=None):
+    return redirect(
+        reverse(
+            "pages:topic_flow",
+            kwargs=topic_flow_url_kwargs(flow),
+            query={"component": component} if component else None,
+            fragment=component,
+        )
     )
 
 
 def _projected_page(
-    request, flow, current, contacts, resources, selected, errors
+    request, flow, current, contacts, resources, selected, errors, as_of
 ):
     projection = current.projection
     rendered = rows.render_flow(
@@ -203,6 +226,10 @@ def _projected_page(
         section.context.update(
             signature=component.signature,
             can_continue=component.can_continue,
+            as_of=as_of.isoformat(),
+            court=flow.topic.court,
+            topic=flow.topic.slug,
+            role=flow.slug,
         )
     return _render_flow_page(
         request,
@@ -223,29 +250,19 @@ def _projected_page(
     )
 
 
-def _accepted_answers(post, names, validate, coerce, protected):
-    """``(submitted, errors, valid)`` for a fact form POST.
-
-    ``submitted`` is the posted strings for ``names``; ``errors`` is
-    ``{name: [message]}``; ``valid`` is the typed values to store.
-    ``protected`` names the fields that render blank even when stored (the
-    glossary's private flag): a blank one is skipped unless its clear
-    checkbox was posted (a blank there means "not shown", not "erase").
+def _accepted_answers(post, variables, keep, protected):
     """
-    submitted = {name: post[name] for name in names if name in post}
-    errors = validate(submitted)
-    valid = {}
-    for name, raw in submitted.items():
-        if name in errors:
-            continue
-        value = coerce(name, raw)
-        if (
-            value is None
-            and name in protected
-            and f"{name}__clear" not in post
-        ):
-            continue
-        valid[name] = value
+    Parse submitted fields, preserving blank private answers until cleared.
+    """
+    submitted = {name: post[name] for name in variables if name in post}
+    parsed, errors = rows.parse_answers(variables.values(), submitted, keep)
+    valid = {
+        name: value
+        for name, value in parsed.items()
+        if value is not None
+        or name not in protected
+        or f"{name}__clear" in post
+    }
     return submitted, errors, valid
 
 
@@ -259,11 +276,11 @@ def _flash_saved(request, valid, protected, revealed=()):
     private = any(valid.get(name) for name in protected)
     if revealed and private:
         text = _(
-            "Saved. More questions appeared on this page. For your privacy, "
+            "Saved. More questions are available in this guide. For your privacy, "
             "your answers are not shown here."
         )
     elif revealed:
-        text = _("Saved. More questions appeared on this page.")
+        text = _("Saved. More questions are available in this guide.")
     elif private:
         text = _(
             "Saved. For your privacy, your answers are not shown on this page."
@@ -280,15 +297,21 @@ def _render_flow_page(request, page_title, rendered_sections, **extra):
     briefcase_groups = extra.pop("briefcase_groups", None)
     if briefcase_groups is None:
         briefcase_groups = briefcase_answers(request)
-    evidence_by_name = {
-        answer.variable.name: answer.evidence
+    unreviewed = {
+        answer.variable.name: answer
         for group in briefcase_groups
         for answer in group["answers"]
-        if not answer.reviewed and not answer.variable.is_private
+        if not answer.reviewed
     }
     for section in rendered_sections:
         for question in section.context.get("questions", ()):
-            evidence = evidence_by_name.get(question["id"])
+            answer = unreviewed.get(question["id"])
+            if answer is None:
+                continue
+            if answer.variable.is_private:
+                question["confirm_answer"] = answer
+                continue
+            evidence = answer.evidence
             if evidence and evidence.get("quote"):
                 prefix = (
                     _("From your document:")
@@ -458,8 +481,11 @@ def topic_flow_confirm(request):
         return JsonResponse(
             {"error": _("Send a list of fact names.")}, status=400
         )
-    as_of = parse_datetime(request.POST.get("as_of", ""))
-    if as_of is None or timezone.is_naive(as_of):
+    try:
+        as_of = parse_datetime(request.POST.get("as_of", ""))
+    except ValueError:
+        as_of = None
+    if as_of is None or timezone.is_naive(as_of) or as_of > timezone.now():
         return JsonResponse(
             {"error": _("Send when the answers were shown, as_of.")},
             status=400,
@@ -488,6 +514,22 @@ def topic_flow_confirm(request):
     pending = variable_answer_unreviewed_names(
         identity=request.identity, names=names
     )
+    if component := request.POST.get("component"):
+        message = (
+            _(
+                "This answer changed. Review the current value before confirming."
+            )
+            if pending
+            else _("Answer confirmed.")
+        )
+        messages.info(request, message)
+        current = flow_state(
+            identity=request.identity, flow=flow, contacts=[], resources=[]
+        )
+        available = {section.id for section in current.projection.components}
+        return _section_redirect(
+            flow, component if component in available else None
+        )
     return JsonResponse({"confirmed": confirmed, "pending": pending})
 
 

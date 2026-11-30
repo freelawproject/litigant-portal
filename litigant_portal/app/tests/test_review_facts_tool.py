@@ -209,11 +209,13 @@ def test_hidden_answers_stay_stored_and_agree_across_consumers(
     for gate in (False, True):
         _store(thread, "has_alias", gate)
         data = ReviewFacts()(thread_id=thread.id).render_data
+        assert data is not None
         assert ("alias" in data["confirm_names"]) is gate
         assert not any(f["name"] == "alias" for f in data["missing"])
         prompt = LitigantAssistant().generate_identity_prompt(
             thread_id=thread.id
         )
+        assert prompt is not None
         assert ("Earlier name" in prompt.text) is gate
         grouped_names = {
             a.variable.name

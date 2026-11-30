@@ -1,6 +1,7 @@
 import secrets
 
 from django.conf import settings
+from django.http import HttpRequest
 from django.shortcuts import redirect, render
 from django.utils.functional import SimpleLazyObject
 from django_ratelimit.core import is_ratelimited
@@ -94,6 +95,10 @@ def resolve_identity(request) -> UserIdentity:
         user=None, session_key=request.session.session_key
     )
     return identity
+
+
+class IdentityRequest(HttpRequest):
+    identity: UserIdentity
 
 
 class IdentityMiddleware:

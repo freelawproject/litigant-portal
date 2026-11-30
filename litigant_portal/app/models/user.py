@@ -1,9 +1,16 @@
+from typing import TYPE_CHECKING
+
 from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
 from .base import BaseModel
 from .choices import State
+
+if TYPE_CHECKING:
+    from django.db.models.fields.related_descriptors import RelatedManager
+
+    from litigant_portal.state.models import FlowViewState, VariableAnswer
 
 SESSION_KEY_DISPLAY_CHARS = 8
 
@@ -19,6 +26,10 @@ class UserIdentity(BaseModel):
         related_name="identity",
     )
     session_key = models.CharField(max_length=40, blank=True, db_index=True)
+
+    if TYPE_CHECKING:
+        variable_answers: RelatedManager[VariableAnswer]
+        flow_views: RelatedManager[FlowViewState]
 
     @property
     def session_key_short(self) -> str:
