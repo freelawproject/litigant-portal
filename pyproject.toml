@@ -37,7 +37,6 @@ dependencies = [
     "Django>=6.0.5",
     "django-allauth>=65.0",
     "django-cotton>=1.0",
-    "django-csp>=3.8",
     "django-linear-migrations>=2.19",
     "django-pydantic-field>=0.5.1",
     "gunicorn>=23.0",
@@ -54,6 +53,7 @@ dependencies = [
     # Security minimums (transitive deps — Dependabot #13-#25)
     "aiohttp>=3.14.3",
     "cryptography>=50.0.0",
+    "filelock>=4.2.1",
     "pygments>=2.20.0",
     "requests>=2.33.0",
     # PostgreSQL driver

@@ -55,6 +55,30 @@ Infra must keep three things true on every environment behind CloudFront:
 - **CloudFront forwards `CloudFront-Viewer-Address` to the origin.** It is only sent when the origin request policy includes it. Without it every visitor shares the proxy's bucket, and one busy visitor can lock everyone out.
 - **The load balancer accepts traffic only from CloudFront.** CloudFront overwrites the header on every request. A visitor who can reach the app without CloudFront can send their own value and get a fresh bucket each time.
 
+## Dependency and Code Scanning
+
+| Check      | What it reads                                   | When it runs                  | What it blocks                |
+| ---------- | ----------------------------------------------- | ----------------------------- | ----------------------------- |
+| `audit`    | The packages the image installs, from `uv.lock` | Every PR, every deploy, daily | The deploy                    |
+| CodeQL     | Our own Python and JavaScript                   | Every PR, and on a schedule   | Nothing. It reports on the PR |
+| Dependabot | All `uv.lock` files, actions, pre-commit hooks  | On each advisory, and monthly | Nothing. It opens a PR        |
+
+Run the audit locally with `make audit`. It is the same script CI runs (`scripts/audit_deps.sh`).
+
+The audit does not see the Debian packages in the image or the JavaScript files we vendor.
+
+### When the audit fails
+
+A failure means a package we ship has a published advisory. It can appear on a PR that did not touch dependencies, because advisories are published every day.
+
+1. **Upgrade the package.** `uv lock --upgrade-package <name>`. If a parent package holds it back, add a floor to the "Security minimums" block in `pyproject.toml` and run `uv lock`.
+2. **If there is no fixed version, or the upgrade cannot land today, ignore that one advisory.** Add its ID to `IGNORED` in `scripts/audit_deps.sh` with a comment: the date, your name, why it is safe for us, and a review date.
+3. **Remove the entry** when the fixed version is in `uv.lock`.
+
+An ignore entry goes through a normal PR and needs the normal one approval. For an urgent fix, put the entry in the same PR as the fix.
+
+The ignore list is the only override. Do not add a skip label, mark the job `continue-on-error`, or remove `audit` from a deploy job's `needs`. Each of those turns the gate off for every advisory and records no reason.
+
 ---
 
 ## Content Security Policy (CSP)
@@ -63,24 +87,34 @@ CSP prevents XSS attacks by controlling which resources can load.
 
 ### Stack
 
-| Component           | Purpose                          |
-| ------------------- | -------------------------------- |
-| `django-csp`        | Sends CSP headers via middleware |
-| Alpine.js CSP build | No `unsafe-eval` required        |
-| Pre-commit check    | Blocks inline event handlers     |
+| Component                         | Purpose                                |
+| --------------------------------- | -------------------------------------- |
+| `ContentSecurityPolicyMiddleware` | Sends the CSP header (Django built-in) |
+| `/api/csp-report/`                | Logs violation reports from browsers   |
+| Alpine.js CSP build               | No `unsafe-eval` required              |
+| Pre-commit check                  | Blocks inline event handlers           |
 
 ### Configuration
 
 Settings in `litigant_portal/settings.py`:
 
 ```python
-CSP_DEFAULT_SRC = ("'self'",)
-CSP_SCRIPT_SRC = ("'self'", *ASSET_ORIGINS)
-CSP_STYLE_SRC = ("'self'", *ASSET_ORIGINS)
-# ... see settings.py for full config
+_csp_policy = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, *ASSET_ORIGINS],
+    "style-src": [CSP.SELF, *ASSET_ORIGINS],
+    # ... see settings.py for full config
+    "report-uri": ["/api/csp-report/"],
+}
+if CSP_ENFORCED:
+    SECURE_CSP = _csp_policy
+else:
+    SECURE_CSP_REPORT_ONLY = _csp_policy
 ```
 
-`ASSET_ORIGINS` is the S3/CDN origin the public storage serves from in production (empty in local dev, where everything is same-origin). No third-party CDNs — all frontend assets are local files or served from our own storage.
+The policy is report-only by default: the browser sends `Content-Security-Policy-Report-Only`, logs violations, and blocks nothing. Set `CSP_ENFORCED=true` in an instance's environment to send the enforcing `Content-Security-Policy` header instead.
+
+`ASSET_ORIGINS` is the S3/CDN origin the public storage serves from when `USE_S3` is on (empty with local storage, where everything is same-origin). No third-party CDNs — all frontend assets are local files or served from our own storage.
 
 ### Testing
 
@@ -92,8 +126,12 @@ CSP_STYLE_SRC = ("'self'", *ASSET_ORIGINS)
 **Browser (manual):**
 
 1. Open DevTools → Console
-2. CSP violations appear as errors
-3. Check `Content-Security-Policy` header in Network tab
+2. CSP violations appear as errors (as warnings while report-only)
+3. Check the `Content-Security-Policy-Report-Only` header (or `Content-Security-Policy` when enforced) in the Network tab
+
+**Violation reports (server logs):**
+
+Browsers POST each violation to `/api/csp-report/`, which writes one `CSP violation` line through `lp_logger` to stdout. It keeps only what's needed to fix the policy: the directive, the blocked origin (or `inline`, `eval`, `data`, `blob`), the page path, and the source file and line. Query strings, referrers, and code samples are dropped. Read them with `docker compose logs django` locally, or the pod logs on an instance.
 
 ### What's Blocked
 

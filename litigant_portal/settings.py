@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
+from django.utils.csp import CSP
 
 from litigant_portal.app.features import parse_deployment_env, parse_pilot
 
@@ -129,7 +130,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "csp.middleware.CSPMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "litigant_portal.app.middleware.SitePasswordMiddleware",
     "django.middleware.locale.LocaleMiddleware",
@@ -326,30 +327,70 @@ SITE_ID = 1
 
 # Allauth account settings
 ACCOUNT_ADAPTER = "litigant_portal.app.adapters.AccountAdapter"
+ACCOUNT_FORMS = {
+    "reset_password": "litigant_portal.app.forms.PublicResetPasswordForm",
+}
 ACCOUNT_LOGIN_METHODS = {"email"}  # Email-based login (not username)
 ACCOUNT_SIGNUP_FIELDS = [
     "email*",
     "password1*",
     "password2*",
 ]  # Required fields
-ACCOUNT_EMAIL_VERIFICATION = "none"  # Disable email verification for now
+# The confirm click signs in, in the browser that signed up.
+ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
 ACCOUNT_LOGOUT_ON_GET = False  # Require POST for CSRF protection
+# No mail to addresses without an account: anyone could make us send it.
+ACCOUNT_EMAIL_UNKNOWN_ACCOUNTS = False
+ACCOUNT_EMAIL_SUBJECT_PREFIX = ""  # Our subjects name the court
+# Reset and invite links, then confirm links. Each email states its own
+# length in days.
+PASSWORD_RESET_TIMEOUT = 7 * 24 * 60 * 60
+ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS = 7
 CSRF_FAILURE_VIEW = "litigant_portal.app.views.topic_flow.csrf_failure"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
 
-# Email (console mailer for dev, configure SMTP for production)
-MAILERS = {
-    "default": (
-        {"BACKEND": "django.core.mail.backends.console.EmailBackend"}
-        if DEBUG
-        # SMTP backend by default; host matches the old EMAIL_HOST default.
-        else {"OPTIONS": {"host": "localhost"}}
-    ),
-}
+# Email: console in dev, SMTP from the environment elsewhere. Without
+# EMAIL_HOST the instance drops mail and keeps the no-email admin flows.
+# Locals stay lowercase: Django rejects EMAIL_HOST and friends as settings
+# once MAILERS is defined.
+_email_host = os.environ.get("EMAIL_HOST", "").strip()
+# Implicit TLS (port 465) and STARTTLS (port 587) exclude each other.
+_email_use_ssl = os.environ.get("EMAIL_USE_SSL", "").strip().lower() == "true"
+if DEBUG:
+    _mailer = {"BACKEND": "django.core.mail.backends.console.EmailBackend"}
+elif _email_host:
+    _mailer = {
+        "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+        "OPTIONS": {
+            "host": _email_host,
+            "port": int(os.environ.get("EMAIL_PORT", "").strip() or 587),
+            "username": os.environ.get("EMAIL_HOST_USER", ""),
+            "password": os.environ.get("EMAIL_HOST_PASSWORD", ""),
+            "use_tls": not _email_use_ssl
+            and os.environ.get("EMAIL_USE_TLS", "").strip().lower() != "false",
+            "use_ssl": _email_use_ssl,
+            "timeout": 10,
+        },
+    }
+else:
+    _mailer = {"BACKEND": "django.core.mail.backends.dummy.EmailBackend"}
+MAILERS = {"default": _mailer}
+EMAIL_ENABLED = DEBUG or bool(_email_host)
+# New accounts confirm their address wherever real mail goes out.
+ACCOUNT_EMAIL_VERIFICATION = (
+    "mandatory" if _email_host and not DEBUG else "none"
+)
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "").strip()
+if not DEFAULT_FROM_EMAIL:
+    if _email_host and not DEBUG:
+        raise ImproperlyConfigured(
+            "DEFAULT_FROM_EMAIL must be set when EMAIL_HOST is set"
+        )
+    DEFAULT_FROM_EMAIL = "webmaster@localhost"
 
-# Content Security Policy (django-csp)
-# https://django-csp.readthedocs.io/
+# Content Security Policy
+# https://docs.djangoproject.com/en/6.0/ref/csp/
 
 
 def s3_origins(bucket_name: str) -> tuple[str, ...]:
@@ -374,30 +415,40 @@ def s3_origins(bucket_name: str) -> tuple[str, ...]:
 if AWS_S3_PUBLIC_CUSTOM_DOMAIN:
     asset_host = AWS_S3_PUBLIC_CUSTOM_DOMAIN.split("/", 1)[0]
     ASSET_ORIGINS = (f"{S3_CONNECTION['url_protocol']}//{asset_host}",)
-elif not DEBUG:
+elif USE_S3:
     ASSET_ORIGINS = s3_origins(AWS_STORAGE_PUBLIC_BUCKET_NAME)
 else:
     ASSET_ORIGINS = ()
 
 # Signed private-media URLs always point at the S3 endpoint (no CDN).
-if DEBUG:
-    PRIVATE_MEDIA_ORIGINS = ()
-else:
+if USE_S3:
     PRIVATE_MEDIA_ORIGINS = s3_origins(AWS_STORAGE_PRIVATE_BUCKET_NAME)
+else:
+    PRIVATE_MEDIA_ORIGINS = ()
 
-CSP_DEFAULT_SRC = ("'self'",)
-CSP_SCRIPT_SRC = ("'self'", *ASSET_ORIGINS)
-CSP_STYLE_SRC = ("'self'", *ASSET_ORIGINS)
-CSP_IMG_SRC = (
-    "'self'",
-    "data:",
-    "blob:",
-    *ASSET_ORIGINS,
-    *PRIVATE_MEDIA_ORIGINS,
-)  # data: for inline, blob: for camera
-CSP_FONT_SRC = ("'self'", "data:", *ASSET_ORIGINS)
-CSP_CONNECT_SRC = ("'self'", *ASSET_ORIGINS, *PRIVATE_MEDIA_ORIGINS)
+# Report-only until CSP_ENFORCED=true.
+CSP_ENFORCED = os.environ.get("CSP_ENFORCED", "false").lower() == "true"
 # Alpine.js CSP build — no unsafe-eval needed
+_csp_policy = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, *ASSET_ORIGINS],
+    "style-src": [CSP.SELF, *ASSET_ORIGINS],
+    # data: for inline, blob: for camera
+    "img-src": [
+        CSP.SELF,
+        "data:",
+        "blob:",
+        *ASSET_ORIGINS,
+        *PRIVATE_MEDIA_ORIGINS,
+    ],
+    "font-src": [CSP.SELF, "data:", *ASSET_ORIGINS],
+    "connect-src": [CSP.SELF, *ASSET_ORIGINS, *PRIVATE_MEDIA_ORIGINS],
+    "report-uri": ["/api/csp-report/"],
+}
+if CSP_ENFORCED:
+    SECURE_CSP = _csp_policy
+else:
+    SECURE_CSP_REPORT_ONLY = _csp_policy
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
