@@ -6,6 +6,7 @@ from django.shortcuts import redirect, render
 from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 from django.views.csrf import csrf_failure as _django_csrf_failure
 from django.views.decorators.http import require_POST
@@ -71,7 +72,15 @@ def topic_flow(request, court, topic, role):
     if sole is not None and request.method in ("GET", "HEAD"):
         url = reverse("pages:topic", kwargs={"court": court, "topic": topic})
         query = request.META.get("QUERY_STRING")
-        return redirect(f"{url}?{query}" if query else url)
+        target = f"{url}?{query}" if query else url
+        # The query string only follows a path on this site, so the target
+        # cannot leave it; the check states that for the redirect, and falls
+        # back to the bare address if it ever fails.
+        if not url_has_allowed_host_and_scheme(
+            target, allowed_hosts={request.get_host()}
+        ):
+            target = url
+        return redirect(target)
     return _topic_flow_page(request, court, topic, role)
 
 
