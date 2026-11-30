@@ -6,7 +6,8 @@ FLOW_PATHS = [
     "/t/north-dakota/adult-name-change/waiver/",
     "/t/franklin-county-oh/eviction/tenant/",
     "/t/franklin-county-oh/eviction/landlord/",
-    "/t/arizona/civil-traffic/options/",
+    # Arizona has one flow, so it lives at the short topic address (#1283).
+    "/t/arizona/civil-traffic/",
 ]
 PAGE_PATHS = ["/", "/chat/", *FLOW_PATHS, "/accounts/login/"]
 HEALTH_PATH = "/api/health/"

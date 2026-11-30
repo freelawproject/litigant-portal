@@ -13,8 +13,10 @@ import re
 import pytest
 
 from litigant_portal.app.models import UserIdentity, Variable, VariableAnswer
-from litigant_portal.app.selectors.corpus import corpus_load_topics
-from litigant_portal.app.selectors.topic_flow import topic_flow_list
+from litigant_portal.app.selectors.topic_flow import (
+    topic_flow_list,
+    topic_flow_url,
+)
 from litigant_portal.app.services.corpus import corpus_sync
 from litigant_portal.app.services.topic_flow import variable_answer_set
 
@@ -37,13 +39,13 @@ def test_every_live_flow_renders_with_an_anchor_per_section_key(
 ):
     settings.CORPUS_COURT = None
     corpus_sync(strict=True)
-    court_of = {topic: court for court, topic in corpus_load_topics()}
     flows = topic_flow_list()
     assert flows
 
     for flow in flows:
-        topic = flow.topic.slug
-        url = f"/t/{court_of[topic]}/{topic}/{flow.slug}/"
+        # The flow's own address: the short topic one when it is its
+        # topic's only enabled flow (#1283).
+        url = topic_flow_url(flow)
         response = client.get(url)
         assert response.status_code == 200, url
         anchors = re.findall(
