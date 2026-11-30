@@ -66,10 +66,11 @@ def test_every_live_flow_renders_with_an_anchor_per_section_key(
             anchors
         ), url
 
-    # Save the "The filing fee" page of the ND standard flow: one boolean
-    # the packet reacts to. The anchor is not hard-coded, since page order
-    # in standard.yml can change.
-    url = "/t/north-dakota/adult-name-change/standard/"
+    # Save the "The filing fee" page of the ND name change flow: one
+    # boolean the packet reacts to. The anchor is not hard-coded, since page
+    # order in the flow file can change. ND has one flow, so it is served
+    # at its short topic address (#1283).
+    url = "/t/north-dakota/adult-name-change/"
     assert "Petition for Fee Waiver" not in client.get(url).content.decode()
     response = client.post(url, {"name_change_fee_waiver_needed": "true"})
     assert response.status_code == 302
@@ -85,8 +86,9 @@ def test_every_live_flow_renders_with_an_anchor_per_section_key(
 
 # --- the ND output files ----------------------------------------------------
 
-ND_FLOW = "north-dakota-adult-name-change-standard"
-ND_URL = "/t/north-dakota/adult-name-change/standard/"
+# Downloads keep the flow in their address (#1283).
+ND_FLOW = "north-dakota-adult-name-change-unified"
+ND_URL = "/t/north-dakota/adult-name-change/unified/"
 
 
 def _download(client, block):

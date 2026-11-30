@@ -2,8 +2,7 @@ import pytest
 from playwright.sync_api import Page, Response
 
 FLOW_PATHS = [
-    "/t/north-dakota/adult-name-change/standard/",
-    "/t/north-dakota/adult-name-change/waiver/",
+    "/t/north-dakota/adult-name-change/",
     "/t/franklin-county-oh/eviction/tenant/",
     "/t/franklin-county-oh/eviction/landlord/",
     # Arizona has one flow, so it lives at the short topic address (#1283).
