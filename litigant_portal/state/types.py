@@ -165,6 +165,7 @@ class CandidateType(StateModelType):
 
 class ProjectionType(StateModelType):
     as_of: date
+    applicable_facts: tuple[str, ...]
     applicable_variables: tuple[str, ...]
     answered: tuple[str, ...]
     missing_required: tuple[str, ...]

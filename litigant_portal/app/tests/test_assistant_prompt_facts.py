@@ -6,11 +6,20 @@ show, carry the rules that stop the model re-asking or inventing facts, and
 live in the identity part of the prompt, never in the shared part.
 """
 
+import json
+
 import pytest
 
 from litigant_portal.agents.assistant import LitigantAssistant
+from litigant_portal.agents.tools.load_topic_flow import LoadTopicFlow
+from litigant_portal.agents.tools.record_fact import RecordFact
 from litigant_portal.app.models import ChatThread, UserIdentity, Variable
-from litigant_portal.state.models import VariableDataType
+from litigant_portal.state.models import (
+    Topic,
+    TopicFlow,
+    TopicFlowSection,
+    VariableDataType,
+)
 from litigant_portal.state.services import variable_answer_set
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
@@ -157,6 +166,50 @@ def test_identity_prompt_carries_the_thread_identitys_facts(
     rendered = 'value: "Cass", display_value: "Cass"'
     assert f"- county (County): {rendered} [unconfirmed]" in prompt.text
     assert prompt.values == {"county": rendered}
+
+
+@pytest.mark.parametrize("is_private", [False, True])
+def test_active_flow_keeps_unplaced_facts_after_tool_refresh(
+    identity, county, thread, is_private
+):
+    county.is_private = is_private
+    county.save(update_fields=["is_private"])
+    variable_answer_set(identity=identity, variable=county, value="Cass")
+    before = _identity_prompt(thread)
+    assert before is not None
+    flow = TopicFlow.objects.create(
+        topic=Topic.objects.create(slug="test", title="Test"),
+        slug="standard",
+        name="Standard",
+        enabled=True,
+    )
+    TopicFlowSection.objects.create(
+        flow=flow, key="intro", heading="Introduction", content="Read this."
+    )
+
+    selected = LoadTopicFlow(topic_flow="test/standard")(thread_id=thread.id)
+    assert selected.refresh_system_prompt
+    active = _identity_prompt(thread)
+    assert active is not None
+    assert active.values == before.values
+
+    saved = RecordFact(facts={"county": "Burleigh"})(thread_id=thread.id)
+    assert saved.refresh_system_prompt
+    refreshed = _identity_prompt(thread)
+    assert refreshed is not None
+    assert 'value: "Burleigh"' in refreshed.values["county"]
+    progress = json.loads(
+        refreshed.text.split("## Current flow progress\n", 1)[1]
+    )
+    assert progress["answered"] == []
+    assert "applicable_facts" not in progress
+    stored = refreshed.for_storage()
+    if is_private:
+        assert "county" not in stored["values"]
+        assert "Burleigh" not in stored["text"]
+    else:
+        assert stored["values"] == refreshed.values
+        assert "Burleigh" in stored["text"]
 
 
 def test_shared_system_prompt_never_contains_the_facts(

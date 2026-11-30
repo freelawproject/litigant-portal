@@ -134,7 +134,8 @@ def topic_flow_markdown(flow, projection: ProjectionType) -> str:
         ]
 
     progress = projection.model_dump(
-        mode="json", exclude={"components", "forms", "deadlines"}
+        mode="json",
+        exclude={"applicable_facts", "components", "forms", "deadlines"},
     )
     progress["components"] = [
         {"id": component.id, "complete": component.complete}

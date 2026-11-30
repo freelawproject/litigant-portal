@@ -82,11 +82,19 @@ def _state(**values):
 def test_projection_retains_hidden_answers_and_restores_their_requirements(
     rules,
 ):
-    state = _state(needs_extra=False, detail="Kept")
+    rules.variables["county"] = VariableRuleType()
+    state = _state(
+        needs_extra=False,
+        detail="Kept",
+        county="Cass",
+        started_on=None,
+        retired="Old value",
+    )
     before = state.model_dump()
     view = project(state, rules, TODAY)
     assert view.applicable_variables == ("needs_extra", "started_on")
     assert view.answered == ("needs_extra",)
+    assert view.applicable_facts == ("county", "needs_extra")
     assert view.missing_required == view.unconfirmed == ()
     assert view.forms == ("base",)
     assert view.deadlines == ()
@@ -100,6 +108,7 @@ def test_projection_retains_hidden_answers_and_restores_their_requirements(
     )
     view = project(state, rules, TODAY)
     assert view.applicable_variables == ("needs_extra", "detail", "started_on")
+    assert view.applicable_facts == ("county", "detail", "needs_extra")
     assert view.unconfirmed == ("detail",)
     assert view.forms == ("base", "extra")
     assert view.deadlines[0].date is None
@@ -231,6 +240,7 @@ def test_hidden_question_group_cannot_supply_a_deadline(rules):
         state = _state(needs_extra=enabled, started_on="2026-10-26")
         view = project(state, rules, TODAY)
         assert ("started_on" in view.answered) == enabled
+        assert ("started_on" in view.applicable_facts) == enabled
         assert view.deadlines[0].date == (TODAY if enabled else None)
 
 

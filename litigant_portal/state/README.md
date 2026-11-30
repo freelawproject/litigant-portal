@@ -31,6 +31,8 @@ Services lock the identity, read a snapshot, validate the action, reduce, and pe
 
 `project(state, court_rules, time_context, limit=1)` takes a flow-scoped snapshot, authored rules, and explicit local date. It returns applicable components and questions, missing/unconfirmed answers, forms, deadlines, and the next N unfinished components in authored order. Python candidates have no fit score.
 
+`applicable_facts` lists all applicable stored facts for chat, including those outside the flow's questions; `answered` is the question subset used by guided pages, review, and prefill. Both respect variable and group conditions. Authored section IDs cannot use block names or the generated `interview-N` namespace.
+
 Required answers need human confirmation. Optional questions can be skipped. Information and output components finish when their content signature is viewed. Changed guidance, questions, forms, or deadlines invalidate that signature. Empty question groups and outputs are omitted; an available interview keeps its packet visible.
 
 Conditions use `{variable, value}`, optional `operator`, and nested `all`, `any`, or `not`. Variables retain `asked_when`; components use `when`; checkbox mappings retain `checked_when`. Missing or cleared prerequisites stay unknown under negation. Hidden answers retain values, evidence, review, and timestamps for later restoration.

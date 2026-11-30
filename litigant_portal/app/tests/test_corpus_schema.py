@@ -763,9 +763,17 @@ def test_unasked_decision_variables_accepts_a_placed_gate():
     assert flow.unasked_decision_variables(_GATED_GLOSSARY) == []
 
 
-def test_section_id_may_not_be_a_block_name():
-    with pytest.raises(ValidationError, match="reserved.*packet"):
-        _flow_doc(sections=[_section("packet")])
+@pytest.mark.parametrize(
+    "section_id", ["packet", "interview-1", "interview-12"]
+)
+def test_section_id_may_not_be_reserved(section_id):
+    with pytest.raises(ValidationError, match=f"reserved.*{section_id}"):
+        _flow_doc(sections=[_section(section_id)])
+
+
+def test_descriptive_interview_section_id_is_allowed():
+    flow = _flow_doc(sections=[_section("interview-preparation")])
+    assert flow.sections[0].id == "interview-preparation"
 
 
 # Handoff: the docassemble interview a flow's packet opens

@@ -523,10 +523,11 @@ class FlowSchema(BaseSchema):
 
     @model_validator(mode="after")
     def _unique_source_ids(self):
-        """Validates:
+        """
+        Validates:
         - section, deadline, link ids and packet form slugs are unique
           within the flow (a packet entry cites its form slug)
-        - no section takes a block name, since layout names both
+        - no section takes a block name or generated question-group id
         """
         ids = (
             [s.id for s in self.sections]
@@ -535,10 +536,17 @@ class FlowSchema(BaseSchema):
             + sorted({entry.form for entry in self.packet})
         )
         _duplicate_ids("flow", ids)
-        reserved = sorted({s.id for s in self.sections} & set(LAYOUT_BLOCKS))
+        reserved = sorted(
+            {
+                section.id
+                for section in self.sections
+                if section.id in LAYOUT_BLOCKS
+                or re.fullmatch(r"interview-[0-9]+", section.id)
+            }
+        )
         if reserved:
             raise ValueError(
-                f"section ids reserved for layout blocks: {reserved}"
+                f"section ids reserved for generated components: {reserved}"
             )
         return self
 

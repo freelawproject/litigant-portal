@@ -194,6 +194,7 @@ def project(
     ordered_names = tuple(dict.fromkeys(names))
     return ProjectionType(
         as_of=time_context,
+        applicable_facts=tuple(sorted(values)),
         applicable_variables=ordered_names,
         answered=tuple(name for name in ordered_names if name in values),
         missing_required=tuple(

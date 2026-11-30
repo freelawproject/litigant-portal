@@ -435,7 +435,10 @@ class LitigantAssistant(Agent):
             current = flow_state(
                 identity=thread.identity, flow=flow, time_context=today
             )
-            answers = current.applicable_answers
+            answers = [
+                current.answers[name]
+                for name in current.projection.applicable_facts
+            ]
         else:
             answers = variable_answer_list(
                 identity=thread.identity, answered_only=True
@@ -491,7 +494,8 @@ class LitigantAssistant(Agent):
                     public_state, current.rules, current.projection.as_of
                 )
                 visible = [
-                    current.answers[name] for name in projection.answered
+                    current.answers[name]
+                    for name in projection.applicable_facts
                 ]
             else:
                 visible = variable_answers_applicable(
