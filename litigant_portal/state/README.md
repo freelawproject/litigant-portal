@@ -2,7 +2,7 @@
 
 This package owns state models, queries, validation, transitions, computed progress, persistence, and the Docassemble handoff. Application services own identity resolution and account lifecycle orchestration; HTTP handlers and presentation stay in the application.
 
-The current checkpoint includes the domain layer, shared corpus conditions, stored-row adapters, guided selection and Continue actions, chat integration, and corpus cleanup. The optional System One backend is scaffolded only. The application is intentionally incomplete; the single feature migration, database rebuild, and live verification come during final assembly.
+The current checkpoint includes the domain layer, shared corpus conditions, stored-row adapters, guided selection and Continue actions, chat integration, and corpus cleanup. The optional System One backend is scaffolded only. The single `0038_state` migration, local database rebuild, and corpus sync are verified. Test consolidation and end-to-end verification remain.
 
 ## Contract
 
@@ -69,7 +69,7 @@ Both North Dakota name-change flows place conviction details in their own questi
 
 ## Verification
 
-Run the domain tests independently of the unfinished Django integration:
+Run the domain tests without a database:
 
 ```sh
 uv run --no-sync pytest -c /dev/null --noconftest -p no:django \
@@ -79,4 +79,4 @@ uv run --no-sync pytest -c /dev/null --noconftest -p no:django \
   litigant_portal/app/tests/test_topic_flow_deadlines.py
 ```
 
-These checks make no database or model calls. Application and fresh-database verification remain part of final assembly.
+These checks make no database or model calls. Full application verification remains part of final assembly.

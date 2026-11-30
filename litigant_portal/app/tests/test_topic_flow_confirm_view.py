@@ -35,7 +35,7 @@ def flow(db, settings):
         court=FLOW["court"], slug=FLOW["topic"], title="Name change"
     )
     flow = TopicFlow.objects.create(
-        topic=topic, slug=FLOW["role"], name="Standard"
+        topic=topic, slug=FLOW["role"], name="Standard", enabled=True
     )
     for order, name in enumerate(("first_name", "county")):
         variable = Variable.objects.create(name=name)
