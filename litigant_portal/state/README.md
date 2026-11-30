@@ -24,7 +24,7 @@ An unchanged fact retains its timestamp, existing evidence, and confirmation. It
 
 - `variable_answer_set` and `variable_answer_set_many` preserve the existing single-write and atomic-batch interfaces.
 - `variable_answers_record` accepts the assistant's valid facts in one batch. `RecordFact` reports invalid siblings separately; the service cannot accept human confirmation authority.
-- `variable_answer_confirm` retains the human confirmation endpoint's timestamp guard and excludes out-of-schema and currently inapplicable facts.
+- `variable_answer_confirm` requires the review card's flow and reprojects under the identity lock. It retains the timestamp guard and confirms only answers in currently applicable question groups. Cards with missing or unavailable flow context require a fresh review.
 - `topic_flow_section_viewed` records a server-resolved component reference and signature for a human Continue action. The HTTP caller must establish applicability before invoking it.
 
 The service locks the identity before reading its snapshot, validates the action against current glossary rows, invokes the reducer, and persists changed fields only. Django assigns persisted answer timestamps; the next snapshot reads those timestamps rather than reusing the reducer's in-memory result.

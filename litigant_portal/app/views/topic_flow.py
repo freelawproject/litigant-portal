@@ -431,7 +431,8 @@ def _interview_redirect(request, court, topic, role, target, flow):
 
 @require_POST
 def topic_flow_confirm(request):
-    """Mark the visitor's stored answers as reviewed by the visitor.
+    """
+    Mark the visitor's stored answers as reviewed by the visitor.
 
     Deliberately NOT an agent tool and not under ``/api/agents/``: only a
     human action may set ``reviewed=True``, because reviewed answers
@@ -440,7 +441,8 @@ def topic_flow_confirm(request):
     cannot reach.
 
     Form-encoded only, with a repeated ``names`` field, an aware ISO
-    ``as_of`` (when the card read the answers it shows) and the token in
+    ``as_of`` (when the card read the answers it shows), the card's
+    ``court``/``topic``/``role``, and the token in
     the body: the ``X-CSRFToken`` header does not survive the QA proxy
     (#940). Responds ``{"confirmed": n, "pending": [names]}``: ``pending``
     lists the named answers still unconfirmed afterwards, so the card can
@@ -460,8 +462,26 @@ def topic_flow_confirm(request):
             {"error": _("Send when the answers were shown, as_of.")},
             status=400,
         )
+    court = request.POST.get("court", "")
+    topic = request.POST.get("topic", "")
+    role = request.POST.get("role", "")
+    flow = None
+    if court and topic and role:
+        try:
+            flow = topic_flow_row_get(court, topic, role)
+        except Http404:
+            pass
+    if flow is None:
+        return JsonResponse(
+            {
+                "error": _(
+                    "This review is out of date. Ask to review your answers again."
+                )
+            },
+            status=409,
+        )
     confirmed = variable_answer_confirm(
-        identity=request.identity, names=names, as_of=as_of
+        identity=request.identity, flow=flow, names=names, as_of=as_of
     )
     pending = variable_answer_unreviewed_names(
         identity=request.identity, names=names

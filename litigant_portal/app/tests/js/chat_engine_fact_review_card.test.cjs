@@ -23,6 +23,7 @@ const source = fs.readFileSync(
 const PAGE_TOKEN = 'page-token-value'
 const CONFIRM_URL = '/facts/confirm/'
 const AS_OF = '2026-09-29T12:00:00.000000+00:00'
+const FLOW = { court: 'test-court', topic: 'name-change', role: 'standard' }
 
 function mountCard({ allReviewed = false, names = 'first_name,county' } = {}) {
   const confirmButton = { disabled: false }
@@ -52,6 +53,7 @@ function mountCard({ allReviewed = false, names = 'first_name,county' } = {}) {
       names,
       confirmUrl: CONFIRM_URL,
       asOf: AS_OF,
+      ...FLOW,
       allReviewed: allReviewed ? 'true' : 'false',
     },
     querySelector(selector) {
@@ -132,8 +134,8 @@ function mountCard({ allReviewed = false, names = 'first_name,county' } = {}) {
     evidence,
     cardInputs,
     fetchCalls,
-    failNextFetch() {
-      fetchResponse = { ok: false, status: 403 }
+    failNextFetch(status = 403) {
+      fetchResponse = { ok: false, status }
     },
     respondWith(body) {
       fetchResponse = okResponse(body)
@@ -170,6 +172,9 @@ test('confirming posts a form body with the token, as_of and every name, no JSON
   assert.ok(options.body instanceof FormData)
   assert.equal(options.body.get('csrfmiddlewaretoken'), PAGE_TOKEN)
   assert.equal(options.body.get('as_of'), AS_OF)
+  for (const [key, value] of Object.entries(FLOW)) {
+    assert.equal(options.body.get(key), value)
+  }
   assert.equal(options.body.getAll('names').join(','), 'first_name,county')
 })
 
@@ -218,6 +223,17 @@ test('a failed confirm shows the error note and leaves launch enabled', async ()
   assert.equal(errorNote.hidden, false)
   assert.equal(confirmedNote.hidden, true)
   assert.equal(launchButton.disabled, false)
+  assert.equal(card.done, false)
+})
+
+test('an unavailable review flow asks for a fresh review without confirming', async () => {
+  const { card, staleNote, errorNote, confirmedNote, failNextFetch } =
+    mountCard()
+  failNextFetch(409)
+  await card.confirmFacts()
+  assert.equal(staleNote.hidden, false)
+  assert.equal(errorNote.hidden, true)
+  assert.equal(confirmedNote.hidden, true)
   assert.equal(card.done, false)
 })
 

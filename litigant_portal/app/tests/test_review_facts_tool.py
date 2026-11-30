@@ -228,7 +228,10 @@ def test_hidden_answers_stay_stored_and_agree_across_consumers(
         if not gate:
             assert (
                 variable_answer_confirm(
-                    identity=thread.identity, names=["alias"], as_of=as_of
+                    identity=thread.identity,
+                    flow=active_flow,
+                    names=["alias"],
+                    as_of=as_of,
                 )
                 == 0
             )

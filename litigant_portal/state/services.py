@@ -21,12 +21,10 @@ from litigant_portal.state.models import (
     Variable,
     VariableAnswer,
 )
+from litigant_portal.state.projector import project
 from litigant_portal.state.reducer import reduce
-from litigant_portal.state.rules import (
-    applicable_facts,
-    variable_value_validate,
-)
-from litigant_portal.state.selectors import state_snapshot
+from litigant_portal.state.rules import variable_value_validate
+from litigant_portal.state.selectors import court_rules, state_snapshot
 from litigant_portal.state.types import (
     ActionType,
     ConfirmFactsActionType,
@@ -147,17 +145,18 @@ def _state_apply(
             )
         action = action.model_copy(update={"at": timezone.now()})
     elif isinstance(action, ConfirmFactsActionType):
-        applicable = applicable_facts(
-            {
-                name: a.value
-                for name, a in answers.items()
-                if a.variable.in_schema
-            },
-            {
-                name: a.variable.condition
-                for name, a in answers.items()
-                if a.variable.in_schema
-            },
+        if flow is None:
+            raise ValueError("Confirmation requires the review card's flow.")
+        rules = court_rules(
+            flow=flow,
+            variables=Variable.objects.filter(in_schema=True),
+            contacts=[],
+            resources=[],
+        )
+        # Use the locked snapshot, including question-group conditions,
+        # so an older card cannot confirm answers that are now hidden.
+        applicable = set(
+            project(current_state, rules, timezone.localdate()).answered
         )
         action = action.model_copy(
             update={
@@ -231,23 +230,28 @@ def variable_answer_set(
 
 
 def variable_answer_confirm(
-    *, identity: UserIdentity, names: list[str], as_of: datetime
+    *,
+    identity: UserIdentity,
+    flow: TopicFlow,
+    names: list[str],
+    as_of: datetime,
 ) -> int:
     """
-    Mark an identity's answers to ``names`` as human-reviewed.
+    Confirm named answers currently shown by the review card's flow.
 
     ``as_of`` is when the surface the person confirmed from read the
     answers; a row written after it shows a value the person never saw,
     so it stays unconfirmed. Returns how many rows changed;
     already-reviewed rows do not count. Cleared answers (value None) and
-    out-of-schema variables are skipped: neither is a fact any surface
-    shows, so there is nothing to confirm. Only ever called from a
+    out-of-schema variables are skipped, as are answers outside the flow's
+    applicable question groups. Only ever called from a
     session-authenticated page view, never from an agent tool: reviewed
     answers reach the docassemble prefill, and the model must not confirm
     what it wrote itself.
     """
     change = _state_apply(
         identity=identity,
+        flow=flow,
         action=ConfirmFactsActionType(
             actor="human", names=tuple(names), as_of=as_of
         ),

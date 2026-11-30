@@ -11,21 +11,42 @@ from django.test import Client
 from django.urls import resolve, reverse
 from django.utils import timezone
 
-from litigant_portal.app.models import UserIdentity, Variable, VariableAnswer
+from litigant_portal.app.models import UserIdentity
 from litigant_portal.app.views import topic_flow as topic_flow_views
-from litigant_portal.state.models import VariableDataType
+from litigant_portal.state.models import (
+    Topic,
+    TopicFlow,
+    TopicFlowInterviewPage,
+    TopicFlowInterviewVariable,
+    Variable,
+    VariableAnswer,
+    VariableDataType,
+)
 from litigant_portal.state.services import variable_answer_set
 
 URL = "/facts/confirm/"
+FLOW = {"court": "test-court", "topic": "name-change", "role": "standard"}
 
 
 @pytest.fixture
-def variables(db):
-    Variable.objects.create(name="first_name", data_type=VariableDataType.TEXT)
-    Variable.objects.create(name="county", data_type=VariableDataType.TEXT)
+def flow(db, settings):
+    settings.CORPUS_COURT = None
+    topic = Topic.objects.create(
+        court=FLOW["court"], slug=FLOW["topic"], title="Name change"
+    )
+    flow = TopicFlow.objects.create(
+        topic=topic, slug=FLOW["role"], name="Standard"
+    )
+    for order, name in enumerate(("first_name", "county")):
+        variable = Variable.objects.create(name=name)
+        page = TopicFlowInterviewPage.objects.create(
+            flow=flow, title=name, order=order
+        )
+        TopicFlowInterviewVariable.objects.create(page=page, variable=variable)
     Variable.objects.create(
         name="old_field", data_type=VariableDataType.TEXT, in_schema=False
     )
+    return flow
 
 
 def _identity(client):
@@ -56,10 +77,17 @@ def _session_client(**kwargs):
     return client
 
 
-def _post(client, names, as_of=None):
-    # As the card posts: the names plus when it read them.
+def _post(client, names, as_of=None, flow_context=None):
+    # As the card posts: its flow, names, and when it read them.
     as_of = (as_of or timezone.now()).isoformat()
-    return client.post(URL, {"names": names, "as_of": as_of})
+    return client.post(
+        URL,
+        {
+            "names": names,
+            "as_of": as_of,
+            **(FLOW if flow_context is None else flow_context),
+        },
+    )
 
 
 # --- routing (DB-free) ------------------------------------------------------
@@ -78,7 +106,7 @@ def test_confirm_url_is_a_page_route_not_an_agent_route():
 
 @pytest.mark.postgres
 @pytest.mark.django_db
-def test_a_visitor_confirms_their_own_answers(variables):
+def test_a_visitor_confirms_their_own_answers(flow):
     client = _session_client()
     _store(client, "first_name", "Sandra")
     _store(client, "county", "Cass")
@@ -91,7 +119,7 @@ def test_a_visitor_confirms_their_own_answers(variables):
 
 @pytest.mark.postgres
 @pytest.mark.django_db
-def test_only_the_named_answers_are_confirmed(variables):
+def test_only_the_named_answers_are_confirmed(flow):
     client = _session_client()
     _store(client, "first_name", "Sandra")
     _store(client, "county", "Cass")
@@ -102,8 +130,21 @@ def test_only_the_named_answers_are_confirmed(variables):
 
 @pytest.mark.postgres
 @pytest.mark.django_db
+def test_named_answers_outside_the_cards_flow_stay_unconfirmed(flow):
+    Variable.objects.create(name="rent")
+    client = _session_client()
+    _store(client, "rent", "900")
+    _store(client, "county", "Cass")
+    response = _post(client, ["county", "rent"])
+    assert response.json() == {"confirmed": 1, "pending": ["rent"]}
+    assert _reviewed(client, "rent") is False
+    assert _reviewed(client, "county") is True
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
 def test_an_answer_changed_after_the_card_was_shown_is_not_confirmed(
-    variables,
+    flow,
 ):
     # The card showed "Cass"; the assistant then re-saved "Burleigh". The
     # click confirms what the person saw, never the newer value.
@@ -120,12 +161,15 @@ def test_an_answer_changed_after_the_card_was_shown_is_not_confirmed(
 
 @pytest.mark.postgres
 @pytest.mark.django_db
+@pytest.mark.parametrize("gate", ["fact", "page"])
 def test_a_now_hidden_answer_keeps_its_old_card_from_claiming_confirmation(
-    variables,
+    flow, gate
 ):
-    Variable.objects.filter(name="county").update(
-        asked_when={"variable": "first_name", "value": "Sandra"}
-    )
+    condition = {"variable": "first_name", "value": "Sandra"}
+    if gate == "fact":
+        Variable.objects.filter(name="county").update(asked_when=condition)
+    else:
+        flow.interview_pages.filter(title="county").update(when=condition)
     client = _session_client()
     _store(client, "first_name", "Sandra")
     _store(client, "county", "Cass")
@@ -138,8 +182,32 @@ def test_a_now_hidden_answer_keeps_its_old_card_from_claiming_confirmation(
 
 @pytest.mark.postgres
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    "invalid", ["missing", "unknown", "disabled", "other-court"]
+)
+def test_an_unavailable_flow_requires_a_fresh_review(flow, settings, invalid):
+    client = _session_client()
+    _store(client, "county", "Cass")
+    context = dict(FLOW)
+    if invalid == "missing":
+        context = {}
+    elif invalid == "unknown":
+        context["role"] = "missing"
+    elif invalid == "disabled":
+        flow.enabled = False
+        flow.save(update_fields=["enabled"])
+    else:
+        settings.CORPUS_COURT = "another-court"
+    response = _post(client, ["county"], flow_context=context)
+    assert response.status_code == 409
+    assert "review" in response.json()["error"]
+    assert _reviewed(client, "county") is False
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
 def test_a_visitor_without_a_session_is_forbidden_and_mints_no_identity(
-    variables,
+    flow,
 ):
     response = _post(Client(), ["county"])
     assert response.status_code == 403
@@ -153,10 +221,10 @@ def test_a_visitor_without_a_session_is_forbidden_and_mints_no_identity(
     [None, [], ""],
     ids=["no-names", "empty-list", "blank-name"],
 )
-def test_a_body_without_names_is_rejected_and_writes_nothing(variables, names):
+def test_a_body_without_names_is_rejected_and_writes_nothing(flow, names):
     client = _session_client()
     _store(client, "county", "Cass")
-    body = {"as_of": timezone.now().isoformat()}
+    body = {"as_of": timezone.now().isoformat(), **FLOW}
     if names is not None:
         body["names"] = names
     response = client.post(URL, body)
@@ -172,11 +240,11 @@ def test_a_body_without_names_is_rejected_and_writes_nothing(variables, names):
     ids=["missing", "blank", "not-a-date", "naive"],
 )
 def test_a_body_without_a_usable_as_of_is_rejected_and_writes_nothing(
-    variables, as_of
+    flow, as_of
 ):
     client = _session_client()
     _store(client, "county", "Cass")
-    body = {"names": ["county"]}
+    body = {"names": ["county"], **FLOW}
     if as_of is not None:
         body["as_of"] = as_of
     response = client.post(URL, body)
@@ -186,7 +254,7 @@ def test_a_body_without_a_usable_as_of_is_rejected_and_writes_nothing(
 
 @pytest.mark.postgres
 @pytest.mark.django_db
-def test_a_json_body_is_treated_as_having_no_names(variables):
+def test_a_json_body_is_treated_as_having_no_names(flow):
     client = _session_client()
     _store(client, "county", "Cass")
     response = client.post(
@@ -198,7 +266,7 @@ def test_a_json_body_is_treated_as_having_no_names(variables):
 
 @pytest.mark.postgres
 @pytest.mark.django_db
-def test_an_unanswered_name_confirms_nothing_without_error(variables):
+def test_an_unanswered_name_confirms_nothing_without_error(flow):
     client = _session_client()
     response = _post(client, ["county", "no_such_variable"])
     assert response.status_code == 200
@@ -207,7 +275,7 @@ def test_an_unanswered_name_confirms_nothing_without_error(variables):
 
 @pytest.mark.postgres
 @pytest.mark.django_db
-def test_a_cleared_answer_cannot_be_confirmed(variables):
+def test_a_cleared_answer_cannot_be_confirmed(flow):
     client = _session_client()
     _store(client, "county", "Cass")
     _store(client, "county", None)
@@ -217,7 +285,7 @@ def test_a_cleared_answer_cannot_be_confirmed(variables):
 
 @pytest.mark.postgres
 @pytest.mark.django_db
-def test_an_out_of_schema_answer_cannot_be_confirmed(variables):
+def test_an_out_of_schema_answer_cannot_be_confirmed(flow):
     client = _session_client()
     _store(client, "old_field", "kept for migration")
     assert _post(client, ["old_field"]).json() == {
@@ -229,7 +297,7 @@ def test_an_out_of_schema_answer_cannot_be_confirmed(variables):
 
 @pytest.mark.postgres
 @pytest.mark.django_db
-def test_another_visitors_answers_are_untouched(variables):
+def test_another_visitors_answers_are_untouched(flow):
     other = _session_client()
     _store(other, "county", "Burleigh")
     client = _session_client()
@@ -240,7 +308,7 @@ def test_another_visitors_answers_are_untouched(variables):
 
 @pytest.mark.postgres
 @pytest.mark.django_db
-def test_confirming_twice_is_idempotent(variables):
+def test_confirming_twice_is_idempotent(flow):
     client = _session_client()
     _store(client, "county", "Cass")
     _post(client, ["county"])
@@ -251,14 +319,14 @@ def test_confirming_twice_is_idempotent(variables):
 
 @pytest.mark.postgres
 @pytest.mark.django_db
-def test_get_is_rejected(variables):
+def test_get_is_rejected(flow):
     assert _session_client().get(URL).status_code == 405
 
 
 @pytest.mark.postgres
 @pytest.mark.django_db
 def test_a_post_without_the_csrf_token_is_rejected_and_writes_nothing(
-    variables,
+    flow,
 ):
     client = _session_client(enforce_csrf_checks=True)
     _store(client, "county", "Cass")

@@ -1668,8 +1668,15 @@ document.addEventListener('alpine:init', () => {
         const body = new FormData()
         body.append('csrfmiddlewaretoken', this.csrfToken())
         body.append('as_of', this.asOf)
+        for (const key of ['court', 'topic', 'role']) {
+          body.append(key, this.$root.dataset[key] || '')
+        }
         for (const name of this.names) body.append('names', name)
         const res = await fetch(this.confirmUrl, { method: 'POST', body })
+        if (res.status === 409) {
+          this.showNote('stale-note', true)
+          return
+        }
         if (!res.ok) throw new Error('confirm failed: ' + res.status)
         const { pending } = await res.json()
         if (Array.isArray(pending) && pending.length > 0) {
