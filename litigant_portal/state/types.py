@@ -52,7 +52,6 @@ class FactType(FactInputType):
 
 
 class StateType(StateModelType):
-    identity_id: int
     facts: dict[str, FactType] = Field(default_factory=dict)
     flow_id: UUID | None = None
     viewed: dict[str, str] = Field(default_factory=dict)
@@ -165,7 +164,6 @@ class CandidateType(StateModelType):
 
 
 class ProjectionType(StateModelType):
-    flow_id: UUID
     as_of: date
     applicable_variables: tuple[str, ...]
     answered: tuple[str, ...]

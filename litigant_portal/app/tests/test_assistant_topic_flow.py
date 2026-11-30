@@ -162,9 +162,7 @@ class TopicFlowMarkdownTests(TestCase):
 
         flow = topic_flow_find(topic_slug="eviction", flow_slug="tenant")
         assert flow is not None
-        current = flow_state(
-            identity=None, flow=flow, contacts=[], resources=[]
-        )
+        current = flow_state(identity=None, flow=flow)
         markdown = topic_flow_markdown(flow, current.projection)
 
         self.assertIn("# Responding to an Eviction", markdown)
@@ -215,9 +213,7 @@ class TopicFlowMarkdownTests(TestCase):
         )
         flow = topic_flow_find(topic_slug="eviction", flow_slug="tenant")
         assert flow is not None
-        current = flow_state(
-            identity=None, flow=flow, contacts=[], resources=[]
-        )
+        current = flow_state(identity=None, flow=flow)
         markdown = topic_flow_markdown(flow, current.projection)
         self.assertIn("\n## First steps\nRead the notice.", markdown)
         self.assertIn("\n- Court site: https://example.com/court", markdown)
@@ -227,9 +223,7 @@ class TopicFlowMarkdownTests(TestCase):
         _eviction_flow()
         flow = topic_flow_find(topic_slug="eviction", flow_slug="tenant")
         assert flow is not None
-        current = flow_state(
-            identity=None, flow=flow, contacts=[], resources=[]
-        )
+        current = flow_state(identity=None, flow=flow)
         markdown = topic_flow_markdown(flow, current.projection)
         for heading in ("## Deadlines", "## Form packet", "## Links"):
             self.assertNotIn(heading, markdown)

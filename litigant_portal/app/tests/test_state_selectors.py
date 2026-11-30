@@ -11,7 +11,6 @@ from litigant_portal.app.models import (
     TopicFlowInterviewPage,
     TopicFlowInterviewVariable,
     TopicFlowSection,
-    UserIdentity,
     Variable,
     VariableAnswer,
 )
@@ -20,8 +19,8 @@ from litigant_portal.app.topic_flow import rows
 from litigant_portal.state.projector import project
 from litigant_portal.state.reducer import reduce
 from litigant_portal.state.selectors import (
+    FlowStateType,
     court_rules,
-    flow_pages,
     state_snapshot,
 )
 from litigant_portal.state.types import FactInputType, SetFactsActionType
@@ -84,7 +83,7 @@ def test_nd_corpus_projects_convictions_fee_waiver_and_publication(slug):
         flow=flow, variables=variables.values(), contacts=[], resources=[]
     )
     now = datetime(2026, 11, 25, tzinfo=UTC)
-    state = state_snapshot(identity=UserIdentity(id=1), flow=flow, answers=[])
+    state = state_snapshot(flow=flow, answers=[])
     details = next(
         component
         for component in rules.components
@@ -182,9 +181,7 @@ def test_stored_graph_projects_all_pages_and_invalidates_edited_content(
         VariableAnswer(variable=v, value=value, reviewed=True, updated_at=now)
         for v, value in ((gate, True), (started, "2026-11-01"))
     ]
-    state = state_snapshot(
-        identity=UserIdentity(id=1), flow=flow, answers=answers
-    )
+    state = state_snapshot(flow=flow, answers=answers)
     rules = court_rules(
         flow=flow, variables=[gate, started], contacts=[], resources=[]
     )
@@ -203,12 +200,15 @@ def test_stored_graph_projects_all_pages_and_invalidates_edited_content(
 
     rendered = rows.render_flow(
         flow,
-        [section],
-        flow_pages(flow),
-        {a.variable.name: a.value for a in answers},
-        projection=projection,
-        form_conditions=flow.form_conditions.all(),
-        deadlines=flow.deadlines.all(),
+        FlowStateType(
+            state,
+            projection,
+            {gate.name: gate, started.name: started},
+            {a.variable.name: a for a in answers},
+            rules,
+            [],
+            [],
+        ),
     )
     assert [s.anchor_id for s in rendered] == [
         c.id for c in projection.components
@@ -217,10 +217,7 @@ def test_stored_graph_projects_all_pages_and_invalidates_edited_content(
 
     signature = projection.components[1].signature
     state = state_snapshot(
-        identity=UserIdentity(id=1),
-        flow=flow,
-        answers=answers,
-        viewed={"help": signature},
+        flow=flow, answers=answers, viewed={"help": signature}
     )
     assert project(state, rules, now.date()).components[1].complete
     section.content = "Updated instructions."

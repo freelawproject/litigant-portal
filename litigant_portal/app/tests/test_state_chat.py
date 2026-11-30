@@ -101,14 +101,6 @@ def chat_flow(monkeypatch):
         "litigant_portal.agents.assistant.topic_flow_from_path",
         Mock(return_value=flow),
     )
-    monkeypatch.setattr(
-        "litigant_portal.app.selectors.site.contact_list",
-        Mock(return_value=[]),
-    )
-    monkeypatch.setattr(
-        "litigant_portal.app.selectors.site.resource_list",
-        Mock(return_value=[]),
-    )
     public_ids = Mock(return_value={gate.pk, started.pk})
     monkeypatch.setattr(
         "litigant_portal.state.selectors.variable_public_ids",
@@ -130,9 +122,7 @@ def chat_flow(monkeypatch):
         }
         if not include_started:
             answers.pop(started.name)
-        state = state_snapshot(
-            identity=identity, flow=flow, answers=answers.values()
-        )
+        state = state_snapshot(flow=flow, answers=answers.values())
         rules = court_rules(
             flow=flow, variables=[gate, started], contacts=[], resources=[]
         )
@@ -142,6 +132,8 @@ def chat_flow(monkeypatch):
             {v.name: v for v in (gate, started)},
             answers,
             rules,
+            [],
+            [],
         )
         monkeypatch.setattr(
             selectors, "flow_state", Mock(return_value=current)

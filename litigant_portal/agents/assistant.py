@@ -410,15 +410,11 @@ class LitigantAssistant(Agent):
         mid-turn appears here before the model's next step.
         """
         from litigant_portal.app.models import ChatThread
-        from litigant_portal.app.selectors.site import (
-            contact_list,
-            resource_list,
-        )
         from litigant_portal.state.projector import project
-        from litigant_portal.state.rules import applicable_facts
         from litigant_portal.state.selectors import (
             flow_state,
             variable_answer_list,
+            variable_answers_applicable,
             variable_public_ids,
         )
 
@@ -437,15 +433,9 @@ class LitigantAssistant(Agent):
                 else None
             )
             current = flow_state(
-                identity=thread.identity,
-                flow=flow,
-                contacts=contact_list(court=flow.topic.court),
-                resources=resource_list(court=flow.topic.court),
-                time_context=today,
+                identity=thread.identity, flow=flow, time_context=today
             )
-            answers = [
-                current.answers[name] for name in current.projection.answered
-            ]
+            answers = current.applicable_answers
         else:
             answers = variable_answer_list(
                 identity=thread.identity, answered_only=True
@@ -504,22 +494,9 @@ class LitigantAssistant(Agent):
                     current.answers[name] for name in projection.answered
                 ]
             else:
-                public_facts = applicable_facts(
-                    {
-                        answer.variable.name: answer.value
-                        for answer in answers
-                        if answer.variable.name in public_names
-                    },
-                    {
-                        answer.variable.name: answer.variable.condition
-                        for answer in answers
-                    },
+                visible = variable_answers_applicable(
+                    answers, names=public_names
                 )
-                visible = [
-                    answer
-                    for answer in answers
-                    if answer.variable.is_asked(public_facts)
-                ]
             public_values = {
                 answer.variable.name: values[answer.variable.name]
                 for answer in visible

@@ -23,7 +23,12 @@ from litigant_portal.state.rules import (
     condition_names,
     variable_value_validate,
 )
-from litigant_portal.state.selectors import interview_anchor, section_anchor
+from litigant_portal.state.selectors import (
+    FlowStateType,
+    flow_pages,
+    interview_anchor,
+    section_anchor,
+)
 from litigant_portal.state.types import ProjectionType
 
 
@@ -205,35 +210,36 @@ def page_questions(
 
 
 def render_flow(
-    flow,
-    sections,
-    pages,
-    answers,
-    errors=None,
-    cleared=frozenset(),
-    *,
-    projection: ProjectionType,
-    form_conditions=(),
-    deadlines=(),
-    contacts=(),
-    resources=(),
-    court="",
-    topic="",
-    role="",
+    flow, current: FlowStateType, errors=None
 ) -> list[RenderedSection]:
     """
     Format every applicable component; the view selects which to display.
+
+    The flow's prefetched rows supply the authored content, and ``current``
+    the answers, court rows and projection they are joined to.
     """
+    projection = current.projection
+    court, topic, role = flow.topic.court, flow.topic.slug, flow.slug
+    answers = current.values
+    # A blanked answer must not fall back to the glossary default.
+    cleared = {
+        name
+        for name, fact in current.state.facts.items()
+        if fact.value is None
+    }
+    pages = flow_pages(flow)
     by_key = {
         section_anchor(section, number): section
-        for number, section in enumerate(sections, 1)
+        for number, section in enumerate(flow.sections.all(), 1)
     }
     gates = gate_names(pages)
     page_by_id = {
         interview_anchor(n): (n, page, variables)
         for n, (page, variables) in enumerate(pages, 1)
     }
-    form_by_slug = {entry.form.slug: entry.form for entry in form_conditions}
+    form_by_slug = {
+        entry.form.slug: entry.form for entry in flow.form_conditions.all()
+    }
     rendered = []
     for component in projection.components:
         name = component.id
@@ -271,16 +277,18 @@ def render_flow(
         elif name == "calendar":
             rendered.append(
                 _render_calendar(
-                    projected_deadlines(deadlines, projection),
+                    projected_deadlines(flow.deadlines.all(), projection),
                     court,
                     topic,
                     role,
                 )
             )
         elif name == "contacts":
-            rendered.append(_render_contacts(contacts, court, topic, role))
+            rendered.append(
+                _render_contacts(current.contacts, court, topic, role)
+            )
         elif name == "resources":
-            rendered.append(_render_resources(resources))
+            rendered.append(_render_resources(current.resources))
     if errors:
         _apply_errors(rendered, errors)
     return rendered

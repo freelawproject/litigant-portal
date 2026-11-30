@@ -48,7 +48,7 @@ def reduce(current_state: StateType, action: ActionType) -> StateType:
                         evidence=evidence,
                         updated_at=action.at,
                     )
-                next_state.facts[name] = fact.model_copy(deep=True)
+                next_state.facts[name] = fact
         case ConfirmFactsActionType():
             for name in action.names:
                 previous = next_state.facts.get(name)

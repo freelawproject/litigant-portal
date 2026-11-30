@@ -15,7 +15,7 @@ from django.utils.translation import gettext as _
 from django.views.csrf import csrf_failure as _django_csrf_failure
 from django.views.decorators.http import require_http_methods, require_POST
 
-from litigant_portal.app.selectors.site import contact_list, resource_list
+from litigant_portal.app.selectors.site import contact_list
 from litigant_portal.app.selectors.topic_flow import topic_flow_url_kwargs
 from litigant_portal.app.topic_flow import rows
 from litigant_portal.app.topic_flow.contacts import contact_dicts
@@ -33,7 +33,6 @@ from litigant_portal.state.docassemble import (
     prefill_variables,
 )
 from litigant_portal.state.selectors import (
-    flow_pages,
     flow_state,
     variable_answer_unreviewed_names,
 )
@@ -52,17 +51,13 @@ def topic_flow(request, court, topic, role):
     Show projected guidance and accept human saves or Continue actions.
     """
     flow = topic_flow_row_get(court, topic, role)
-    contacts = contact_list(court=court)
-    resources = resource_list(court=court)
     identity = (
         request.identity
         if request.method == "POST" or has_identity(request)
         else None
     )
     as_of = timezone.now()
-    current = flow_state(
-        identity=identity, flow=flow, contacts=contacts, resources=resources
-    )
+    current = flow_state(identity=identity, flow=flow)
     selected = (
         request.POST.get("component", "")
         if request.method == "POST"
@@ -109,10 +104,7 @@ def topic_flow(request, court, topic, role):
                     _("This section has no questions.")
                 )
             variables = {n: current.variables[n] for n in component.variables}
-            answers = {
-                n: current.state.facts[n].value
-                for n in current.projection.answered
-            }
+            answers = current.values
             private = {n for n, v in variables.items() if v.is_private}
             keep = private & answers.keys()
             submitted, errors, valid = _accepted_answers(
@@ -126,12 +118,7 @@ def topic_flow(request, court, topic, role):
                 variable_answer_set_many(
                     identity=request.identity, values=valid, reviewed=True
                 )
-                current = flow_state(
-                    identity=identity,
-                    flow=flow,
-                    contacts=contacts,
-                    resources=resources,
-                )
+                current = flow_state(identity=identity, flow=flow)
                 errors = {
                     n: found
                     for n, found in errors.items()
@@ -150,16 +137,9 @@ def topic_flow(request, court, topic, role):
                 component_id=component.id,
                 signature=component.signature,
             )
-            current = flow_state(
-                identity=request.identity,
-                flow=flow,
-                contacts=contacts,
-                resources=resources,
-            )
+            current = flow_state(identity=request.identity, flow=flow)
             return _section_redirect(flow, _next_section(current, selected))
-    return _projected_page(
-        request, flow, current, contacts, resources, selected, errors, as_of
-    )
+    return _render_flow_page(request, flow, current, selected, errors, as_of)
 
 
 def _next_section(current, selected):
@@ -184,69 +164,6 @@ def _section_redirect(flow, component=None):
             query={"component": component} if component else None,
             fragment=component,
         )
-    )
-
-
-def _projected_page(
-    request, flow, current, contacts, resources, selected, errors, as_of
-):
-    projection = current.projection
-    rendered = rows.render_flow(
-        flow,
-        list(flow.sections.all()),
-        flow_pages(flow),
-        {
-            name: current.state.facts[name].value
-            for name in projection.answered
-        },
-        errors,
-        {
-            name
-            for name, fact in current.state.facts.items()
-            if fact.value is None
-        },
-        projection=projection,
-        form_conditions=list(flow.form_conditions.all()),
-        deadlines=list(flow.deadlines.all()),
-        contacts=contacts,
-        resources=resources,
-        court=flow.topic.court,
-        topic=flow.topic.slug,
-        role=flow.slug,
-    )
-    components = {c.id: c for c in projection.components}
-    visible = (
-        [selected]
-        if selected in components
-        else [c.component_id for c in projection.candidates]
-    )
-    by_id = {section.anchor_id: section for section in rendered}
-    for section in rendered:
-        component = components[section.anchor_id]
-        section.context.update(
-            signature=component.signature,
-            can_continue=component.can_continue,
-            as_of=as_of.isoformat(),
-            court=flow.topic.court,
-            topic=flow.topic.slug,
-            role=flow.slug,
-        )
-    return _render_flow_page(
-        request,
-        flow.name,
-        [by_id[name] for name in visible],
-        section_links=[
-            {
-                "anchor": s.anchor_id,
-                "heading": s.heading,
-                "complete": components[s.anchor_id].complete,
-            }
-            for s in rendered
-        ],
-        flow_complete=not projection.candidates,
-        briefcase_groups=briefcase_answers(
-            request, flow=flow, current=current
-        ),
     )
 
 
@@ -291,19 +208,38 @@ def _flash_saved(request, valid, protected, revealed=()):
     messages.success(request, text)
 
 
-def _render_flow_page(request, page_title, rendered_sections, **extra):
-    """Render ``pages/topic_flow.html`` from an ordered ``RenderedSection``
-    list."""
-    briefcase_groups = extra.pop("briefcase_groups", None)
-    if briefcase_groups is None:
-        briefcase_groups = briefcase_answers(request)
+def _render_flow_page(request, flow, current, selected, errors, as_of):
+    """
+    Render the selected section, or the next unfinished one, with navigation
+    to every applicable section.
+    """
+    projection = current.projection
+    rendered = rows.render_flow(flow, current, errors)
+    components = {c.id: c for c in projection.components}
+    for section in rendered:
+        component = components[section.anchor_id]
+        section.context.update(
+            signature=component.signature,
+            can_continue=component.can_continue,
+            as_of=as_of.isoformat(),
+            court=flow.topic.court,
+            topic=flow.topic.slug,
+            role=flow.slug,
+        )
+    visible = (
+        {selected}
+        if selected in components
+        else {c.component_id for c in projection.candidates}
+    )
+    shown = [section for section in rendered if section.anchor_id in visible]
+    briefcase_groups = briefcase_answers(request, flow=flow, current=current)
     unreviewed = {
         answer.variable.name: answer
         for group in briefcase_groups
         for answer in group["answers"]
         if not answer.reviewed
     }
-    for section in rendered_sections:
+    for section in shown:
         for question in section.context.get("questions", ()):
             answer = unreviewed.get(question["id"])
             if answer is None:
@@ -321,22 +257,24 @@ def _render_flow_page(request, page_title, rendered_sections, **extra):
                 question["help_text"] = (
                     f"{question['help_text']} {prefix} {evidence['quote']}"
                 ).strip()
-    section_links = [
-        {"anchor": section.anchor_id, "heading": section.heading}
-        for section in rendered_sections
-        if section.heading
-    ]
     return render(
         request,
         "pages/topic_flow.html",
         {
-            "page_title": page_title,
-            "rendered_sections": rendered_sections,
-            "section_links": section_links,
+            "page_title": flow.name,
+            "rendered_sections": shown,
+            "section_links": [
+                {
+                    "anchor": section.anchor_id,
+                    "heading": section.heading,
+                    "complete": components[section.anchor_id].complete,
+                }
+                for section in rendered
+            ],
             "frame_left_label": _("Sections"),
             "frame_left_icon": "list-bullet",
             "briefcase_groups": briefcase_groups,
-            **extra,
+            "flow_complete": not projection.candidates,
         },
     )
 
@@ -368,8 +306,6 @@ def _row_download(request, court, topic, role, output_id):
         current = flow_state(
             identity=request.identity if has_identity(request) else None,
             flow=flow,
-            contacts=[],
-            resources=[],
         )
         if not any(c.id == "calendar" for c in current.projection.components):
             raise Http404("This calendar is not currently applicable.")
@@ -423,13 +359,11 @@ def _interview_redirect(request, court, topic, role, target, flow):
 
     answers = {}
     if has_identity(request):
-        current = flow_state(
-            identity=request.identity, flow=flow, contacts=[], resources=[]
-        )
+        current = flow_state(identity=request.identity, flow=flow)
         answers = {
-            name: current.state.facts[name].value
-            for name in current.projection.answered
-            if current.state.facts[name].reviewed
+            answer.variable.name: answer.value
+            for answer in current.applicable_answers
+            if answer.reviewed
         }
     variables = prefill_variables(mapping=mapping, answers=answers)
     if not variables:
@@ -523,9 +457,7 @@ def topic_flow_confirm(request):
             else _("Answer confirmed.")
         )
         messages.info(request, message)
-        current = flow_state(
-            identity=request.identity, flow=flow, contacts=[], resources=[]
-        )
+        current = flow_state(identity=request.identity, flow=flow)
         available = {section.id for section in current.projection.components}
         return _section_redirect(
             flow, component if component in available else None

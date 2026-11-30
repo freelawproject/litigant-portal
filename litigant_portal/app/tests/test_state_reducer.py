@@ -21,7 +21,6 @@ BEFORE = NOW - timedelta(minutes=1)
 
 def test_batch_reduction_preserves_unrelated_state_and_input_ownership():
     state = StateType(
-        identity_id=1,
         flow_id=uuid4(),
         viewed={"overview": "a" * 64},
         facts={
@@ -60,7 +59,6 @@ def test_batch_reduction_preserves_unrelated_state_and_input_ownership():
 
 def test_confirmation_only_accepts_values_visible_at_the_review_time():
     state = StateType(
-        identity_id=1,
         facts={
             "name": FactType(value="Sandra", updated_at=BEFORE),
             "county": FactType(value="Cass", updated_at=NOW),
@@ -89,9 +87,9 @@ def test_viewing_a_section_updates_only_the_scoped_viewing_state():
         actor="human", component_id="overview", signature="a" * 64
     )
     with pytest.raises(ValueError, match="requires a flow"):
-        reduce(StateType(identity_id=1), action)
+        reduce(StateType(), action)
 
-    state = StateType(identity_id=1, flow_id=uuid4())
+    state = StateType(flow_id=uuid4())
     result = reduce(state, action)
 
     assert result.viewed == {"overview": "a" * 64}

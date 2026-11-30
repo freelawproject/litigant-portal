@@ -120,10 +120,7 @@ def _state_apply(
         else None
     )
     current_state = state_snapshot(
-        identity=identity,
-        flow=flow,
-        answers=answers.values(),
-        viewed=viewed,
+        flow=flow, answers=answers.values(), viewed=viewed
     )
     variables = {}
     if isinstance(action, SetFactsActionType):
@@ -143,15 +140,11 @@ def _state_apply(
                 choices=variable.choices,
                 value=fact.value,
             )
-        action = action.model_copy(update={"at": timezone.now()})
     elif isinstance(action, ConfirmFactsActionType):
         if flow is None:
             raise ValueError("Confirmation requires the review card's flow.")
         rules = court_rules(
-            flow=flow,
-            variables=Variable.objects.filter(in_schema=True),
-            contacts=[],
-            resources=[],
+            flow=flow, variables=Variable.objects.filter(in_schema=True)
         )
         # Use the locked snapshot, including question-group conditions,
         # so an older card cannot confirm answers that are now hidden.

@@ -14,6 +14,7 @@ from litigant_portal.app.models import (
     Contact,
     Form,
     Resource,
+    Topic,
     TopicFlow,
     TopicFlowDeadline,
     TopicFlowFormCondition,
@@ -29,14 +30,22 @@ from litigant_portal.state.models import (
 )
 from litigant_portal.state.projector import project
 from litigant_portal.state.rules import LAYOUT_BLOCKS
-from litigant_portal.state.selectors import court_rules, flow_layout
+from litigant_portal.state.selectors import (
+    FlowStateType,
+    court_rules,
+    flow_layout,
+)
 from litigant_portal.state.types import FactType, StateType
 
 FACT_GATHER = "cotton/molecules/flow_section_fact_gather.html"
 
 
-def _render_flow(flow, sections, pages, answers, *args, **kwargs):
+def _render_flow(flow, sections, pages, answers, errors=None, **kwargs):
     # Exercise the real rules adapter and projector with prefetched rows.
+    flow.topic = Topic(
+        court=kwargs.get("court", ""), slug=kwargs.get("topic", "")
+    )
+    flow.slug = kwargs.get("role", "")
     flow._prefetched_objects_cache = {
         "sections": sections,
         "interview_pages": [p for p, _ in pages],
@@ -52,7 +61,6 @@ def _render_flow(flow, sections, pages, answers, *args, **kwargs):
         }
         variables.update({v.name: v for v in placed})
     state = StateType(
-        identity_id=1,
         flow_id=flow.pk,
         facts={
             name: FactType(
@@ -61,21 +69,24 @@ def _render_flow(flow, sections, pages, answers, *args, **kwargs):
             for name, value in answers.items()
         },
     )
+    contacts = kwargs.get("contacts", [])
+    resources = kwargs.get("resources", [])
     rules = court_rules(
         flow=flow,
         variables=variables.values(),
-        contacts=kwargs.get("contacts", []),
-        resources=kwargs.get("resources", []),
+        contacts=contacts,
+        resources=resources,
     )
-    return rows.render_flow(
-        flow,
-        sections,
-        pages,
-        answers,
-        *args,
-        projection=project(state, rules, date(2026, 11, 25)),
-        **kwargs,
+    current = FlowStateType(
+        state,
+        project(state, rules, date(2026, 11, 25)),
+        variables,
+        {},
+        rules,
+        contacts,
+        resources,
     )
+    return rows.render_flow(flow, current, errors)
 
 
 def _section(key, heading="Heading", content="Body."):

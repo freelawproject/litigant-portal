@@ -22,10 +22,6 @@ class ReviewFacts(Tool):
 
     def __call__(self, *, thread_id) -> ToolOutput:
         from litigant_portal.app.models import ChatThread
-        from litigant_portal.app.selectors.site import (
-            contact_list,
-            resource_list,
-        )
         from litigant_portal.app.selectors.topic_flow import (
             topic_flow_url_kwargs,
         )
@@ -51,25 +47,17 @@ class ReviewFacts(Tool):
         # Stamped before the read: the confirm endpoint refuses rows written
         # after it, so a value this card never showed cannot be confirmed.
         as_of = timezone.now()
-        current = flow_state(
-            identity=thread.identity,
-            flow=flow,
-            contacts=contact_list(court=flow.topic.court),
-            resources=resource_list(court=flow.topic.court),
-        )
-        facts = []
-        for name in current.projection.answered:
-            variable = current.variables[name]
-            answer = current.answers[name]
-            facts.append(
-                {
-                    "name": name,
-                    "label": variable.label or name,
-                    "display_value": format_answer(answer),
-                    "reviewed": answer.reviewed,
-                    "evidence": answer.evidence,
-                }
-            )
+        current = flow_state(identity=thread.identity, flow=flow)
+        facts = [
+            {
+                "name": answer.variable.name,
+                "label": answer.variable.label or answer.variable.name,
+                "display_value": format_answer(answer),
+                "reviewed": answer.reviewed,
+                "evidence": answer.evidence,
+            }
+            for answer in current.applicable_answers
+        ]
         missing = [
             {"name": name, "label": current.variables[name].label or name}
             for name in current.projection.missing_required

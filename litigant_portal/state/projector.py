@@ -193,7 +193,6 @@ def project(
 
     ordered_names = tuple(dict.fromkeys(names))
     return ProjectionType(
-        flow_id=court_rules.flow_id,
         as_of=time_context,
         applicable_variables=ordered_names,
         answered=tuple(name for name in ordered_names if name in values),

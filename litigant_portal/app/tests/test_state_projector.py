@@ -71,7 +71,6 @@ def rules():
 
 def _state(**values):
     return StateType(
-        identity_id=1,
         flow_id=FLOW_ID,
         facts={
             name: FactType(value=value, reviewed=True, updated_at=NOW)

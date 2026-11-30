@@ -7,12 +7,14 @@ from uuid import UUID
 from django.core.cache import cache
 from django.forms.models import model_to_dict
 from django.utils import timezone
+from pydantic import JsonValue
 
 from litigant_portal.app.cache import (
     TOPIC_FLOW_LIST_CACHE_KEY,
     TOPIC_LIST_CACHE_KEY,
 )
 from litigant_portal.app.models import Contact, Resource, UserIdentity
+from litigant_portal.app.selectors.site import contact_list, resource_list
 from litigant_portal.state.docassemble import interview_launch_url
 from litigant_portal.state.models import (
     FlowViewState,
@@ -52,14 +54,28 @@ class FlowStateType:
     variables: dict[str, Variable]
     answers: dict[str, VariableAnswer]
     rules: CourtRulesType
+    contacts: list[Contact]
+    resources: list[Resource]
+
+    @property
+    def values(self) -> dict[str, JsonValue]:
+        """
+        Applicable answered values by variable name.
+        """
+        return {
+            name: self.state.facts[name].value
+            for name in self.projection.answered
+        }
+
+    @property
+    def applicable_answers(self) -> list[VariableAnswer]:
+        return [self.answers[name] for name in self.projection.answered]
 
 
 def flow_state(
     *,
     identity: UserIdentity | None,
     flow: TopicFlow,
-    contacts: Iterable[Contact],
-    resources: Iterable[Resource],
     limit: int = 1,
     time_context: date | None = None,
 ) -> FlowStateType:
@@ -68,11 +84,15 @@ def flow_state(
 
     Anonymous reads use an empty snapshot without creating an identity.
     Writes always resolve a real identity through the request middleware.
+    The court's contacts and resources are read here so every caller
+    projects the same components.
     """
+    contacts = contact_list(court=flow.topic.court)
+    resources = resource_list(court=flow.topic.court)
     variables = {v.name: v for v in Variable.objects.filter(in_schema=True)}
     answers = {}
     if identity is None:
-        state = StateType(identity_id=0, flow_id=flow.pk)
+        state = StateType(flow_id=flow.pk)
     else:
         answers = {
             answer.variable.name: answer
@@ -86,10 +106,7 @@ def flow_state(
             .first()
         )
         state = state_snapshot(
-            identity=identity,
-            flow=flow,
-            answers=answers.values(),
-            viewed=viewed,
+            flow=flow, answers=answers.values(), viewed=viewed
         )
     rules = court_rules(
         flow=flow,
@@ -103,12 +120,13 @@ def flow_state(
         variables,
         answers,
         rules,
+        contacts,
+        resources,
     )
 
 
 def state_snapshot(
     *,
-    identity: UserIdentity,
     answers: Iterable[VariableAnswer],
     flow: TopicFlow | None = None,
     viewed: dict[str, str] | None = None,
@@ -117,7 +135,6 @@ def state_snapshot(
     Adapt already-loaded rows, preserving the caller's transaction scope.
     """
     return StateType(
-        identity_id=identity.pk,
         flow_id=flow.pk if flow is not None else None,
         viewed=viewed if viewed is not None else {},
         facts={
@@ -174,8 +191,8 @@ def court_rules(
     *,
     flow: TopicFlow,
     variables: Iterable[Variable],
-    contacts: Iterable[Contact],
-    resources: Iterable[Resource],
+    contacts: Iterable[Contact] = (),
+    resources: Iterable[Resource] = (),
 ) -> CourtRulesType:
     """
     Adapt the prefetched flow graph and glossary in authored layout order.
@@ -434,14 +451,29 @@ def variable_answer_list(
     )
     if answered_only:
         answers = answers.filter(value__isnull=False)
-    answers = list(
-        answers.select_related("variable").order_by("variable__name")
+    return variable_answers_applicable(
+        list(answers.select_related("variable").order_by("variable__name"))
     )
-    applicable = applicable_facts(
-        {a.variable.name: a.value for a in answers},
+
+
+def variable_answers_applicable(
+    answers: list[VariableAnswer], *, names: set[str] | None = None
+) -> list[VariableAnswer]:
+    """
+    The answers whose conditions hold, judged from the facts in ``names``.
+
+    Every answer supplies its condition. ``names`` limits which values
+    may satisfy one, so a stored copy can leave private facts out.
+    """
+    facts = applicable_facts(
+        {
+            a.variable.name: a.value
+            for a in answers
+            if names is None or a.variable.name in names
+        },
         {a.variable.name: a.variable.condition for a in answers},
     )
-    return [a for a in answers if a.variable.is_asked(applicable)]
+    return [a for a in answers if a.variable.is_asked(facts)]
 
 
 def variable_public_ids(*, variable_ids: list[UUID]) -> set[UUID]:

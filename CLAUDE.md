@@ -194,12 +194,14 @@ The compact rules (sizing history, anchors, and calibration records are JI-team 
 | Domain        | Holds                                                                                                                   |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `site`        | Global site settings and court config                                                                                   |
-| `topic_flow`  | Topics and topic flow data (spans admin and public surfaces)                                                            |
+| `topic_flow`  | Guided page URL kwargs and briefcase grouping (selectors only; models, reads, and writes live in `state/`)              |
 | `corpus`      | Corpus schemas, YAML loading, and sync into `topic_flow` rows (selectors + services only; no models module)             |
 | `user`        | Identity, profile, and group membership toggles                                                                         |
 | `upload`      | Attachment upload and its helper logic                                                                                  |
 | `bedrock`     | Account catalog selectors and external-metadata invalidation services; curation and routing live in `agents/bedrock.py` |
 | `chat_engine` | Threads, messages, streaming                                                                                            |
+
+**`litigant_portal/state/` owns facts and flows.** It sits beside `app/` and holds the topic, flow, form, variable, and answer models (under Django's `app` label), their selectors and services, the Docassemble client, and the pure core: `reducer.py` decides how an action changes stored facts, and `projector.py` computes what applies and what is unfinished. Chat, guided pages, review, and prefill all read `flow_state` and write through `state/services.py`. Module ownership is in [`state/README.md`](litigant_portal/state/README.md).
 
 **Never name a data-layer module after the page that consumes it.** Site settings apply app-wide; topic utilities serve both the admin editor and the public flow page. Naming either one `admin` mislocates it the moment a second caller shows up — which is exactly what happened to the module this layout replaced.
 
@@ -215,7 +217,7 @@ Bedrock catalog metadata is external to database transactions: complete snapshot
 
 **Permissions.** Four tiers: Superuser → FLP Staff → Court Admin → App user, each managing only the tiers below it (#1135). Admin access is the `app.manage_site` and `app.manage_app_users` permissions, carried by the `FLP Staff` and `Court Admins` groups (provisioned by a `post_migrate` receiver in `signals.py`); who may manage whom is `user_tier` in `selectors/user.py`. Check permissions with `request.user.has_perm(...)` in views and `{% if perms.app.manage_site %}` in templates — don't wrap either in a selector. Page views use Django's `@permission_required(..., raise_exception=True)`; the JSON API keeps its own `manage_site_required` / `app_user_admin_required` decorators, because the built-in renders an HTML 403 where those endpoints must return a JSON body. These are deliberately separate from the auto-generated `add/change/delete/view` permissions that gate Django admin. Full reference: [`docs/wiki/permissions.md`](docs/wiki/permissions.md).
 
-**`app/topic_flow/` is not a data-layer module.** It's the row-based page engine: `rows.py` builds the guided page from the `litigant_portal/corpus/` rows that `sync_corpus` writes (see Content style above), and `downloads.py`, `deadlines.py`, `contacts.py`, `resources.py` and `prefill.py` are the pure helpers behind it. The `topic_flow` entries under `models/`, `selectors/`, `services/`, and `views/` are the data layer for the `Topic` rows the corpus is attached to. Two different things sharing a name; always import both absolutely.
+**`app/topic_flow/` is not a data-layer module.** It's the row-based page engine: `rows.py` renders the components `state/` projects from the `litigant_portal/corpus/` rows that `sync_corpus` writes (see Content style above), and `downloads.py`, `deadlines.py`, `contacts.py`, `resources.py` and `formatting.py` are the pure helpers behind it. The data layer for those rows is `state/`; `selectors/topic_flow.py` and `views/topic_flow.py` are what remains under `app/`. Different things sharing a name; always import them absolutely.
 
 **By surface** — views, templates, JS, and the URL pattern lists:
 
@@ -372,6 +374,7 @@ Using **LiteLLM**. All models are served through AWS Bedrock (credential: `AWS_B
 | `litigant_portal/app/static/js/components.js`          | Named Alpine.data() components        |
 | `litigant_portal/app/static/js/chat_engine.js`         | Chat engine Alpine components         |
 | `litigant_portal/agents/`                              | Agent framework (base, tools, agents) |
+| `litigant_portal/state/`                               | Facts, flows, reducer, and projector  |
 | `litigant_portal/app/templates/cotton/`                | Component library (Atomic Design)     |
 | `litigant_portal/app/templates/pages/style_guide.html` | Style guide page                      |
 | `litigant_portal/app/views/`                           | Main views                            |

@@ -100,15 +100,11 @@ def briefcase_answers(
         return []
     if flow is not None:
         if current is None:
-            current = flow_state(
-                identity=request.identity, flow=flow, contacts=[], resources=[]
-            )
+            current = flow_state(identity=request.identity, flow=flow)
         return variable_answer_groups(
             identity=request.identity,
             flow=flow,
-            answers=[
-                current.answers[name] for name in current.projection.answered
-            ],
+            answers=current.applicable_answers,
         )
     return variable_answer_groups(identity=request.identity)
 

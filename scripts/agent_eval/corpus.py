@@ -80,9 +80,7 @@ def snapshot_current() -> dict:
         full = topic_flow_find(topic_slug=flow.topic.slug, flow_slug=flow.slug)
         if full is None:
             raise ValueError(f"Flow {flow.topic.slug}/{flow.slug} is missing")
-        current = flow_state(
-            identity=None, flow=full, contacts=[], resources=[]
-        )
+        current = flow_state(identity=None, flow=full)
         flows.append(
             {
                 "path": f"{flow.topic.slug}/{flow.slug}",

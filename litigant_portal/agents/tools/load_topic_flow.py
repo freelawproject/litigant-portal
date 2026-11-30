@@ -54,13 +54,18 @@ def topic_flow_markdown(flow, projection: ProjectionType) -> str:
     """
     Applicable authored content and computed progress for this identity.
     """
+    from litigant_portal.state.selectors import (
+        interview_anchor,
+        section_anchor,
+    )
+
     lines = [f"# {flow.name}", f"Topic: {flow.topic.title}"]
     components = {
         component.id: component for component in projection.components
     }
 
     for number, section in enumerate(flow.sections.all(), 1):
-        if (section.key or f"section-{number}") not in components:
+        if section_anchor(section, number) not in components:
             continue
         heading = f"## {section.heading}"
         marker = source_marker(flow, section.key)
@@ -103,9 +108,9 @@ def topic_flow_markdown(flow, projection: ProjectionType) -> str:
             lines.append(f"- {cited(source_marker(flow, slug), form.name)}")
 
     pages = [
-        (page, components[f"interview-{number}"])
+        (page, components[interview_anchor(number)])
         for number, page in enumerate(flow.interview_pages.all(), 1)
-        if f"interview-{number}" in components
+        if interview_anchor(number) in components
     ]
     if pages:
         lines += ["", "## Facts the guided interview collects"]
@@ -129,7 +134,7 @@ def topic_flow_markdown(flow, projection: ProjectionType) -> str:
         ]
 
     progress = projection.model_dump(
-        mode="json", exclude={"flow_id", "components", "forms", "deadlines"}
+        mode="json", exclude={"components", "forms", "deadlines"}
     )
     progress["components"] = [
         {"id": component.id, "complete": component.complete}
