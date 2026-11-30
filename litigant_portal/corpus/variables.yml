@@ -206,6 +206,13 @@ variables:
     private: true
     data_type: boolean
 
+  # Drives which petition, declaration and notice the one-flow preview
+  # (unified.yml) puts in its packet. Unanswered means publishing.
+  - name: name_change_publication_waiver_requested
+    label: 'I am asking the judge to skip the newspaper notice'
+    question: 'Are you asking the judge to skip publishing a notice in the newspaper? You can ask only if you are changing just your first or middle name, or if you are a victim of domestic violence.'
+    data_type: boolean
+
   # Drives the fee-waiver form condition in both flows.
   - name: name_change_fee_waiver_needed
     label: 'I need to ask the court to waive the filing fee'

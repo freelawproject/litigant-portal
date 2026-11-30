@@ -1,0 +1,305 @@
+# Adult Name Change (North Dakota), ONE FLOW for every path. Proof of
+# concept for #930: the standard and waiver flows merged into one page.
+# Nothing is shown or hidden yet. The overview (section 0) lists the
+# requirements and the two paths in plain words, and sections that apply to
+# one path say so in their heading, so a reader can skip them. A later
+# engine can hide those sections from the litigant's answers.
+#
+# The packet already branches on one answer, whether the litigant is asking
+# to skip the newspaper notice. There is no docassemble handoff yet: a flow
+# opens one interview, and ND has two (petition-standard.yml and
+# petition-waiver.yml) until they are merged.
+
+name: 'Adult Name Change (one flow, preview)'
+enabled: true
+order: 2
+
+# The page, top to bottom.
+layout:
+  - overview
+  - other_ways
+  - filing_fee
+  - criminal_history
+  - where_to_file
+  - publication_waiver
+  - publishing_your_notice
+  - your_information_privacy
+  - interview
+  - packet
+  - form_gotchas
+  - waiver_denied
+  - objections
+  - hearing
+  - second_declaration
+  - calendar
+  - contacts
+  - resources
+  - after_order
+
+# Each id is a citation target stored in user threads. Add ids, never rename them.
+sections:
+  - id: overview
+    heading: 'Changing your legal name in North Dakota'
+    content: |
+      This tool gives you the forms you need, explains what to expect, and shows you what comes next. Some sections below apply to only one path. Their headings say when they apply, so you can skip the ones that don't fit you.
+
+      You can use this tool if:
+      - You are 18 years or older. This tool is for adults only.
+      - You are a U.S. citizen or a permanent resident.
+      - You have lived in your North Dakota county for at least the past 6 months.
+
+      There are two paths, and your situation decides which one is yours:
+      - Publishing a notice. North Dakota law requires you to publish a notice in the newspaper and wait 30 days before a judge can decide. This is the usual path.
+      - Asking to skip the notice. You can ask the judge to skip publishing if you are changing only your first or middle name, or if you are a victim of domestic violence as North Dakota law defines it. The judge decides, so it is not automatic.
+
+      If your divorce is still open, ask for the name change in the divorce case instead. If your divorce is final and didn't change your name, this tool is the right place.
+
+      Before you start, here is what this will involve:
+      - Cost: $160 to file. You can ask the court to waive this fee if you cannot pay it.
+      - Newspaper notice and a 30-day wait, unless the judge agrees to skip them.
+      - Background check: the judge may require a criminal history check. This can take several weeks, so it helps to ask early.
+
+      This process follows North Dakota Century Code Chapter 32-28, linked in the resources at the end of this page.
+
+  - id: other_ways
+    heading: 'You may not need to go to court'
+    content: |
+      North Dakota has three ways to change an adult's name: a marriage certificate, a divorce decree, or the court process on this page. Check the first two before you start.
+
+      Marriage certificate: if you married in North Dakota, your marriage certificate can change your name. It must show each spouse's full name before and after the marriage, and be signed by two witnesses and the person who performed the ceremony. If yours does, you can show it directly to the places where you want to change your name. The County Recorder in the county that issued your marriage license can tell you more. The court locator in the contacts at the end of this page lists each County Recorder.
+
+      Divorce decree: if you asked for a name change in your divorce and the judge granted it, your divorce decree says so and states your new name. You don't need to start a separate case.
+
+  - id: filing_fee
+    heading: 'Filing fee'
+    content: |
+      Filing this petition costs $160. If you cannot pay this fee, you can ask the court to waive it. The fee-waiver forms and instructions are linked in the resources at the end of this page.
+
+      File the fee-waiver request at the same time as your name-change documents, and keep a copy for your records.
+
+  - id: criminal_history
+    heading: 'Criminal history background check'
+    content: |
+      The judge assigned to your case must determine whether you have a criminal record before granting a name change, and may require you to complete a criminal history background check at your own cost. Some judges require this for every petitioner. Others decide after reviewing your Petition and Declaration.
+
+      Ask the Clerk of Court whether a background check will be required before you start. If the clerk doesn't know, the judge will decide after you file. This check can take several weeks, so it is worth asking early rather than after you have already filed.
+
+      If a background check is required, you can go to edo.cjis.gov to complete it. If you have a felony conviction, North Dakota law presumes your request is not made in good faith unless you show the judge clear and convincing evidence otherwise. This does not mean your petition will be denied. The Declaration form asks you to address this directly.
+
+  - id: where_to_file
+    heading: 'Where to file'
+    content: |
+      File in the district court for the county where you have lived for the past 6 months. Your driver's license, lease, or a utility bill usually shows this. The court locator link in the contacts at the end of this page can also help.
+
+  - id: publication_waiver
+    heading: "If you're asking to skip the newspaper notice"
+    content: |
+      Before you publish, you can ask the judge to skip publishing the notice and the 30-day wait. North Dakota law allows two reasons, and only these two:
+      - You are changing only your first or middle name, and your last name stays the same.
+      - You are a victim of domestic violence, as North Dakota law defines it.
+
+      You can give both reasons if both are true. Changing your last name does not rule out the second reason.
+
+      North Dakota law defines domestic violence as physical harm, bodily injury, sexual activity compelled by physical force, assault, or being put in fear of any of those, not committed in self-defense, by a family or household member.
+
+      You mark the reason or reasons on the Petition. If you ask because of domestic violence, you explain it on the Declaration, which goes to the judge. The Declaration says you must give evidence that satisfies the judge. North Dakota's materials do not say what evidence is enough, so this one is the judge's call on your particular facts.
+
+      To ask, answer yes to the question about skipping the notice below. Your packet then holds the Petition and Declaration that make the request, and leaves out the Notice.
+
+      If the judge grants it, there is no 30-day waiting period and your petition can be considered sooner. If the judge denies it, see the section on what happens next, further down this page.
+
+  - id: publishing_your_notice
+    heading: "If you're publishing a notice"
+    content: |
+      If you are publishing, this step comes first, before you fill out the rest of your forms.
+
+      How it works:
+      - You arrange the publication yourself. Contact the official newspaper of the county where you will file.
+      - The notice can run in a print edition, an e-edition, or both.
+      - After it runs, the newspaper gives you an Affidavit of Publication or a Declaration of Publication. Keep a copy and file the original with the court.
+      - Then wait 30 calendar days, counting from the day after publication, before you complete the rest of your forms. The Petition and Declaration ask whether anyone objected during that window, so you cannot answer them accurately until it has passed.
+
+      Your filing is not complete without the Affidavit or Declaration of Publication. It is the document that proves you met the 30-day requirement.
+
+      North Dakota law does not say how many times the notice has to run. The statute requires only that 30 days of notice be given before a judge can act. The North Dakota Legal Self Help Center cannot interpret this, so ask the newspaper and the Clerk of Court what your county expects before you pay for publication. Newspapers handle these notices routinely and can tell you what they normally run.
+
+  - id: your_information_privacy
+    heading: 'The questions this page asks'
+    content: |
+      Three questions below shape your packet: whether you are asking to skip the newspaper notice, whether you need the filing fee waived, and, if you published, the date your notice ran. The first two decide which forms are in your packet. The publication date sets your 30-day waiting period and is carried into the forms.
+
+      The rest of your details are asked when you fill out your forms from the packet section. For your privacy on a shared or public computer, your saved publication date is not shown back on this page.
+
+  - id: form_gotchas
+    heading: 'Before you sign'
+    content: |
+      A few things in North Dakota's process are easy to miss, and each one has a real consequence if it is missed:
+
+      - The case number stays blank. The clerk assigns it when you file.
+      - Only the judge signs the Proposed Order.
+      - The Confidential Information Form is sealed and stays out of the public file. A copy must be attached to every certified copy of your Order, or North Dakota Vital Records will reject your updates later. Keep copies.
+      - If you published, the newspaper's Affidavit or Declaration of Publication is filed with everything else. Without it, the court has nothing showing the 30-day requirement was met.
+      - The Declaration asks for your reasons for the change. The judge must find a proper and reasonable cause before granting it.
+      - Your full date of birth goes only on the Confidential Information Form. The Declaration and the Order show only your birth year.
+      - Check that your current name and your new name are spelled exactly right on every form, and that your address is correct.
+      - Make a copy of every document you file, for your own records.
+
+  - id: waiver_denied
+    heading: "If the judge doesn't skip the notice"
+    content: |
+      If you asked to skip the notice and the judge denies your request, the court notifies you. You then publish the notice and continue from there. Nothing you have already filed is wasted.
+
+      Publish the notice the same way as the section on publishing above: arrange it with the official newspaper of the county where you filed, get the Affidavit or Declaration of Publication when it runs, and wait 30 calendar days, counting from the day after publication. The court cannot act on your petition until that time has passed.
+
+      You will also need the Notice of Petition for Name Change. It is not in your packet when you ask to skip the notice. It is linked below, and on the North Dakota name change page linked in the resources.
+
+  - id: objections
+    heading: 'If someone objects to your notice'
+    content: |
+      During the 30 days after publication, someone may serve a written objection to your name change on you. If that happens, keep a copy for your records and file the original along with your other documents. The clerk will tell you how the judge wants it handled from there.
+
+  - id: hearing
+    heading: 'Will there be a hearing?'
+    content: |
+      North Dakota does not presumptively require a hearing for a name change, but the judge may decide one is needed. If a hearing is scheduled, the Clerk of District Court will send notice with the date, time, and location.
+
+  - id: second_declaration
+    heading: 'If the court asks for a background check or a report on objections'
+    content: |
+      After you file, the court may send you a notice asking you to do one or both of these:
+      - Get a criminal history records check.
+      - If you published: wait 30 calendar days after your notice was published, then tell the court whether anyone objected.
+
+      You answer with a separate form: the Declaration of Petitioner: Criminal History Records Checks and/or Objections. It is not in the packet on this page. You can find it on the North Dakota name change page linked in the resources at the end of this page.
+
+      On it you give the date of the court's notice and what it asked you to do, the date you requested your background check, and whether you received any objections. If your background check has not arrived yet, you can ask the court to hold your file open until it does. Attach the original of each objection you received, and keep a copy of each one.
+
+      You sign this form under penalty of perjury, so everything in it must be true. File the original with the clerk in the county where your case is filed, and keep a copy.
+
+  - id: after_order
+    heading: 'After the judge signs your Order'
+    content: |
+      Your name is not changed until the judge signs the Order granting your name change. If the judge grants it, you receive a copy of the signed Order.
+
+      Ask the clerk for at least three certified copies of your Order. Certified copies cost $10 for the first and $5 for each additional copy requested at the same time, and each one needs the Confidential Information Form attached.
+
+      Then update your records in this order, because each step verifies against the one before it: Social Security Administration first, then the North Dakota DMV, then your passport, then financial accounts, your employer and health insurance, your home title, and voter registration.
+
+# The chat uses every page. The guided page asks only the pages marked
+# `on_page`: the facts the page itself reacts to (#1046).
+interview:
+  - title: 'Asking to skip the newspaper notice'
+    on_page: true
+    variables:
+      - name_change_publication_waiver_requested
+  - title: 'Your current legal name'
+    variables:
+      - first_name
+      - middle_name
+      - last_name
+  - title: 'The name you want'
+    variables:
+      - name_change_requested_first
+      - name_change_requested_middle
+      - name_change_requested_last
+  - title: 'Where you live'
+    description: 'The North Dakota county where you have lived for the past 6 months is the county you file in.'
+    variables:
+      - street_address
+      - city
+      - county
+      - zip_code
+      - name_change_residence_since
+  - title: 'A few details the Petition requires'
+    variables:
+      - name_change_citizenship
+      - name_change_criminal_history
+      - name_change_conviction_charge
+      - name_change_conviction_class
+      - name_change_conviction_court
+      - name_change_conviction_year
+  - title: 'Why you are asking the court to skip the notice'
+    description: 'Only if you are asking to skip the newspaper notice. Select every reason that applies.'
+    variables:
+      - name_change_waiver_first_or_middle
+      - name_change_waiver_domestic_violence
+  - title: 'The filing fee'
+    on_page: true
+    variables:
+      - name_change_fee_waiver_needed
+  - title: 'Your publication date'
+    description: 'Only if you published a notice.'
+    on_page: true
+    variables:
+      - name_change_publication_date
+  - title: 'Where your notice ran'
+    description: 'Only if you published a notice.'
+    variables:
+      - name_change_publication_newspaper
+      - name_change_publication_county
+  - title: 'A few more details for the rest of your packet'
+    description: 'These appear on the Order, Declaration, and Confidential Information form, not just the Petition.'
+    variables:
+      - date_of_birth
+      - place_of_birth
+      - name_change_residency_years
+      - name_change_residency_months
+      - phone_number
+
+# The filing packet, in filing order. Publishing is the default, so the
+# publishing forms join unless the litigant says they are asking to skip
+# the notice (not_equals also covers an unanswered question).
+packet:
+  - form: nd-name-change-petition
+    when:
+      variable: name_change_publication_waiver_requested
+      operator: not_equals
+      value: true
+  - form: nd-name-change-petition-waiver
+    when:
+      variable: name_change_publication_waiver_requested
+      value: true
+  - form: nd-name-change-declaration
+    when:
+      variable: name_change_publication_waiver_requested
+      operator: not_equals
+      value: true
+  - form: nd-name-change-declaration-waiver
+    when:
+      variable: name_change_publication_waiver_requested
+      value: true
+  - form: nd-name-change-notice
+    when:
+      variable: name_change_publication_waiver_requested
+      operator: not_equals
+      value: true
+  - form: nd-name-change-confidential-info
+  - form: nd-name-change-order
+  - form: nd-fee-waiver-petition
+    when:
+      variable: name_change_fee_waiver_needed
+      value: true
+
+deadlines:
+  - id: publication_wait
+    label: '30-day publication waiting period ends'
+    description: 'Under North Dakota law the judge may not consider your petition until 30 days after the notice is published. After this date, check with the clerk about judge review.'
+    offset_days: 30
+    offset_from: name_change_publication_date
+
+links:
+  - id: notice_pdf
+    name: 'Notice of Petition for Name Change'
+    url: 'https://www.ndcourts.gov/Media/Default/Legal%20Resources/Legal%20Self%20Help/Name%20Change/Notice-of-name-change-adult.pdf'
+  - id: petition_pdf
+    name: 'Petition for Name Change'
+    url: 'https://www.ndcourts.gov/Media/Default/Legal%20Resources/Legal%20Self%20Help/Name%20Change/Petition-Name-Change-Adult.pdf'
+  - id: declaration_pdf
+    name: 'Declaration in Support of Petition'
+    url: 'https://www.ndcourts.gov/Media/Default/Legal%20Resources/Legal%20Self%20Help/Name%20Change/Declaration-name-change-adult.pdf'
+  - id: confidential_info_pdf
+    name: 'Confidential Information Form'
+    url: 'https://www.ndcourts.gov/Media/Default/Legal%20Resources/Legal%20Self%20Help/Name%20Change/Confidential-info-form-adult.pdf'
+  - id: order_pdf
+    name: 'Proposed Order for Name Change'
+    url: 'https://www.ndcourts.gov/Media/Default/Legal%20Resources/Legal%20Self%20Help/Name%20Change/Order-name-change-adult.pdf'
