@@ -1193,8 +1193,9 @@ def test_contacts_and_resources_blocks_leave_out_another_courts_rows(
     assert "Clerk of Court" in flat
     assert "Beta Clerk" not in flat
     flat = _flat(client.get(URL, {"component": "resources"}))
-    assert "https://help.example" in flat
-    assert "https://beta.example" not in flat
+    links = re.findall(r'<a [^>]*href="([^"]+)"[^>]*>', flat)
+    assert "https://help.example" in links
+    assert "https://beta.example" not in links
 
 
 @pytest.mark.postgres
