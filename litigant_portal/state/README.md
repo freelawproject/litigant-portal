@@ -11,7 +11,7 @@
 | `reducer.py`, `projector.py`  | Pure state transitions and computed guidance.                                       |
 | `selectors.py`, `services.py` | Database reads, adapters, locked writes, and identity-state merge/reset.            |
 | `docassemble.py`              | Session client, explicit prefill mapping, and lifecycle placeholder.                |
-| `system_one.py`               | Optional reducer/projector placeholders.                                            |
+| `navigator.py`                | Optional System One reducer/projector placeholders.                                 |
 
 HTTP, templates, formatting, and account lifecycle orchestration stay in `app/`. State types describe function inputs and results; Django models store durable records.
 
@@ -39,7 +39,7 @@ Guided GET/POST requests select or revisit components, reject stale signatures, 
 
 ## Integration and verification
 
-Docassemble receives explicitly mapped, applicable, reviewed answers with values unchanged. HTTP fallback handling stays in the view. `request_interview` is an unused lifecycle no-op. `system_one.reduce/project` also return `None` and are unwired; Python remains active.
+Docassemble receives explicitly mapped, applicable, reviewed answers with values unchanged. HTTP fallback handling stays in the view. `request_interview` is an unused lifecycle no-op. `navigator.reduce/project` also return `None` and are unwired; Python remains active.
 
 `0038_state` follows `0037`; corpus sync restores condition definitions after schema replacement. This migration targets the disposable development database and performs no legacy data conversion.
 

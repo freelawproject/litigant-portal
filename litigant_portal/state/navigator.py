@@ -1,5 +1,5 @@
 """
-No-op placeholders for optional System One reduction and projection.
+Navigator placeholders for optional System One reduction and projection.
 
 These accept the planned inputs but produce no result. Application callers
 continue to use the Python reducer and projector.
