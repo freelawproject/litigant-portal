@@ -104,9 +104,9 @@ Admin asks FLP Staff, and FLP Staff ask a superuser.
   allauth's reset email (`ResetPasswordForm`), with the invite text chosen
   by `AccountAdapter.send_password_reset_mail`. Links last 7 days
   (`PASSWORD_RESET_TIMEOUT`). The admin never sees a password.
-- **Email on: confirmed addresses.** With `EMAIL_HOST` set and `DEBUG`
-  off, `ACCOUNT_EMAIL_VERIFICATION` is `mandatory`: a person who signs up
-  gets a confirm link and can't sign in until they use it. A sign-in
+- **Email on: confirmed addresses.** With `EMAIL_HOST` set, even under
+  `DEBUG`, `ACCOUNT_EMAIL_VERIFICATION` is `mandatory`: a person who signs
+  up gets a confirm link and can't sign in until they use it. A sign-in
   before that sends the link again, at most once every 3 minutes. The
   link lasts 7 days (`ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS`). Accounts
   added on the Users tab or by `bootstrap_superuser` are recorded as

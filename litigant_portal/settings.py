@@ -350,16 +350,15 @@ CSRF_FAILURE_VIEW = "litigant_portal.app.views.topic_flow.csrf_failure"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
 
-# Email: console in dev, SMTP from the environment elsewhere. Without
-# EMAIL_HOST the instance drops mail and keeps the no-email admin flows.
+# Email: SMTP when EMAIL_HOST is set, even under DEBUG. Without it, DEBUG
+# prints mail to the console; elsewhere the instance drops mail and keeps
+# the no-email admin flows.
 # Locals stay lowercase: Django rejects EMAIL_HOST and friends as settings
 # once MAILERS is defined.
 _email_host = os.environ.get("EMAIL_HOST", "").strip()
 # Implicit TLS (port 465) and STARTTLS (port 587) exclude each other.
 _email_use_ssl = os.environ.get("EMAIL_USE_SSL", "").strip().lower() == "true"
-if DEBUG:
-    _mailer = {"BACKEND": "django.core.mail.backends.console.EmailBackend"}
-elif _email_host:
+if _email_host:
     _mailer = {
         "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
         "OPTIONS": {
@@ -373,17 +372,17 @@ elif _email_host:
             "timeout": 10,
         },
     }
+elif DEBUG:
+    _mailer = {"BACKEND": "django.core.mail.backends.console.EmailBackend"}
 else:
     _mailer = {"BACKEND": "django.core.mail.backends.dummy.EmailBackend"}
 MAILERS = {"default": _mailer}
 EMAIL_ENABLED = DEBUG or bool(_email_host)
 # New accounts confirm their address wherever real mail goes out.
-ACCOUNT_EMAIL_VERIFICATION = (
-    "mandatory" if _email_host and not DEBUG else "none"
-)
+ACCOUNT_EMAIL_VERIFICATION = "mandatory" if _email_host else "none"
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "").strip()
 if not DEFAULT_FROM_EMAIL:
-    if _email_host and not DEBUG:
+    if _email_host:
         raise ImproperlyConfigured(
             "DEFAULT_FROM_EMAIL must be set when EMAIL_HOST is set"
         )
