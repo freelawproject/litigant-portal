@@ -422,12 +422,6 @@ def test_flow_urls_of_a_single_flow_topic_redirect_to_the_topic_url(
 
 
 @pytest.mark.postgres
-def test_redirect_to_the_topic_url_keeps_the_query_string(client, synced):
-    response = client.get(f"/t/{COURT}/{SOLE_TOPIC}/old/?utm_source=court")
-    assert response["Location"] == f"{SOLE_URL}?utm_source=court"
-
-
-@pytest.mark.postgres
 def test_post_to_a_disabled_flow_of_a_single_flow_topic_is_404(client, synced):
     # A redirect would turn the POST into a GET and drop the answers with
     # no message; a 404 at least says they were not saved.

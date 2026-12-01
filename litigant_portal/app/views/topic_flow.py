@@ -6,7 +6,6 @@ from django.shortcuts import redirect, render
 from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 from django.views.csrf import csrf_failure as _django_csrf_failure
 from django.views.decorators.http import require_POST
@@ -62,7 +61,8 @@ def topic_flow(request, court, topic, role):
     redirects there, whatever the role: the current flow's own address, and
     a removed or disabled flow's, so links saved before a merge still land
     (#1283). The redirect is temporary, since the topic may gain a second
-    flow, and keeps the query string.
+    flow. It drops the query string: a value from the request has no place
+    in a redirect target, and nothing we link to carries one.
 
     A POST is never redirected, since that would drop the answers with no
     message: the current flow's is served, so a page loaded before the
@@ -71,16 +71,7 @@ def topic_flow(request, court, topic, role):
     sole = topic_flow_row_sole_find(court, topic)
     if sole is not None and request.method in ("GET", "HEAD"):
         url = reverse("pages:topic", kwargs={"court": court, "topic": topic})
-        query = request.META.get("QUERY_STRING")
-        target = f"{url}?{query}" if query else url
-        # The query string only follows a path on this site, so the target
-        # cannot leave it; the check states that for the redirect, and falls
-        # back to the bare address if it ever fails.
-        if not url_has_allowed_host_and_scheme(
-            target, allowed_hosts={request.get_host()}
-        ):
-            target = url
-        return redirect(target)
+        return redirect(url)
     return _topic_flow_page(request, court, topic, role)
 
 
