@@ -359,14 +359,10 @@ ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS = 7
 # Two-factor: authenticator app codes and recovery codes.
 MFA_ADAPTER = "litigant_portal.app.adapters.MFAAdapter"
 MFA_SUPPORTED_TYPES = ["totp", "recovery_codes"]
-# Staff accounts must set up two-factor before anything else opens.
-_staff_two_factor = (
-    os.environ.get("STAFF_TWO_FACTOR_REQUIRED", "").strip().lower()
-)
+# With it on, staff accounts must set up two-factor before anything else
+# opens. Off unless turned on per instance.
 STAFF_TWO_FACTOR_REQUIRED = (
-    _staff_two_factor == "true"
-    if _staff_two_factor in ("true", "false")
-    else not DEBUG
+    os.environ.get("STAFF_TWO_FACTOR_REQUIRED", "").strip().lower() == "true"
 )
 CSRF_FAILURE_VIEW = "litigant_portal.app.views.topic_flow.csrf_failure"
 LOGIN_REDIRECT_URL = "/"

@@ -101,9 +101,8 @@ The pages live under `/accounts/2fa/`.
   `StaffTwoFactorMiddleware` sends a staff account with no two-factor to
   the setup page from every page, and answers a JSON 403 on `/api/`. Only
   setup, confirm access, sign out, health and static files stay open. The
-  rule is on by default when `DEBUG` is off and off by default in `DEBUG`;
-  `true` or `false` wins in both. With the rule off outside `DEBUG`, the
-  `two_factor.W001` system check warns at startup.
+  rule is off by default and turned on per instance with
+  `STAFF_TWO_FACTOR_REQUIRED=true`.
 - **Every staff session passes a code:** the rule also checks the
   session, not only the account. A session counts once it has passed a
   code: at sign-in, at setup (`record_two_factor_setup` in `signals.py`),

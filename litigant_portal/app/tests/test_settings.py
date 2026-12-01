@@ -291,20 +291,22 @@ def test_email_environment_does_not_leak_into_deprecated_settings():
 @pytest.mark.parametrize(
     ("environ", "required"),
     [
-        ({}, True),
+        ({}, False),
         ({"DEBUG": "true"}, False),
+        ({"STAFF_TWO_FACTOR_REQUIRED": "true"}, True),
         ({"DEBUG": "true", "STAFF_TWO_FACTOR_REQUIRED": "true"}, True),
+        ({"STAFF_TWO_FACTOR_REQUIRED": " True "}, True),
         ({"STAFF_TWO_FACTOR_REQUIRED": "false"}, False),
-        ({"STAFF_TWO_FACTOR_REQUIRED": " False "}, False),
-        ({"STAFF_TWO_FACTOR_REQUIRED": "no"}, True),
+        ({"STAFF_TWO_FACTOR_REQUIRED": "yes"}, False),
     ],
     ids=[
-        "on-by-default",
+        "off-by-default",
         "off-by-default-in-debug",
-        "true-wins-in-debug",
-        "false-wins-without-debug",
+        "true-turns-it-on",
+        "true-turns-it-on-in-debug",
         "case-and-spaces-are-ignored",
-        "other-values-keep-the-default",
+        "false-keeps-it-off",
+        "other-values-keep-it-off",
     ],
 )
 def test_staff_two_factor_rule_reads_environment(environ, required):
