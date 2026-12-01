@@ -5,12 +5,14 @@ from allauth.account.authentication import get_authentication_records
 from allauth.mfa.models import Authenticator
 from allauth.mfa.utils import is_mfa_enabled
 from django.conf import settings
+from django.contrib import messages
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
 from django.utils.http import urlencode
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop
 from django_ratelimit.core import is_ratelimited
 
 from litigant_portal.app.models import UserIdentity
@@ -210,8 +212,9 @@ class AnonymousSessionTimeoutMiddleware:
     with no request, so the next person on a shared device does not see
     the answers and chats.
 
-    The ended session is replaced by an empty one. Logged-in users are
-    not touched. A visitor without a session does not get one from here.
+    The ended session is replaced by an empty one, and a message tells
+    the visitor why. Logged-in users are not touched. A visitor without a
+    session does not get one from here.
     """
 
     def __init__(self, get_response):
@@ -226,6 +229,18 @@ class AnonymousSessionTimeoutMiddleware:
             session, now
         ):
             session.flush()
+            # Stored untranslated: this request may not have the language
+            # of the page that shows it.
+            messages.info(
+                request,
+                gettext_noop(
+                    "Your session ended because this page was not used for "
+                    "a while. Your answers and chat are no longer shown "
+                    "here. This protects your privacy on a shared phone or "
+                    "computer."
+                ),
+                extra_tags="sticky translate",
+            )
         response = self.get_response(request)
         if not request.user.is_authenticated and not session.is_empty():
             session[LAST_ACTIVITY_KEY] = now

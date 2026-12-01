@@ -1,11 +1,12 @@
-"""Postgres tests: idle anonymous sessions end, and a half-done account
-step gets a longer limit.
+"""Postgres tests: idle anonymous sessions end, the next page says why,
+and a half-done account step gets a longer limit.
 
 Sessions are stored in the database, so every test here is
 postgres-marked. Each test sets the last activity time in the session
 itself instead of waiting.
 """
 
+import re
 import time
 
 import pytest
@@ -39,6 +40,17 @@ TIMEOUT = 300
 ACCOUNT_STEP_TIMEOUT = 15 * 60
 EMAIL = "u@example.com"
 PASSWORD = "a-long-enough-password"
+NOTICE = "Your session ended because this page was not used for a while."
+# A closable alert: the atom's dismissible form, text first, then Close.
+STICKY_ALERT_RE = re.compile(
+    r'<div role="\w+"[^>]*x-data="autoDismiss" x-show="show"[^>]*>\s*'
+    r'<div class="flex-1">([^<]*)</div>\s*'
+    r'<button type="button"[^>]*aria-label="Close"[^>]*x-on:click="dismiss"'
+)
+TIMED_TOAST_RE = re.compile(
+    r'<div x-data="autoDismiss"[^>]*animation: auto-dismiss 5000ms[^>]*>'
+    r"\s*<div role=\"status\"[^>]*>([^<]*)"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -181,3 +193,59 @@ def test_login_after_a_timeout_does_not_offer_the_old_answers(
 
     assert response["Location"] == resolve_url(settings.LOGIN_REDIRECT_URL)
     assert ANONYMOUS_SESSION_KEY not in client.session
+
+
+def test_the_page_after_a_timeout_shows_a_notice_with_a_close_button(client):
+    _session(client, TIMEOUT + 1, answer="Cass")
+    content = client.get(HOME).content.decode()
+    notices = STICKY_ALERT_RE.findall(content)
+    assert len(notices) == 1
+    assert notices[0].startswith(NOTICE)
+    assert NOTICE not in "".join(TIMED_TOAST_RE.findall(content))
+
+
+# The request that ends the session is often not a page, and has no
+# language of its own. The notice takes the language of the page it shows on.
+def test_the_notice_is_translated_when_the_page_shows_it(client, monkeypatch):
+    _session(client, TIMEOUT + 1, answer="Cass")
+    client.get(reverse("health"))
+    monkeypatch.setattr(
+        "litigant_portal.app.context_processors.gettext",
+        lambda text: f"es:{text}",
+        raising=False,
+    )
+    notices = STICKY_ALERT_RE.findall(client.get(HOME).content.decode())
+    assert len(notices) == 1
+    assert notices[0].startswith(f"es:{NOTICE}")
+
+
+def test_the_notice_shows_once(client):
+    _session(client, TIMEOUT + 1, answer="Cass")
+    client.get(HOME)
+    assert NOTICE not in client.get(HOME).content.decode()
+
+
+def test_a_request_inside_the_limit_shows_no_notice(client):
+    _session(client, TIMEOUT - 10, answer="Cass")
+    assert NOTICE not in client.get(HOME).content.decode()
+
+
+def test_a_normal_message_still_shows_as_a_timed_toast(client, settings):
+    settings.DEPLOYMENT_ENV = "dev"
+    content = client.post(
+        reverse("pages:start_over"), follow=True
+    ).content.decode()
+    toasts = TIMED_TOAST_RE.findall(content)
+    assert [t.strip() for t in toasts] == [
+        "Started over. Your chats and answers are cleared."
+    ]
+    assert STICKY_ALERT_RE.findall(content) == []
+
+
+def test_the_style_guide_shows_the_closable_alert(client, settings):
+    settings.DEPLOYMENT_ENV = "dev"
+    response = client.get(reverse("pages:style_guide"))
+    assert response.status_code == 200
+    assert STICKY_ALERT_RE.findall(response.content.decode()) == [
+        "Info alert that stays until closed."
+    ]

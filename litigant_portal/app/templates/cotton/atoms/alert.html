@@ -1,12 +1,21 @@
-<c-vars variant="info" role="alert" />
+{% load i18n %}
+<c-vars variant="info" role="alert" dismissible="" />
 {# Alert variants: info|success|warning|danger #}
+{# dismissible: adds a close button; requires the autoDismiss Alpine.js component #}
 {# --- Base --- #}
 {% with base="px-4 py-3 text-base rounded-lg border" %}
 {# --- Variants --- #}
 {% with v_success="bg-green-100 text-green-700 border-green-500" v_warning="text-yellow-700 bg-yellow-50 border-yellow-400" v_danger="bg-red-100 text-red-700 border-red-500" v_info="bg-brand-100 text-brand-700 border-brand-300" %}
 <div {% if role %}role="{{ role }}"{% endif %}
-     class="{{ base }} {% if variant == 'success' %}{{ v_success }}{% elif variant == 'warning' %}{{ v_warning }}{% elif variant == 'danger' %}{{ v_danger }}{% else %}{{ v_info }}{% endif %} {{ class }}"
-     {{ attrs }}>{{ slot }}
+     class="{{ base }} {% if variant == 'success' %}{{ v_success }}{% elif variant == 'warning' %}{{ v_warning }}{% elif variant == 'danger' %}{{ v_danger }}{% else %}{{ v_info }}{% endif %} {% if dismissible %}flex items-start gap-2{% endif %} {{ class }}"
+     {% if dismissible %}x-data="autoDismiss" x-show="show"{% endif %}
+     {{ attrs }}>{% if dismissible %}
+  {% trans "Close" as close_label %}
+  <div class="flex-1">{{ slot }}</div>
+  <c-atoms.button type="button" variant="ghost" size="icon" aria_label="{{ close_label }}" x-on:click="dismiss" class="-my-2 -me-2 shrink-0">
+    <c-atoms.icon name="x-mark" class="h-5 w-5" />
+  </c-atoms.button>
+{% else %}{{ slot }}{% endif %}
 </div>
 {% endwith %}
 {% endwith %}
