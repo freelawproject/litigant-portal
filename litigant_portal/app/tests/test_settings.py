@@ -101,12 +101,22 @@ SMTP_ENV = {
 }
 
 
-def test_debug_prints_email_to_console():
-    config = _email_config({"DEBUG": "true", **SMTP_ENV})
+def test_debug_without_host_prints_email_to_console():
+    config = _email_config({"DEBUG": "true"})
 
     assert config["MAILERS"]["default"] == {
         "BACKEND": "django.core.mail.backends.console.EmailBackend"
     }
+    assert config["EMAIL_ENABLED"] is True
+
+
+def test_host_sends_over_smtp_when_debug_on():
+    config = _email_config({"DEBUG": "true", **SMTP_ENV})
+
+    assert (
+        config["MAILERS"]["default"]["BACKEND"]
+        == "django.core.mail.backends.smtp.EmailBackend"
+    )
     assert config["EMAIL_ENABLED"] is True
 
 
@@ -207,8 +217,9 @@ def test_from_address_reads_environment():
 @pytest.mark.parametrize(
     "sender", [None, "", "  "], ids=["unset", "empty", "blank"]
 )
-def test_host_without_from_address_raises_when_debug_off(sender):
-    environ = {**SMTP_ENV, "DEFAULT_FROM_EMAIL": sender}
+@pytest.mark.parametrize("debug", ["false", "true"], ids=["prod", "debug"])
+def test_host_without_from_address_raises(sender, debug):
+    environ = {**SMTP_ENV, "DEFAULT_FROM_EMAIL": sender, "DEBUG": debug}
     if sender is None:
         del environ["DEFAULT_FROM_EMAIL"]
 
@@ -218,7 +229,7 @@ def test_host_without_from_address_raises_when_debug_off(sender):
 
 @pytest.mark.parametrize(
     "environ",
-    [{}, {"DEBUG": "true", "EMAIL_HOST": "smtp.x.org"}],
+    [{}, {"DEBUG": "true"}],
     ids=["no-host", "debug"],
 )
 def test_from_address_is_optional_without_smtp(environ):
