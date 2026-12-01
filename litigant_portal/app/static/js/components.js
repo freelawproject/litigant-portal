@@ -184,17 +184,22 @@ document.addEventListener('alpine:init', () => {
 
   // ===========================================================================
   // Session timeout: warn an anonymous visitor before their idle session
-  // ends, then reload. The server keeps the time; this only asks it
-  // (GET) and, on "I'm still here", reports activity (POST). Another tab
-  // can move the time forward, so the answer always comes from the server.
+  // ends, then reload. The server keeps the time; this asks it (GET) and
+  // reports activity (POST): the button, or clicks, keys, scrolling and
+  // mouse movement, at most once per period. Another tab can move the time
+  // forward, so the answer always comes from the server. The answer also
+  // marks the session: a new marker means the page shows a session that is
+  // gone.
   // ===========================================================================
 
   Alpine.data('sessionTimeout', () => ({
     secondsLeft: 0,
     hadSession: false,
+    session: null,
     deadline: 0,
     timer: null,
     ticker: null,
+    active: false,
     init() {
       const { url, csrfToken, timeout } = this.$el.dataset
       this.url = url
@@ -204,6 +209,16 @@ document.addEventListener('alpine:init', () => {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') this.check()
       })
+      // Capture, so scrolling inside a panel counts too. With the modal
+      // open, only its button counts.
+      const mark = () => {
+        if (!this.active && !this.$refs.dialog.open) this.active = true
+      }
+      for (const name of ['pointerdown', 'keydown', 'scroll', 'mousemove']) {
+        document.addEventListener(name, mark, { capture: true, passive: true })
+      }
+      const period = Math.max(1, Math.min(30, Math.floor(total / 4)))
+      setInterval(() => this.beat(), period * 1000)
       this.check()
     },
     get countdown() {
@@ -213,6 +228,17 @@ document.addEventListener('alpine:init', () => {
     },
     check() {
       return this.request('GET')
+    },
+    // Timers stand still while a computer sleeps, and a closed lid sends
+    // no visibilitychange. The clock does not stop: past the end, ask.
+    beat() {
+      if (this.deadline && Date.now() > this.deadline) return this.check()
+      return this.report()
+    },
+    report() {
+      if (!this.active) return
+      this.active = false
+      return this.request('POST')
     },
     // The button, and Escape (the dialog's cancel event).
     stillHere(event) {
@@ -237,6 +263,11 @@ document.addEventListener('alpine:init', () => {
         this.schedule(10)
         return
       }
+      if (this.session && data.session && data.session !== this.session) {
+        this.end()
+        return
+      }
+      this.session = data.session || this.session
       this.apply(data.seconds_left)
     },
     // null: nothing to time out. 0: the session has ended. Once this page
@@ -259,6 +290,11 @@ document.addEventListener('alpine:init', () => {
       if (seconds > this.warnAt) {
         this.hide()
         this.schedule(seconds - this.warnAt)
+        return
+      }
+      // Activity not reported yet: report it instead of warning.
+      if (this.active) {
+        this.report()
         return
       }
       this.show()
