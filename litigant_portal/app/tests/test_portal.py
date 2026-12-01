@@ -64,8 +64,7 @@ class HomePageTests(TestCase):
         response = self.client.get("/")
         self.assertEqual(
             [card["url"] for card in response.context["topic_cards"]],
-            # The topic's only flow opens at its short address (#1283).
-            ["/t/franklin-county-oh/eviction/"],
+            ["/t/franklin-county-oh/eviction/tenant/"],
         )
 
     def test_a_topic_without_a_court_gets_no_card(self):

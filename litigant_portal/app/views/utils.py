@@ -10,6 +10,7 @@ from django.contrib.auth.password_validation import (
     get_default_password_validators,
 )
 from django.http import Http404, JsonResponse
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.timesince import timesince
 from django.utils.translation import gettext as _
@@ -22,8 +23,7 @@ from litigant_portal.app.selectors.chat_engine import chat_thread_list
 from litigant_portal.app.selectors.topic_flow import (
     topic_flow_find,
     topic_flow_list,
-    topic_flow_sole_find,
-    topic_flow_url,
+    topic_flow_url_kwargs,
     variable_answer_cleared_names,
     variable_answer_groups,
     variable_answer_map,
@@ -61,16 +61,6 @@ def topic_flow_row_get(court, topic, role, *, graph=True):
     if flow is None:
         raise Http404(f"No Topic Flow for {court}/{topic}/{role}")
     return flow
-
-
-def topic_flow_row_sole_find(court, topic):
-    """The enabled flow a ``/t/<court>/<topic>/`` URL serves: the topic's
-    only one, or None when it has none or several, or when the URL's court
-    is not the instance's (the same court check as ``topic_flow_row_get``).
-    """
-    if settings.CORPUS_COURT is not None and court != settings.CORPUS_COURT:
-        return None
-    return topic_flow_sole_find(court=court, topic_slug=topic)
 
 
 def topic_flow_row_answers(request, names: list[str]) -> dict:
@@ -113,14 +103,14 @@ def topic_flow_cards() -> list[dict]:
     """
     cards = []
     for flow in topic_flow_list():
-        url = topic_flow_url(flow)
-        if url is not None:
+        page = topic_flow_url_kwargs(flow)
+        if page is not None:
             cards.append(
                 {
                     "title": flow.name,
                     "description": flow.topic.description,
                     "icon": flow.topic.icon,
-                    "url": url,
+                    "url": reverse("pages:topic_flow", kwargs=page),
                 }
             )
     return cards

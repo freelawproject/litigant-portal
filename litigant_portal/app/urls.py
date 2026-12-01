@@ -30,11 +30,6 @@ app_patterns = [
     path("chat/", pages.chat_view, name="chat"),
     path("chat/briefcase/", assistant.briefcase, name="briefcase"),
     path(
-        "t/<slug:court>/<slug:topic>/",
-        topic_flow_views.topic_page,
-        name="topic",
-    ),
-    path(
         "t/<slug:court>/<slug:topic>/<slug:role>/",
         topic_flow_views.topic_flow,
         name="topic_flow",
