@@ -181,4 +181,119 @@ document.addEventListener('alpine:init', () => {
         itemBox.left - rowBox.left - (row.clientWidth - itemBox.width) / 2
     },
   }))
+
+  // ===========================================================================
+  // Session timeout: warn an anonymous visitor before their idle session
+  // ends, then reload. The server keeps the time; this only asks it
+  // (GET) and, on "I'm still here", reports activity (POST). Another tab
+  // can move the time forward, so the answer always comes from the server.
+  // ===========================================================================
+
+  Alpine.data('sessionTimeout', () => ({
+    secondsLeft: 0,
+    hadSession: false,
+    deadline: 0,
+    timer: null,
+    ticker: null,
+    init() {
+      const { url, csrfToken, timeout } = this.$el.dataset
+      this.url = url
+      this.csrfToken = csrfToken
+      const total = Number(timeout)
+      this.warnAt = total < 120 ? Math.floor(total / 2) : 60
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') this.check()
+      })
+      this.check()
+    },
+    get countdown() {
+      const minutes = Math.floor(this.secondsLeft / 60)
+      const seconds = String(this.secondsLeft % 60).padStart(2, '0')
+      return `${minutes}:${seconds}`
+    },
+    check() {
+      return this.request('GET')
+    },
+    // The button, and Escape (the dialog's cancel event).
+    stillHere(event) {
+      if (event) event.preventDefault()
+      this.hide()
+      return this.request('POST')
+    },
+    async request(method) {
+      const options = { method, credentials: 'same-origin' }
+      if (method === 'POST') {
+        // Token in the form body: the X-CSRFToken header is stripped on QA.
+        const body = new FormData()
+        body.append('csrfmiddlewaretoken', this.csrfToken)
+        options.body = body
+      }
+      let data
+      try {
+        const response = await fetch(this.url, options)
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        data = await response.json()
+      } catch {
+        this.schedule(10)
+        return
+      }
+      this.apply(data.seconds_left)
+    },
+    // null: nothing to time out. 0: the session has ended. Once this page
+    // has seen a session, losing it means the page shows data that is gone.
+    // Without one yet, ask again later: a fetch, such as the first chat
+    // message, can create the session after the page loaded.
+    apply(seconds) {
+      clearTimeout(this.timer)
+      if (seconds === 0 || (seconds === null && this.hadSession)) {
+        this.end()
+        return
+      }
+      if (seconds === null) {
+        this.hide()
+        this.schedule(this.warnAt)
+        return
+      }
+      this.hadSession = true
+      this.deadline = Date.now() + seconds * 1000
+      if (seconds > this.warnAt) {
+        this.hide()
+        this.schedule(seconds - this.warnAt)
+        return
+      }
+      this.show()
+    },
+    schedule(seconds) {
+      clearTimeout(this.timer)
+      this.timer = setTimeout(() => this.check(), seconds * 1000)
+    },
+    show() {
+      this.tick()
+      if (!this.$refs.dialog.open) this.$refs.dialog.showModal()
+      clearInterval(this.ticker)
+      this.ticker = setInterval(() => this.tick(), 1000)
+    },
+    // The server ends the session only after the limit has passed, so the
+    // last check waits two seconds past zero.
+    tick() {
+      this.secondsLeft = Math.max(
+        0,
+        Math.ceil((this.deadline - Date.now()) / 1000)
+      )
+      if (this.secondsLeft === 0) {
+        clearInterval(this.ticker)
+        this.schedule(2)
+      }
+    },
+    hide() {
+      clearInterval(this.ticker)
+      if (this.$refs.dialog.open) this.$refs.dialog.close()
+    },
+    // The query is dropped: /chat/?q= re-sends its question on load.
+    // replace() keeps the timed-out page out of the Back history.
+    end() {
+      this.hide()
+      window.location.replace(window.location.pathname)
+    },
+  }))
 })

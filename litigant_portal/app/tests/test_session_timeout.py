@@ -1,6 +1,6 @@
 """Postgres tests: idle anonymous sessions end, the next page says why,
-/api/session/ reports the time left, and a half-done account step gets a
-longer limit.
+/api/session/ reports the time left, anonymous pages carry the warning
+modal, and a half-done account step gets a longer limit.
 
 Sessions are stored in the database, so every test here is
 postgres-marked. Each test sets the last activity time in the session
@@ -359,3 +359,34 @@ def test_a_background_request_does_not_move_the_time_forward(
     response = client.post(reverse(url), body, content_type=content_type)
     assert response.status_code < 300
     assert _stamp(client) == stamp
+
+
+MODAL_RE = re.compile(
+    r'<div x-data="sessionTimeout" data-url="/api/session/"'
+    r' data-csrf-token="[^"]+" data-timeout="(\d+)">\s*'
+    r'<dialog id="session-timeout"[^>]*x-ref="dialog" x-on:cancel="stillHere"'
+)
+
+
+@pytest.mark.parametrize(
+    "url", [HOME, reverse("account_login")], ids=["home", "login"]
+)
+def test_an_anonymous_page_has_the_modal(client, url):
+    content = client.get(url).content.decode()
+    assert MODAL_RE.findall(content) == [str(TIMEOUT)]
+    assert re.search(
+        r'<button[^>]*x-on:click="stillHere"[^>]*>\s*I\'m still here\s*</button>',
+        content,
+    )
+
+
+def test_a_logged_in_page_has_no_modal(client):
+    client.force_login(
+        get_user_model().objects.create_user(username="u", password="p")
+    )
+    assert 'x-data="sessionTimeout"' not in client.get(HOME).content.decode()
+
+
+def test_with_the_timeout_off_the_page_has_no_modal(client, settings):
+    settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = 0
+    assert 'x-data="sessionTimeout"' not in client.get(HOME).content.decode()

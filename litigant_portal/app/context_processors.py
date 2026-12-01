@@ -15,6 +15,7 @@ from litigant_portal.app.selectors.topic_flow import (
     topic_flow_list,
     topic_flow_url_kwargs,
 )
+from litigant_portal.app.session import anonymous_session_timeout
 from litigant_portal.app.views.utils import (
     ALL_COURTS,
     BRANDING_FIELDS,
@@ -121,6 +122,7 @@ def app_meta(request):
         # Every new-password field states the same rules (#1135).
         "password_rules": password_rule(),
         "email_enabled": settings.EMAIL_ENABLED,
+        "anonymous_session_timeout": anonymous_session_timeout(),
         "app_build_time": settings.APP_BUILD_TIME,
         "app_git_sha": settings.GIT_SHA,
         "app_git_branch": settings.GIT_BRANCH,
