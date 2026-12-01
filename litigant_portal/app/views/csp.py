@@ -7,6 +7,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from django_ratelimit.decorators import ratelimit
 
+from litigant_portal.app.session import not_activity
 from litigant_portal.lp_logger import EVENTS, lp_logger
 
 MAX_REPORT_BYTES = 16 * 1024
@@ -35,6 +36,7 @@ def _without_query(value: str) -> str:
     )
 
 
+@not_activity
 @csrf_exempt
 @require_POST
 @ratelimit(key="ip", rate="20/m", method="POST", block=True)

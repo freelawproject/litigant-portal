@@ -1,13 +1,16 @@
 """Postgres tests: idle anonymous sessions end, the next page says why,
-and a half-done account step gets a longer limit.
+/api/session/ reports the time left, and a half-done account step gets a
+longer limit.
 
 Sessions are stored in the database, so every test here is
 postgres-marked. Each test sets the last activity time in the session
 itself instead of waiting.
 """
 
+import json
 import re
 import time
+from urllib.parse import urlencode
 
 import pytest
 from allauth.account.forms import default_token_generator
@@ -35,6 +38,7 @@ from litigant_portal.app.session import (
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
 
 HOME = "/"
+STATUS = reverse("session_status")
 TIMEOUT = 300
 # allauth's own limit for a half-done sign-in.
 ACCOUNT_STEP_TIMEOUT = 15 * 60
@@ -249,3 +253,109 @@ def test_the_style_guide_shows_the_closable_alert(client, settings):
     assert STICKY_ALERT_RE.findall(response.content.decode()) == [
         "Info alert that stays until closed."
     ]
+
+
+def _stamp(client):
+    return client.session[LAST_ACTIVITY_KEY]
+
+
+def test_get_session_status_does_not_move_the_time_forward(client):
+    _session(client, 100, answer="Cass")
+    stamp = _stamp(client)
+    response = client.get(STATUS)
+    assert TIMEOUT - 101 <= response.json()["seconds_left"] <= TIMEOUT - 100
+    assert _stamp(client) == stamp
+    assert response["Cache-Control"].startswith("max-age=0")
+
+
+def test_post_session_status_moves_the_time_forward(client):
+    _session(client, 100, answer="Cass")
+    response = client.post(STATUS)
+    assert response.json()["seconds_left"] == TIMEOUT
+    assert client.session["answer"] == "Cass"
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_session_status_on_an_ended_session_answers_zero(client, method):
+    _session(client, TIMEOUT + 1, answer="Cass")
+    response = getattr(client, method)(STATUS)
+    assert response.json()["seconds_left"] == 0
+    assert "answer" not in client.session
+
+
+# A page load after the end must not start a new countdown, or an idle
+# page would time out and reload again and again.
+def test_a_page_load_after_the_end_starts_no_new_countdown(client, settings):
+    _open_gate(client, settings)
+    _session(client, TIMEOUT + 1, answer="Cass")
+    assert client.get(STATUS).json()["seconds_left"] == 0
+    client.get(HOME)
+    assert client.get(STATUS).json()["seconds_left"] is None
+
+
+# The page reloads when the marker changes: a new session has replaced the
+# one it was drawn with.
+def test_session_status_marks_the_session_without_showing_its_key(client):
+    key = _session(client, 100, answer="Cass")
+    first = client.get(STATUS).json()["session"]
+    assert first and first not in key and key not in first
+    assert client.post(STATUS).json()["session"] == first
+
+
+def test_a_new_session_after_a_timeout_has_another_marker(client, settings):
+    settings.DEPLOYMENT_ENV = "dev"
+    _session(client, 100, answer="Cass")
+    first = client.get(STATUS).json()["session"]
+    _session(client, TIMEOUT + 1)
+    client.post(reverse("pages:start_over"))
+    second = client.get(STATUS).json()["session"]
+    assert second and second != first
+
+
+def test_session_status_without_a_session_answers_no_timeout(client):
+    response = client.get(STATUS)
+    assert response.json() == {"seconds_left": None, "session": None}
+    assert "sessionid" not in response.cookies
+
+
+def test_session_status_counts_down_to_the_longer_limit(client):
+    _session(client, 100, **{ACCOUNT_STEP_KEYS[0]: "x"})
+    seconds = client.get(STATUS).json()["seconds_left"]
+    assert ACCOUNT_STEP_TIMEOUT - 101 <= seconds <= ACCOUNT_STEP_TIMEOUT - 100
+
+
+def test_session_status_for_a_logged_in_user_answers_no_timeout(client):
+    client.force_login(
+        get_user_model().objects.create_user(username="u", password="p")
+    )
+    assert client.post(STATUS).json()["seconds_left"] is None
+
+
+def test_session_status_with_the_timeout_off_answers_no_timeout(
+    client, settings
+):
+    settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = 0
+    _session(client, 100, answer="Cass")
+    assert client.get(STATUS).json()["seconds_left"] is None
+
+
+@pytest.mark.parametrize(
+    ("url", "body", "content_type"),
+    [
+        (
+            "browser_log",
+            urlencode({"options": json.dumps({"type": "info", "msg": "x"})}),
+            "application/x-www-form-urlencoded",
+        ),
+        ("csp_report", json.dumps({"csp-report": {}}), "application/json"),
+    ],
+    ids=["browser-log", "csp-report"],
+)
+def test_a_background_request_does_not_move_the_time_forward(
+    client, url, body, content_type
+):
+    _session(client, 100, answer="Cass")
+    stamp = _stamp(client)
+    response = client.post(reverse(url), body, content_type=content_type)
+    assert response.status_code < 300
+    assert _stamp(client) == stamp

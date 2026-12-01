@@ -19,9 +19,9 @@ from litigant_portal.app.models import UserIdentity
 from litigant_portal.app.services.user import user_identity_ensure
 from litigant_portal.app.session import (
     ANONYMOUS_SESSION_KEY,
-    LAST_ACTIVITY_KEY,
     anonymous_session_timeout,
     session_is_expired,
+    session_touch,
 )
 from litigant_portal.app.views.utils import needs_two_factor
 
@@ -229,6 +229,7 @@ class AnonymousSessionTimeoutMiddleware:
             session, now
         ):
             session.flush()
+            request.session_ended = True
             # Stored untranslated: this request may not have the language
             # of the page that shows it.
             messages.info(
@@ -242,8 +243,8 @@ class AnonymousSessionTimeoutMiddleware:
                 extra_tags="sticky translate",
             )
         response = self.get_response(request)
-        if not request.user.is_authenticated and not session.is_empty():
-            session[LAST_ACTIVITY_KEY] = now
+        if not getattr(request, "not_activity", False):
+            session_touch(request, now)
         return response
 
 
