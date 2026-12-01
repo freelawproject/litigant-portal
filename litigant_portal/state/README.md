@@ -37,11 +37,11 @@ Required answers need human confirmation. Optional questions can be skipped. Inf
 
 Conditions use `{variable, value}`, optional `operator`, and nested `all`, `any`, or `not`. Variables retain `asked_when`; components use `when`; checkbox mappings retain `checked_when`. Missing or cleared prerequisites stay unknown under negation. Hidden answers retain values, evidence, review, and timestamps for later restoration.
 
-Guided GET/POST requests select or revisit components, reject stale signatures, and save only submitted applicable fields. Valid siblings can save alongside errors. Chat refreshes its projection each turn and after relevant tools, with a fixed turn date. Stored prompt snapshots reproject public facts to omit private-dependent guidance and dates; shared prompt artifacts contain no identity projection.
+Guided views parse form input and call `topic_flow_submit`. That service checks applicability, signatures, and permission to continue under the identity lock, saves valid answers alongside errors, and records only the content the person saw. It returns the updated projection and next section selected by `flow_next_component`; the view renders or redirects without deciding progress. Confirmed answers count toward completion across chat and guided pages. Chat refreshes its projection each turn and after relevant tools, with a fixed turn date. Stored prompt snapshots reproject public facts to omit private-dependent guidance and dates; shared prompt artifacts contain no identity projection.
 
 ## Integration and verification
 
-Docassemble receives explicitly mapped, applicable, reviewed answers with values unchanged. HTTP fallback handling stays in the view. `request_interview` is an unused lifecycle no-op. `navigator.reduce/project` also return `None` and are unwired; Python remains active.
+Views require sign-in for the briefcase and Docassemble prefill; guest answering and confirmation remain available. Docassemble receives explicitly mapped, applicable, reviewed answers with values unchanged. HTTP fallback handling stays in the view. `request_interview` is an unused lifecycle no-op. `navigator.reduce/project` also return `None` and are unwired; Python remains active.
 
 `0038_state` follows `0037`; corpus sync restores condition definitions after schema replacement. This migration targets the disposable development database and performs no legacy data conversion.
 

@@ -4,7 +4,6 @@ from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
-from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.http import Http404
 from django.test import RequestFactory
@@ -217,7 +216,7 @@ def test_briefcase_uses_only_the_owned_threads_applicable_facts(
         "/chat/briefcase/", {"thread_id": str(thread.pk)}
     )
     monkeypatch.setattr(request, "identity", thread.identity, raising=False)
-    request.user = AnonymousUser()
+    request.user = Mock(is_authenticated=True)
     request.session = SessionStore(session_key="briefcase-owned-session")
     view = resolve(request.path).func
     get_thread = (

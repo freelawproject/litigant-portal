@@ -19,7 +19,6 @@ from litigant_portal.app.services.user import (
     user_identity_reset,
 )
 from litigant_portal.state.services import (
-    topic_flow_section_viewed,
     variable_answer_set,
     variable_answer_set_many,
 )
@@ -94,11 +93,10 @@ def test_viewing_state_survives_fact_writes_and_follows_identity_lifecycle():
         (source, other_flow, "b"),
         (target, flow, "c"),
     ):
-        topic_flow_section_viewed(
+        FlowViewState.objects.create(
             identity=identity,
             flow=selected_flow,
-            component_id="overview",
-            signature=signature * 64,
+            viewed={"overview": signature * 64},
         )
     variable_answer_set(identity=source, variable=county, value="Cass")
     assert source.flow_views.get(flow=flow).viewed == {"overview": "a" * 64}
@@ -114,8 +112,8 @@ def test_viewing_state_survives_fact_writes_and_follows_identity_lifecycle():
     user_identity_reset(identity=target)
     assert not target.flow_views.exists()
     assert not target.variable_answers.exists()
-    topic_flow_section_viewed(
-        identity=target, flow=flow, component_id="overview", signature="d" * 64
+    FlowViewState.objects.create(
+        identity=target, flow=flow, viewed={"overview": "d" * 64}
     )
     target.delete()
     assert not FlowViewState.objects.exists()

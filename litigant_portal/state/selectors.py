@@ -125,6 +125,26 @@ def flow_state(
     )
 
 
+def flow_next_component(
+    current: FlowStateType, selected: str | None = None
+) -> str | None:
+    """
+    Choose the next unfinished component, wrapping in authored order.
+
+    Keep a selected component's place even when its save made it hidden.
+    Without a selection, start at the beginning of the flow.
+    """
+    order = [component.id for component in current.rules.components]
+    start = order.index(selected) if selected is not None else 0
+    unfinished = {
+        c.id for c in current.projection.components if not c.complete
+    }
+    return next(
+        (name for name in order[start:] + order[:start] if name in unfinished),
+        None,
+    )
+
+
 def state_snapshot(
     *,
     answers: Iterable[VariableAnswer],

@@ -33,13 +33,13 @@ from litigant_portal.state.docassemble import (
     prefill_variables,
 )
 from litigant_portal.state.selectors import (
+    flow_next_component,
     flow_state,
     variable_answer_unreviewed_names,
 )
 from litigant_portal.state.services import (
-    topic_flow_section_viewed,
+    topic_flow_submit,
     variable_answer_confirm,
-    variable_answer_set_many,
 )
 
 logger = logging.getLogger(__name__)
@@ -66,94 +66,58 @@ def topic_flow(request, court, topic, role):
     component = next(
         (c for c in current.projection.components if c.id == selected), None
     )
-    if selected and component is None:
-        raise Http404("This section is not currently applicable.")
-    if (
-        request.method == "GET"
-        and not selected
-        and current.projection.candidates
-    ):
-        return _section_redirect(
-            flow, current.projection.candidates[0].component_id
-        )
+    if request.method == "GET":
+        if selected and component is None:
+            raise Http404("This section is not currently applicable.")
+        if not selected and (next_component := flow_next_component(current)):
+            return _section_redirect(flow, next_component)
     errors = {}
     if request.method == "POST":
-        action = request.POST.get("action")
-        if component is None or action not in {"save", "continue"}:
-            return HttpResponseBadRequest(_("Choose a section action."))
-        if request.POST.get("signature") != component.signature:
-            messages.info(
-                request,
-                _(
-                    "This section has changed. Please review it before continuing."
-                ),
-            )
-            return _section_redirect(flow, component.id)
-        if action == "continue":
-            if not component.can_continue:
-                messages.info(
-                    request,
-                    _(
-                        "Answer and confirm the required questions before continuing."
-                    ),
-                )
-                return _section_redirect(flow, component.id)
-        else:
-            if not component.variables:
-                return HttpResponseBadRequest(
-                    _("This section has no questions.")
-                )
+        action = request.POST.get("action", "")
+        valid = {}
+        private = set()
+        if action == "save" and component is not None:
             variables = {n: current.variables[n] for n in component.variables}
             answers = current.values
             private = {n for n, v in variables.items() if v.is_private}
-            keep = private & answers.keys()
             submitted, errors, valid = _accepted_answers(
-                request.POST, variables, keep, private
+                request.POST, variables, private & answers.keys(), private
             )
             valid = rows.restore_unchanged(
                 variables, submitted, answers, valid
             )
-            if valid:
-                asked_before = set(current.projection.applicable_variables)
-                variable_answer_set_many(
-                    identity=request.identity, values=valid, reviewed=True
+        result = topic_flow_submit(
+            identity=request.identity,
+            flow=flow,
+            component_id=selected,
+            signature=request.POST.get("signature", ""),
+            action=action,
+            values=valid,
+            invalid_names=errors.keys(),
+        )
+        current = result.current
+        if result.status == "unavailable":
+            raise Http404("This section is not currently applicable.")
+        if result.status == "invalid":
+            return HttpResponseBadRequest(_("Choose a section action."))
+        if result.status in {"stale", "blocked"}:
+            text = (
+                _(
+                    "This section has changed. Please review it before continuing."
                 )
-                current = flow_state(identity=identity, flow=flow)
-                errors = {
-                    n: found
-                    for n, found in errors.items()
-                    if n in current.projection.applicable_variables
-                }
-                revealed = (
-                    set(current.projection.applicable_variables) - asked_before
+                if result.status == "stale"
+                else _(
+                    "Answer and confirm the required questions before continuing."
                 )
-                _flash_saved(request, valid, private, revealed)
-        if not errors:
-            # Keep the signature of what the human saw. A save can reveal
-            # new questions, whose different signature still needs a view.
-            topic_flow_section_viewed(
-                identity=request.identity,
-                flow=flow,
-                component_id=component.id,
-                signature=component.signature,
             )
-            current = flow_state(identity=request.identity, flow=flow)
-            return _section_redirect(flow, _next_section(current, selected))
+            messages.info(request, text)
+            return _section_redirect(flow, selected)
+        if valid:
+            _flash_saved(request, valid, private, result.revealed_names)
+        if result.status == "accepted":
+            return _section_redirect(flow, result.next_component_id)
+        errors = {name: errors[name] for name in result.invalid_names}
     return _render_flow_page(request, flow, current, selected, errors, as_of)
-
-
-def _next_section(current, selected):
-    order = [component.id for component in current.rules.components]
-    start = order.index(selected)
-    unfinished = {
-        component.id
-        for component in current.projection.components
-        if not component.complete
-    }
-    return next(
-        (name for name in order[start:] + order[:start] if name in unfinished),
-        None,
-    )
 
 
 def _section_redirect(flow, component=None):
@@ -235,8 +199,7 @@ def _render_flow_page(request, flow, current, selected, errors, as_of):
     briefcase_groups = briefcase_answers(request, flow=flow, current=current)
     unreviewed = {
         answer.variable.name: answer
-        for group in briefcase_groups
-        for answer in group["answers"]
+        for answer in current.applicable_answers
         if not answer.reviewed
     }
     for section in shown:
@@ -331,6 +294,9 @@ def topic_flow_interview(request, court, topic, role):
     are sent: a prefilled variable skips its interview question, so docassemble
     never asks the litigant to confirm it.
 
+    Prefill is for signed-in users. An anonymous visitor goes to the plain
+    interview link.
+
     Any failure redirects to the plain interview link instead. Unprefilled is a
     worse handoff than prefilled, but a dead button is worse than both.
     """
@@ -356,6 +322,8 @@ def _interview_redirect(request, court, topic, role, target, flow):
         # No docassemble configured in this environment; the packet section
         # hides the button, so only a stale or hand-built POST lands here.
         raise Http404(f"No docassemble configured for {court}/{topic}/{role}")
+    if not request.user.is_authenticated:
+        return redirect(launch_url)
 
     answers = {}
     if has_identity(request):

@@ -1,5 +1,7 @@
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import Literal
 
 from django.db import transaction
 from django.db.models import Max
@@ -24,7 +26,13 @@ from litigant_portal.state.models import (
 from litigant_portal.state.projector import project
 from litigant_portal.state.reducer import reduce
 from litigant_portal.state.rules import variable_value_validate
-from litigant_portal.state.selectors import court_rules, state_snapshot
+from litigant_portal.state.selectors import (
+    FlowStateType,
+    court_rules,
+    flow_next_component,
+    flow_state,
+    state_snapshot,
+)
 from litigant_portal.state.types import (
     ActionType,
     ConfirmFactsActionType,
@@ -89,6 +97,7 @@ class StateChangeType:
     answers: dict[str, VariableAnswer]
     changed_names: set[str]
     value_changed_names: set[str]
+    current: FlowStateType | None = None
 
 
 @transaction.atomic
@@ -97,6 +106,7 @@ def _state_apply(
     identity: UserIdentity,
     action: ActionType,
     flow: TopicFlow | None = None,
+    current: FlowStateType | None = None,
 ) -> StateChangeType:
     """
     Serialize a domain transition and persist only its changed facts.
@@ -104,30 +114,42 @@ def _state_apply(
     Lock the owner, including for first writes where no answer row exists.
     Django assigns persisted timestamps; subsequent snapshots read those
     timestamps for confirmation and concurrency checks.
+
+    Guided submissions supply a snapshot already read under the owner lock.
+    Reuse it across their fact and acknowledgment writes, then reproject
+    the persisted values without another database read.
     """
-    UserIdentity.objects.select_for_update().get(pk=identity.pk)
-    answers = {
-        answer.variable.name: answer
-        for answer in VariableAnswer.objects.filter(
-            identity=identity
-        ).select_related("variable")
-    }
-    viewed = (
-        FlowViewState.objects.filter(identity=identity, flow=flow)
-        .values_list("viewed", flat=True)
-        .first()
-        if flow is not None
-        else None
-    )
-    current_state = state_snapshot(
-        flow=flow, answers=answers.values(), viewed=viewed
-    )
+    if current is None:
+        UserIdentity.objects.select_for_update().get(pk=identity.pk)
+        answers = {
+            answer.variable.name: answer
+            for answer in VariableAnswer.objects.filter(
+                identity=identity
+            ).select_related("variable")
+        }
+        viewed = (
+            FlowViewState.objects.filter(identity=identity, flow=flow)
+            .values_list("viewed", flat=True)
+            .first()
+            if flow is not None
+            else None
+        )
+        current_state = state_snapshot(
+            flow=flow, answers=answers.values(), viewed=viewed
+        )
+    else:
+        current_state = current.state
+        answers = current.answers.copy()
     variables = {}
     if isinstance(action, SetFactsActionType):
-        variables = {
-            variable.name: variable
-            for variable in Variable.objects.filter(name__in=action.facts)
-        }
+        variables = (
+            current.variables
+            if current is not None
+            else {
+                variable.name: variable
+                for variable in Variable.objects.filter(name__in=action.facts)
+            }
+        )
         missing = sorted(set(action.facts) - variables.keys())
         if missing:
             raise Variable.DoesNotExist(
@@ -189,7 +211,19 @@ def _state_apply(
             flow=flow,
             defaults={"viewed": next_state.viewed},
         )
-    return StateChangeType(answers, changed, value_changed)
+    if current is not None:
+        persisted = state_snapshot(
+            flow=flow, answers=answers.values(), viewed=next_state.viewed
+        )
+        current = replace(
+            current,
+            state=persisted,
+            answers=answers,
+            projection=project(
+                persisted, current.rules, current.projection.as_of
+            ),
+        )
+    return StateChangeType(answers, changed, value_changed, current)
 
 
 def variable_answer_set(
@@ -299,26 +333,103 @@ def variable_answers_record(
     )
 
 
-def topic_flow_section_viewed(
+@dataclass(frozen=True)
+class FlowSubmissionType:
+    current: FlowStateType
+    status: Literal[
+        "accepted", "errors", "invalid", "unavailable", "stale", "blocked"
+    ]
+    next_component_id: str | None = None
+    invalid_names: frozenset[str] = frozenset()
+    revealed_names: frozenset[str] = frozenset()
+
+
+@transaction.atomic
+def topic_flow_submit(
     *,
     identity: UserIdentity,
     flow: TopicFlow,
     component_id: str,
     signature: str,
-) -> None:
+    action: str,
+    values: dict[str, JsonValue] | None = None,
+    invalid_names: Collection[str] = (),
+) -> FlowSubmissionType:
     """
-    Record a human Continue action using the server's component signature.
+    Validate and apply a human Save or Continue, then choose the next step.
 
-    The HTTP adapter must resolve the applicable component and its
-    signature before calling this service, just as it establishes the
-    identity for a fact write.
+    The caller parses form values and supplies names that failed parsing.
+    Eligibility, content freshness, writes, and progression share one owner
+    lock. A successful save acknowledges only the content originally shown,
+    so newly revealed questions still participate in computed completion.
     """
-    _state_apply(
+    UserIdentity.objects.select_for_update().get(pk=identity.pk)
+    current = flow_state(identity=identity, flow=flow)
+    if not component_id or action not in {"save", "continue"}:
+        return FlowSubmissionType(current, "invalid")
+    component = next(
+        (c for c in current.projection.components if c.id == component_id),
+        None,
+    )
+    if component is None:
+        return FlowSubmissionType(current, "unavailable")
+    if signature != component.signature:
+        return FlowSubmissionType(current, "stale")
+    values = values or {}
+    invalid_names = frozenset(invalid_names)
+    if (
+        (set(values) | invalid_names) - set(component.variables)
+        or (action == "save" and not component.variables)
+        or (action == "continue" and (values or invalid_names))
+    ):
+        return FlowSubmissionType(current, "invalid")
+    if action == "continue" and not component.can_continue:
+        return FlowSubmissionType(current, "blocked")
+
+    asked_before = set(current.projection.applicable_variables)
+    if values:
+        change = _state_apply(
+            identity=identity,
+            flow=flow,
+            current=current,
+            action=SetFactsActionType(
+                actor="human",
+                facts={
+                    name: FactInputType(value=value)
+                    for name, value in values.items()
+                },
+                at=timezone.now(),
+            ),
+        )
+        assert change.current is not None
+        current = change.current
+    applicable = set(current.projection.applicable_variables)
+    invalid_names = invalid_names & applicable
+    revealed = frozenset(applicable - asked_before)
+    if invalid_names:
+        return FlowSubmissionType(
+            current,
+            "errors",
+            invalid_names=invalid_names,
+            revealed_names=revealed,
+        )
+    change = _state_apply(
         identity=identity,
         flow=flow,
+        current=current,
         action=MarkViewedActionType(
-            actor="human", component_id=component_id, signature=signature
+            actor="human",
+            component_id=component.id,
+            signature=component.signature,
         ),
+    )
+    assert change.current is not None
+    current = change.current
+    return FlowSubmissionType(
+        current,
+        "accepted",
+        flow_next_component(current, component_id),
+        revealed_names=revealed,
     )
 
 

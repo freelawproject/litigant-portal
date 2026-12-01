@@ -93,10 +93,10 @@ def briefcase_answers(
 ) -> list[dict]:
     """The visitor's stored facts, grouped for the briefcase panel.
 
-    Empty for a visitor with no identity yet, which renders as the panel's
-    empty state rather than an absent context key.
+    Empty for an anonymous visitor, so the key is always in the context
+    and the panel renders its sign-in state.
     """
-    if not has_identity(request):
+    if not request.user.is_authenticated:
         return []
     if flow is not None:
         if current is None:

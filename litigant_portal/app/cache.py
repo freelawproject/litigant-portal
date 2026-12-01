@@ -1,8 +1,8 @@
-import hashlib
 import json
 from dataclasses import asdict
 
 from django.conf import settings
+from django.utils.crypto import salted_hmac
 
 from litigant_portal.agents import bedrock
 
@@ -47,7 +47,8 @@ def bedrock_catalog_cache_key(policy: bedrock.BedrockPolicy) -> str:
     """
     Isolate account metadata by credentials, routing policy, and curation.
     """
-    fingerprint = hashlib.sha256(
+    fingerprint = salted_hmac(
+        "bedrock_catalog_cache_key",
         json.dumps(
             (
                 policy.region,
@@ -59,6 +60,7 @@ def bedrock_catalog_cache_key(policy: bedrock.BedrockPolicy) -> str:
             ),
             sort_keys=True,
             default=sorted,
-        ).encode()
+        ),
+        algorithm="sha256",
     ).hexdigest()
     return f"bedrock:catalog:v4:{fingerprint}"
