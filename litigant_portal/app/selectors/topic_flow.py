@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from django.core.cache import cache
+from django.urls import reverse
 
 from litigant_portal.app.cache import (
     TOPIC_FLOW_LIST_CACHE_KEY,
@@ -58,6 +59,18 @@ def topic_flow_list() -> list[TopicFlow]:
     return flows
 
 
+def topic_flow_sole_find(*, court: str, topic_slug: str) -> TopicFlow | None:
+    """The topic's enabled flow when it has exactly one, or None: a topic
+    with no enabled flow, or with several, has no single page to serve at
+    its short address (#1283). Reads the cached ``topic_flow_list``."""
+    flows = [
+        flow
+        for flow in topic_flow_list()
+        if flow.topic.court == court and flow.topic.slug == topic_slug
+    ]
+    return flows[0] if len(flows) == 1 else None
+
+
 def topic_flow_find(
     *,
     topic_slug: str,
@@ -98,6 +111,22 @@ def topic_flow_url_kwargs(flow: TopicFlow) -> dict[str, str] | None:
         "topic": flow.topic.slug,
         "role": flow.slug,
     }
+
+
+def topic_flow_url(flow: TopicFlow) -> str | None:
+    """The guided page's address: the short topic address when the flow is
+    its topic's only enabled one (#1283), the full flow address otherwise.
+    None for a topic without a court, which has no page yet."""
+    page = topic_flow_url_kwargs(flow)
+    if page is None:
+        return None
+    sole = topic_flow_sole_find(court=page["court"], topic_slug=page["topic"])
+    if sole is not None and sole.pk == flow.pk:
+        return reverse(
+            "pages:topic",
+            kwargs={"court": page["court"], "topic": page["topic"]},
+        )
+    return reverse("pages:topic_flow", kwargs=page)
 
 
 def variable_answer_list(

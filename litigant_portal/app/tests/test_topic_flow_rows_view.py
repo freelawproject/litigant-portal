@@ -31,9 +31,13 @@ from litigant_portal.app.services.corpus import corpus_sync
 from litigant_portal.app.services.docassemble import DocassembleError
 from litigant_portal.app.services.topic_flow import variable_answer_set
 from litigant_portal.app.views import topic_flow as topic_flow_views
+from litigant_portal.app.views.utils import topic_flow_cards
 
 COURT, TOPIC, ROLE = "alpha", "pets", "standard"
 URL = f"/t/{COURT}/{TOPIC}/{ROLE}/"
+# A topic with one enabled flow, served at its short address (#1283).
+SOLE_TOPIC, SOLE_ROLE = "names", "guide"
+SOLE_URL = f"/t/{COURT}/{SOLE_TOPIC}/"
 DOWNLOAD_URL = f"{URL}download/"
 INTERVIEW_URL = f"{URL}interview/"
 
@@ -215,7 +219,13 @@ def _corpus():
                     "resources": BETA_RESOURCES,
                 },
             },
-            "topics": {(COURT, TOPIC): {"title": "Pets"}},
+            # Pets has two enabled flows, so its flow addresses render as
+            # they are; names has one, so it is served at the short topic
+            # address (#1283).
+            "topics": {
+                (COURT, TOPIC): {"title": "Pets"},
+                (COURT, SOLE_TOPIC): {"title": "Names"},
+            },
             "flows": {
                 (COURT, TOPIC, ROLE): {
                     "name": "Standard",
@@ -240,6 +250,28 @@ def _corpus():
                 },
                 (COURT, TOPIC, "retired"): {
                     "name": "Retired",
+                    "enabled": False,
+                    "sections": sections,
+                },
+                (COURT, TOPIC, "other"): {
+                    "name": "Other",
+                    "enabled": True,
+                    "sections": sections,
+                },
+                (COURT, SOLE_TOPIC, SOLE_ROLE): {
+                    "name": "Guide",
+                    "enabled": True,
+                    "sections": sections,
+                    "interview": [
+                        {
+                            "title": "About you",
+                            "on_page": True,
+                            "variables": ["first_name"],
+                        }
+                    ],
+                },
+                (COURT, SOLE_TOPIC, "old"): {
+                    "name": "Old",
                     "enabled": False,
                     "sections": sections,
                 },
@@ -314,11 +346,14 @@ def test_three_segment_url_resolves_to_topic_flow_view():
     assert resolve(URL).view_name == "pages:topic_flow"
 
 
-def test_two_segment_url_no_longer_resolves():
-    # The 2-seg deep link went with the prompts package (#1049). `slug` never
-    # crosses a `/`, so the 3-seg flow URL must not absorb it either.
+def test_two_segment_url_resolves_to_the_topic_view_and_reverses():
+    # The short topic address (#1283). `slug` never crosses a `/`, so the
+    # 3-seg flow URL does not absorb it, and a 4th segment matches neither.
+    assert resolve(SOLE_URL).view_name == "pages:topic"
+    kwargs = {"court": COURT, "topic": SOLE_TOPIC}
+    assert reverse("pages:topic", kwargs=kwargs) == SOLE_URL
     with pytest.raises(Resolver404):
-        resolve(f"/t/{COURT}/{TOPIC}/")
+        resolve(f"{URL}extra/")
 
 
 def test_topic_flow_url_reverses_with_three_segments():
@@ -347,6 +382,78 @@ def test_interview_url_resolves_and_reverses():
     assert (
         reverse("pages:topic_flow_interview", kwargs=kwargs) == INTERVIEW_URL
     )
+
+
+# --- Short topic address (#1283) --------------------------------------------
+
+
+@pytest.mark.postgres
+def test_topic_url_renders_a_single_flow_topics_flow(client, synced):
+    response = client.get(SOLE_URL)
+    assert response.status_code == 200
+    assert response.context["page_title"] == "Guide"
+
+
+@pytest.mark.postgres
+def test_topic_url_is_404_when_the_topic_has_several_flows(client, synced):
+    assert client.get(f"/t/{COURT}/{TOPIC}/").status_code == 404
+
+
+@pytest.mark.postgres
+def test_topic_url_is_404_for_another_instances_court(
+    client, synced, settings
+):
+    settings.CORPUS_COURT = "beta"
+    assert client.get(SOLE_URL).status_code == 404
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("role", [SOLE_ROLE, "old", "never-existed"])
+def test_flow_urls_of_a_single_flow_topic_redirect_to_the_topic_url(
+    client, synced, role
+):
+    # The current flow, a disabled one, and one that was never there all
+    # land on the one address, so links saved before a merge still work.
+    # A 302, not a 301: a browser keeps a 301, and the topic may gain a
+    # second flow later, when the short address stops serving it.
+    response = client.get(f"/t/{COURT}/{SOLE_TOPIC}/{role}/")
+    assert response.status_code == 302
+    assert response["Location"] == SOLE_URL
+
+
+@pytest.mark.postgres
+def test_post_to_a_disabled_flow_of_a_single_flow_topic_is_404(client, synced):
+    # A redirect would turn the POST into a GET and drop the answers with
+    # no message; a 404 at least says they were not saved.
+    response = client.post(
+        f"/t/{COURT}/{SOLE_TOPIC}/old/", {"first_name": "Ada"}
+    )
+    assert response.status_code == 404
+    assert not VariableAnswer.objects.exists()
+
+
+@pytest.mark.postgres
+def test_disabled_flow_url_of_a_multi_flow_topic_is_still_404(client, synced):
+    assert client.get(f"/t/{COURT}/{TOPIC}/retired/").status_code == 404
+
+
+@pytest.mark.postgres
+def test_post_to_the_topic_url_saves_and_returns_to_the_topic_url(
+    client, synced
+):
+    response = client.post(SOLE_URL, {"first_name": "Ada"})
+    assert response.status_code == 302
+    assert response["Location"].split("#")[0] == SOLE_URL
+    assert VariableAnswer.objects.get(variable__name="first_name").value == (
+        "Ada"
+    )
+
+
+@pytest.mark.postgres
+def test_cards_link_a_single_flow_topic_by_its_topic_url(synced):
+    urls = {card["title"]: card["url"] for card in topic_flow_cards()}
+    assert urls["Guide"] == SOLE_URL
+    assert urls["Standard"] == URL
 
 
 # --- GET render -------------------------------------------------------------

@@ -63,7 +63,8 @@ class AppMetaTests(SimpleTestCase):
 
 @pytest.mark.postgres
 class TesterFlowLinkTests(TestCase):
-    """The tester menu's flow links come from the enabled flow rows."""
+    """The tester menu's flow links come from the enabled flow rows. Each
+    topic here has one flow, so it links by its short address (#1283)."""
 
     def setUp(self):
         self.request = RequestFactory().get("/")
@@ -87,15 +88,15 @@ class TesterFlowLinkTests(TestCase):
         self.assertEqual(
             self._urls(CORPUS_COURT=None),
             [
-                "/t/arizona/civil-traffic/options/",
-                "/t/north-dakota/adult-name-change/standard/",
+                "/t/arizona/civil-traffic/",
+                "/t/north-dakota/adult-name-change/",
             ],
         )
 
     def test_links_cover_only_the_instances_court(self):
         self.assertEqual(
             self._urls(CORPUS_COURT="arizona"),
-            ["/t/arizona/civil-traffic/options/"],
+            ["/t/arizona/civil-traffic/"],
         )
 
     def test_a_link_is_titled_by_its_flow_name(self):
@@ -107,7 +108,7 @@ class TesterFlowLinkTests(TestCase):
         TopicFlow.objects.filter(slug="options").update(enabled=False)
         self.assertEqual(
             self._urls(CORPUS_COURT=None),
-            ["/t/north-dakota/adult-name-change/standard/"],
+            ["/t/north-dakota/adult-name-change/"],
         )
 
     def test_a_topic_without_a_court_gets_no_link(self):
@@ -115,7 +116,7 @@ class TesterFlowLinkTests(TestCase):
         Topic.objects.filter(slug="adult-name-change").update(court="")
         self.assertEqual(
             self._urls(CORPUS_COURT=None),
-            ["/t/arizona/civil-traffic/options/"],
+            ["/t/arizona/civil-traffic/"],
         )
 
 
