@@ -115,10 +115,16 @@ def _two_factor_exempt_paths() -> tuple[str, ...]:
 
 
 def _used_a_code(request) -> bool:
-    """Whether this session has passed a two-factor code: at sign-in, at
-    setup, or on the confirm page."""
+    """Whether this session has passed a code from one of the account's
+    current authenticators: at sign-in, at setup, or on the confirm
+    page."""
+    current = set(
+        Authenticator.objects.filter(user=request.user).values_list(
+            "pk", flat=True
+        )
+    )
     return any(
-        record.get("method") == "mfa"
+        record.get("method") == "mfa" and record.get("id") in current
         for record in get_authentication_records(request, request.user)
     )
 

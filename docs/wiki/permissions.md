@@ -110,7 +110,9 @@ The pages live under `/accounts/2fa/`.
   or on the confirm page. A staff session that has not, for example one
   signed in on another browser before setup, is sent to the confirm page
   for a code and then back to where it was going. `/api/` answers a
-  JSON 403. Confirming with the password does not count.
+  JSON 403. Confirming with the password does not count. Only a code
+  from a current authenticator counts: after a reset, or after new
+  recovery codes, an older session passes a code again.
 - **Unconfirmed addresses:** setup does not wait for every email address
   to be confirmed (`MFA_ALLOW_UNVERIFIED_EMAIL`). Sign-in already needs a
   confirmed address where real mail goes out, and an unconfirmed second

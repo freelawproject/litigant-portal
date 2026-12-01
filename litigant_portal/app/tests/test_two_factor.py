@@ -698,6 +698,38 @@ def test_a_session_signed_in_with_a_code_is_not_asked_again(
     assert client.get("/").status_code == 200
 
 
+@commits
+def test_a_code_from_a_reset_authenticator_no_longer_counts(client, required):
+    user, secret, _ = _two_factor_user()
+    older = Client()
+    _login(older)
+    older.post(CODE_URL, {"code": _code(secret)})
+    user_two_factor_reset(user=user)
+    _set_up_two_factor(client)
+    code_page = f"{CONFIRM_BY_CODE_URL}?{urlencode({'next': ADMIN_URL})}"
+
+    assert client.get("/").status_code == 200
+    assert older.get(ADMIN_URL)["Location"] == code_page
+    response = older.get(ADMIN_API_URL)
+    assert response.status_code == 403
+    assert response.json() == {"error": "Type your two-factor code first."}
+
+
+def test_new_recovery_codes_ask_a_recovery_code_session_for_a_code(
+    client, required
+):
+    # New codes replace the recovery codes row, so a session that only
+    # used a recovery code passes a new code once.
+    _, _, recovery_codes = _two_factor_user()
+    _login(client)
+    client.post(CODE_URL, {"code": recovery_codes[0]})
+    client.post(CONFIRM_ACCESS_URL, {"password": PASSWORD})
+
+    client.post(NEW_CODES_URL)
+
+    assert client.get("/")["Location"].startswith(CONFIRM_BY_CODE_URL)
+
+
 def test_the_password_alone_does_not_stand_in_for_the_code(client, required):
     user, _, _ = _two_factor_user()
     client.force_login(user)
