@@ -379,9 +379,7 @@ else:
 MAILERS = {"default": _mailer}
 EMAIL_ENABLED = DEBUG or bool(_email_host)
 # New accounts confirm their address wherever real mail goes out.
-ACCOUNT_EMAIL_VERIFICATION = (
-    "mandatory" if _email_host and not DEBUG else "none"
-)
+ACCOUNT_EMAIL_VERIFICATION = "mandatory" if _email_host else "none"
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "").strip()
 if not DEFAULT_FROM_EMAIL:
     if _email_host:
