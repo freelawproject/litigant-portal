@@ -16,6 +16,7 @@
   {% csrf_token %}
   <input type="hidden" name="component" value="{{ anchor_id }}">
   <input type="hidden" name="signature" value="{{ ctx.signature }}">
+  <input type="hidden" name="as_of" value="{{ ctx.as_of }}">
   <input type="hidden" name="action" value="save">
   {% for q in ctx.questions %}
   {% if q.type == "choice" or q.type == "boolean" %}
@@ -29,6 +30,9 @@
     :errors="q.errors"
   >
     <option value="">{{ choice_placeholder }}</option>
+    {% if q.unavailable_choice %}
+    <option value="{{ q.unavailable_choice }}" selected disabled>{% trans "No longer available:" %} {{ q.unavailable_choice }}</option>
+    {% endif %}
     {% for choice in q.choices %}
     <option value="{{ choice.value }}" {% if choice.value == q.value %}selected{% endif %}>{{ choice.label }}</option>
     {% endfor %}
@@ -65,7 +69,7 @@
   <c-atoms.checkbox
     name="{{ q.id }}__clear"
     id="{{ q.id }}__clear"
-    :checked="False"
+    :checked="q.clear"
     label="{{ clear_label }}"
   />
   {% endif %}

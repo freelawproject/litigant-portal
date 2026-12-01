@@ -66,16 +66,37 @@ def topic_flow(request, court, topic, role):
     component = next(
         (c for c in current.projection.components if c.id == selected), None
     )
-    if request.method == "GET":
-        if selected and component is None:
-            raise Http404("This section is not currently applicable.")
-        if not selected and (next_component := flow_next_component(current)):
-            return _section_redirect(flow, next_component)
+    if request.method == "GET" and selected and component is None:
+        if not any(c.id == selected for c in current.rules.components):
+            raise Http404("Unknown section.")
+        messages.info(
+            request, _("This section no longer applies to your answers.")
+        )
+        return _section_redirect(flow, flow_next_component(current))
     errors = {}
+    drafts = {}
+    cleared = set()
     if request.method == "POST":
         action = request.POST.get("action", "")
         valid = {}
+        submitted = {}
         private = set()
+        shown_at = None
+        if action == "save":
+            try:
+                shown_at = parse_datetime(request.POST.get("as_of", ""))
+            except ValueError:
+                pass
+            if (
+                shown_at is None
+                or timezone.is_naive(shown_at)
+                or shown_at > timezone.now()
+            ):
+                return HttpResponseBadRequest(
+                    _(
+                        "This form is out of date. Reload the section before saving."
+                    )
+                )
         if action == "save" and component is not None:
             variables = {n: current.variables[n] for n in component.variables}
             answers = current.values
@@ -92,32 +113,69 @@ def topic_flow(request, court, topic, role):
             component_id=selected,
             signature=request.POST.get("signature", ""),
             action=action,
+            as_of=shown_at,
             values=valid,
             invalid_names=errors.keys(),
         )
         current = result.current
+        as_of = result.as_of
         if result.status == "unavailable":
             raise Http404("This section is not currently applicable.")
         if result.status == "invalid":
             return HttpResponseBadRequest(_("Choose a section action."))
-        if result.status in {"stale", "blocked"}:
-            text = (
+        if result.status == "blocked":
+            messages.info(
+                request,
                 _(
-                    "This section has changed. Please review it before continuing."
-                )
-                if result.status == "stale"
-                else _(
                     "Answer and confirm the required questions before continuing."
-                )
+                ),
             )
-            messages.info(request, text)
             return _section_redirect(flow, selected)
-        if valid:
-            _flash_saved(request, valid, private, result.revealed_names)
+        if result.status == "stale":
+            messages.info(
+                request,
+                _(
+                    "This section has changed. Nothing was saved. Review the current "
+                    "questions and your entries before saving again. Questions that "
+                    "no longer apply are not shown."
+                )
+                if action == "save"
+                else _(
+                    "This section has changed. Please review it before continuing."
+                ),
+            )
+        if result.conflicted_names:
+            labels = [
+                current.variables[name].label or name
+                for name in sorted(result.conflicted_names)
+            ]
+            messages.info(
+                request,
+                _(
+                    "Kept newer saved answers for: %(fields)s. Please review them "
+                    "before continuing."
+                )
+                % {"fields": ", ".join(labels)},
+            )
+        if result.saved_names:
+            _flash_saved(
+                request,
+                {name: valid[name] for name in result.saved_names},
+                private,
+                result.revealed_names,
+            )
         if result.status == "accepted":
             return _section_redirect(flow, result.next_component_id)
         errors = {name: errors[name] for name in result.invalid_names}
-    return _render_flow_page(request, flow, current, selected, errors, as_of)
+        drafts = {
+            name: value
+            for name, value in submitted.items()
+            if name not in result.saved_names | result.conflicted_names
+        }
+        cleared = {name for name in drafts if f"{name}__clear" in request.POST}
+    return _render_flow_page(
+        request, flow, current, selected, errors, as_of, drafts, cleared
+    )
 
 
 def _section_redirect(flow, component=None):
@@ -172,7 +230,9 @@ def _flash_saved(request, valid, protected, revealed=()):
     messages.success(request, text)
 
 
-def _render_flow_page(request, flow, current, selected, errors, as_of):
+def _render_flow_page(
+    request, flow, current, selected, errors, as_of, drafts, cleared
+):
     """
     Render the selected section, or the next unfinished one, with navigation
     to every applicable section.
@@ -204,6 +264,18 @@ def _render_flow_page(request, flow, current, selected, errors, as_of):
     }
     for section in shown:
         for question in section.context.get("questions", ()):
+            name = question["id"]
+            if name in drafts:
+                question["value"] = drafts[name]
+                question["clear"] = name in cleared
+                if (
+                    question["type"] in {"choice", "boolean"}
+                    and drafts[name]
+                    and not any(
+                        c["value"] == drafts[name] for c in question["choices"]
+                    )
+                ):
+                    question["unavailable_choice"] = drafts[name]
             answer = unreviewed.get(question["id"])
             if answer is None:
                 continue

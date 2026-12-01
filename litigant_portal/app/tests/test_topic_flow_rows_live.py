@@ -68,6 +68,7 @@ def test_every_live_flow_can_revisit_each_applicable_component(
             "signature": selected.context["rendered_sections"][0].context[
                 "signature"
             ],
+            "as_of": selected.context["rendered_sections"][0].context["as_of"],
             "name_change_fee_waiver_needed": "true",
         },
     )

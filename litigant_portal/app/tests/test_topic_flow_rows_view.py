@@ -34,6 +34,7 @@ from litigant_portal.app.services.user import user_identity_ensure
 from litigant_portal.app.views import topic_flow as topic_flow_views
 from litigant_portal.app.views import utils as views_utils
 from litigant_portal.state.docassemble import DocassembleError
+from litigant_portal.state.selectors import flow_state
 from litigant_portal.state.services import variable_answer_set
 
 COURT, TOPIC, ROLE = "alpha", "pets", "standard"
@@ -485,10 +486,222 @@ def test_stale_forms_cannot_save_answers_or_record_views(
             "full_name": "Jane Doe",
         },
     )
-    assert response.status_code == 302
-    assert response["Location"] == f"{URL}?component={component}#{component}"
+    assert response.status_code == 200
+    assert _section_ids(response.content.decode()) == [component]
     assert not VariableAnswer.objects.exists()
     assert not FlowViewState.objects.exists()
+
+
+@pytest.mark.postgres
+def test_changed_section_retains_unsaved_input(client, synced):
+    data = _form_data(client.get(URL, {"component": "interview-1"}))
+    Variable.objects.filter(name="full_name").update(question="Updated name")
+    response = client.post(
+        URL,
+        {
+            **data,
+            "action": "save",
+            "first_name": "Private draft",
+            "full_name": "Public draft",
+        },
+    )
+    assert response.status_code == 200
+    assert 'value="Private draft"' in _field_tag(_flat(response), "first_name")
+    assert 'value="Public draft"' in _field_tag(_flat(response), "full_name")
+    assert _form_data(response)["signature"] != data["signature"]
+    assert not VariableAnswer.objects.exists()
+    assert not FlowViewState.objects.exists()
+
+
+@pytest.mark.postgres
+def test_save_preserves_newer_chat_answer_and_saves_other_edits(
+    client, synced
+):
+    _store(client, "full_name", "Old name")
+    data = _form_data(client.get(URL, {"component": "interview-1"}))
+    _store(client, "full_name", "New name", evidence={"quote": "New name"})
+    before = VariableAnswer.objects.get(variable__name="full_name")
+    response = client.post(
+        URL,
+        {
+            **data,
+            "action": "save",
+            "first_name": "Edited",
+            "full_name": "Old name",
+        },
+    )
+    after = VariableAnswer.objects.get(variable__name="full_name")
+    assert after.value == "New name"
+    assert not after.reviewed
+    assert after.updated_at == before.updated_at
+    assert after.evidence == before.evidence
+    assert _rows()["first_name"] == ("Edited", True)
+    assert response.status_code == 200
+    assert 'value="New name"' in _field_tag(_flat(response), "full_name")
+    assert not FlowViewState.objects.exists()
+
+
+@pytest.mark.postgres
+def test_entry_renders_without_replacing_the_browser_fragment(client, synced):
+    response = client.get(URL)
+    assert response.status_code == 200
+    assert _section_ids(response.content.decode()) == ["fees"]
+
+
+@pytest.mark.postgres
+def test_stale_section_keeps_newer_answers_and_other_drafts(client, synced):
+    data = _form_data(client.get(URL, {"component": "interview-1"}))
+    _store(client, "full_name", "New name")
+    Variable.objects.filter(name="full_name").update(question="Updated name")
+    response = client.post(
+        URL,
+        {
+            **data,
+            "action": "save",
+            "first_name": "Draft",
+            "full_name": "Old name",
+        },
+    )
+    assert response.status_code == 200
+    assert 'value="New name"' in _field_tag(_flat(response), "full_name")
+    assert 'value="Draft"' in _field_tag(_flat(response), "first_name")
+    assert _rows() == {"full_name": ("New name", False)}
+    retry = client.post(
+        URL,
+        {
+            **_form_data(response),
+            "action": "save",
+            "first_name": "Draft",
+            "full_name": "New name",
+        },
+    )
+    assert retry.status_code == 302
+    assert _rows() == {
+        "first_name": ("Draft", True),
+        "full_name": ("New name", True),
+    }
+
+
+@pytest.mark.postgres
+def test_stale_section_preserves_clear_request_without_echoing_saved_private_value(
+    client, synced
+):
+    _store(client, "first_name", "Saved secret", reviewed=True)
+    data = _form_data(client.get(URL, {"component": "interview-1"}))
+    Variable.objects.filter(name="full_name").update(question="Updated name")
+    response = client.post(
+        URL,
+        {
+            **data,
+            "action": "save",
+            "first_name": "",
+            "first_name__clear": "on",
+            "full_name": "Draft",
+        },
+    )
+    assert response.status_code == 200
+    assert re.search(
+        r"\bchecked\b", _field_tag(_flat(response), "first_name__clear")
+    )
+    assert "Saved secret" not in _flat(response)
+    assert _rows()["first_name"] == ("Saved secret", True)
+
+
+@pytest.mark.postgres
+def test_newer_private_answer_wins_without_retaining_the_old_draft(
+    client, synced
+):
+    data = _form_data(client.get(URL, {"component": "interview-1"}))
+    _store(client, "first_name", "New private answer")
+    response = client.post(
+        URL,
+        {
+            **data,
+            "action": "save",
+            "first_name": "Discard draft",
+            "full_name": "Saved",
+        },
+    )
+    assert response.status_code == 200
+    assert _rows()["first_name"] == ("New private answer", False)
+    assert 'value=""' in _field_tag(_flat(response), "first_name")
+    assert "Discard draft" not in _flat(response)
+    assert "Confirm saved answer" in _flat(response)
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    "as_of",
+    [None, "not a date", "2026-01-01T12:00:00", "9999-01-01T00:00:00+00:00"],
+)
+def test_save_without_valid_timestamp_cannot_write(client, synced, as_of):
+    data = _form_data(client.get(URL, {"component": "interview-1"}))
+    data.pop("as_of")
+    if as_of is not None:
+        data["as_of"] = as_of
+    response = client.post(
+        URL, {**data, "action": "save", "first_name": "Ignore"}
+    )
+    assert response.status_code == 400
+    assert not VariableAnswer.objects.exists()
+    assert not FlowViewState.objects.exists()
+
+
+@pytest.mark.postgres
+def test_unknown_section_still_returns_not_found(client, synced):
+    assert client.get(URL, {"component": "unknown"}).status_code == 404
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("licensed", [True, False])
+def test_changed_applicability_keeps_drafts_and_uses_current_questions(
+    client, synced, licensed
+):
+    _store(client, "licensed", not licensed)
+    data = _form_data(client.get(URL, {"component": "interview-2"}))
+    _store(client, "licensed", licensed)
+    response = client.post(
+        URL,
+        {
+            **data,
+            "action": "save",
+            "licensed": str(not licensed).lower(),
+            "pet_count": "7",
+        },
+    )
+    assert response.status_code == 200
+    assert bool(_field_tag(_flat(response), "vaccinated")) == licensed
+    assert 'value="7"' in _field_tag(_flat(response), "pet_count")
+    assert _values() == {"licensed": licensed}
+    assert not FlowViewState.objects.exists()
+
+
+@pytest.mark.postgres
+def test_hidden_link_in_a_finished_guide_does_not_redirect_forever(
+    client, synced
+):
+    for name, value in {
+        "first_name": "Jane",
+        "full_name": "Jane Doe",
+        "licensed": False,
+    }.items():
+        _store(client, name, value, reviewed=True)
+    flow = TopicFlow.objects.get(slug=ROLE)
+    flow.interview_pages.filter(title="Your vet").update(
+        when={"variable": "licensed", "value": True}
+    )
+    identity = UserIdentity.objects.get(session_key=client.session.session_key)
+    current = flow_state(identity=identity, flow=flow)
+    FlowViewState.objects.create(
+        identity=identity,
+        flow=flow,
+        viewed={c.id: c.signature for c in current.projection.components},
+    )
+    assert not flow_state(identity=identity, flow=flow).projection.candidates
+    response = client.get(URL, {"component": "interview-3"}, follow=True)
+    assert response.redirect_chain == [(URL, 302)]
+    assert response.context["flow_complete"]
+    assert not response.context["rendered_sections"]
 
 
 @pytest.mark.postgres
@@ -520,7 +733,9 @@ def test_a_hidden_question_group_retains_answers_and_rejects_old_forms(
     _post(client, "interview-3", {"vet_name": "Dr. Vet"})
     old_form = _form_data(client.get(URL, {"component": "interview-3"}))
     _post(client, "interview-2", {"licensed": "false"})
-    assert client.get(URL, {"component": "interview-3"}).status_code == 404
+    hidden = client.get(URL, {"component": "interview-3"}, follow=True)
+    assert hidden.redirect_chain == [(f"{URL}?component=fees#fees", 302)]
+    assert _section_ids(hidden.content.decode()) == ["fees"]
     rejected = client.post(
         URL, {**old_form, "action": "save", "vet_name": "Changed"}
     )
@@ -1427,6 +1642,7 @@ def test_post_ignores_a_variable_from_another_question_group(client, synced):
             "signature": selected.context["rendered_sections"][0].context[
                 "signature"
             ],
+            "as_of": _form_data(selected)["as_of"],
         },
     )
     assert response.status_code == 302
@@ -1652,7 +1868,9 @@ def test_an_error_on_a_field_the_same_save_hides_is_dropped_not_lost(
 def test_post_choice_outside_list_is_rejected_not_stored(client, synced):
     response = _post(client, "interview-2", {**PET_PAGE, "pet_kind": "bird"})
     assert response.status_code == 200
-    assert "bird" not in response.content.decode()
+    assert (
+        '<option value="bird" selected disabled>' in response.content.decode()
+    )
     assert "pet_kind" not in _values()
 
 

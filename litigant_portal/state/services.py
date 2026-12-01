@@ -1,5 +1,6 @@
 from collections.abc import Collection
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from datetime import datetime
 from typing import Literal
 
@@ -337,11 +338,20 @@ def variable_answers_record(
 class FlowSubmissionType:
     current: FlowStateType
     status: Literal[
-        "accepted", "errors", "invalid", "unavailable", "stale", "blocked"
+        "accepted",
+        "errors",
+        "invalid",
+        "unavailable",
+        "stale",
+        "blocked",
+        "conflict",
     ]
     next_component_id: str | None = None
     invalid_names: frozenset[str] = frozenset()
     revealed_names: frozenset[str] = frozenset()
+    saved_names: frozenset[str] = frozenset()
+    conflicted_names: frozenset[str] = frozenset()
+    as_of: datetime = dataclass_field(default_factory=timezone.now)
 
 
 @transaction.atomic
@@ -352,6 +362,7 @@ def topic_flow_submit(
     component_id: str,
     signature: str,
     action: str,
+    as_of: datetime | None = None,
     values: dict[str, JsonValue] | None = None,
     invalid_names: Collection[str] = (),
 ) -> FlowSubmissionType:
@@ -362,10 +373,16 @@ def topic_flow_submit(
     Eligibility, content freshness, writes, and progression share one owner
     lock. A successful save acknowledges only the content originally shown,
     so newly revealed questions still participate in computed completion.
+    Saves retain answers written after the form's ``as_of``. The result's
+    timestamp is captured under the lock, after any writes, for a retry.
     """
     UserIdentity.objects.select_for_update().get(pk=identity.pk)
     current = flow_state(identity=identity, flow=flow)
     if not component_id or action not in {"save", "continue"}:
+        return FlowSubmissionType(current, "invalid")
+    if action == "save" and (
+        as_of is None or timezone.is_naive(as_of) or as_of > timezone.now()
+    ):
         return FlowSubmissionType(current, "invalid")
     component = next(
         (c for c in current.projection.components if c.id == component_id),
@@ -373,10 +390,23 @@ def topic_flow_submit(
     )
     if component is None:
         return FlowSubmissionType(current, "unavailable")
-    if signature != component.signature:
-        return FlowSubmissionType(current, "stale")
     values = values or {}
     invalid_names = frozenset(invalid_names)
+    conflicted = frozenset(
+        name
+        for name in set(values) | invalid_names
+        if as_of is not None
+        and (fact := current.state.facts.get(name)) is not None
+        and fact.updated_at > as_of
+    )
+    if signature != component.signature:
+        return FlowSubmissionType(
+            current,
+            "stale",
+            invalid_names=(invalid_names - conflicted)
+            & set(component.variables),
+            conflicted_names=conflicted,
+        )
     if (
         (set(values) | invalid_names) - set(component.variables)
         or (action == "save" and not component.variables)
@@ -386,6 +416,10 @@ def topic_flow_submit(
     if action == "continue" and not component.can_continue:
         return FlowSubmissionType(current, "blocked")
 
+    invalid_names -= conflicted
+    values = {
+        name: value for name, value in values.items() if name not in conflicted
+    }
     asked_before = set(current.projection.applicable_variables)
     if values:
         change = _state_apply(
@@ -406,12 +440,14 @@ def topic_flow_submit(
     applicable = set(current.projection.applicable_variables)
     invalid_names = invalid_names & applicable
     revealed = frozenset(applicable - asked_before)
-    if invalid_names:
+    if invalid_names or conflicted:
         return FlowSubmissionType(
             current,
-            "errors",
+            "conflict" if conflicted else "errors",
             invalid_names=invalid_names,
             revealed_names=revealed,
+            saved_names=frozenset(values),
+            conflicted_names=conflicted,
         )
     change = _state_apply(
         identity=identity,
@@ -430,6 +466,7 @@ def topic_flow_submit(
         "accepted",
         flow_next_component(current, component_id),
         revealed_names=revealed,
+        saved_names=frozenset(values),
     )
 
 

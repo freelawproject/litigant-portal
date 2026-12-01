@@ -1,6 +1,10 @@
 {% extends "frame_base.html" %}
 
-{% load i18n %}
+{% load i18n static %}
+
+{% block extra_js %}
+  <script defer src="{% static 'js/topic_flow.js' %}"></script>
+{% endblock extra_js %}
 
 {% block title %}
   {{ page_title }} - {% trans "Litigant Portal" %}

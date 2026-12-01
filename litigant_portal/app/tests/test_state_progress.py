@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
 import pytest
 from django.db import OperationalError, connections, transaction
@@ -62,6 +63,7 @@ def _submit(progress, component="interview-1", action="save", **kwargs):
         component_id=component,
         signature=kwargs.pop("signature", signature),
         action=action,
+        as_of=kwargs.pop("as_of", timezone.now()),
         **kwargs,
     )
 
@@ -227,3 +229,92 @@ def test_failed_acknowledgment_rolls_back_the_answer_save(
         _submit(progress, values={"gate": False})
     assert not VariableAnswer.objects.exists()
     assert not FlowViewState.objects.exists()
+
+
+@pytest.mark.parametrize("submitted", ["Old", "New", None])
+def test_save_skips_newer_facts_without_confirming_them(progress, submitted):
+    identity, _flow = progress
+    services.variable_answer_set_many(
+        identity=identity, values={"note": "Old"}
+    )
+    shown_at = timezone.now()
+    services.variable_answer_set_many(
+        identity=identity, values={"note": "New"}
+    )
+    before = VariableAnswer.objects.get(variable__name="note")
+    result = _submit(
+        progress, as_of=shown_at, values={"gate": False, "note": submitted}
+    )
+    after = VariableAnswer.objects.get(variable__name="note")
+    assert (after.value, after.reviewed, after.updated_at) == (
+        before.value,
+        before.reviewed,
+        before.updated_at,
+    )
+    assert result.status == "conflict"
+    assert result.conflicted_names == {"note"}
+    assert result.saved_names == {"gate"}
+    assert not FlowViewState.objects.exists()
+    assert result.as_of >= result.current.state.facts["gate"].updated_at
+    retry = _submit(
+        progress, as_of=result.as_of, values={"gate": False, "note": "New"}
+    )
+    assert retry.status == "accepted"
+    assert retry.current.state.facts["note"].reviewed
+
+
+def test_another_update_after_a_conflict_response_is_still_protected(progress):
+    identity, _flow = progress
+    shown_at = timezone.now()
+    services.variable_answer_set_many(
+        identity=identity, values={"note": "New"}
+    )
+    result = _submit(progress, as_of=shown_at, values={"note": "Old"})
+    services.variable_answer_set_many(identity=identity, values={"note": None})
+    retry = _submit(progress, as_of=result.as_of, values={"note": "New"})
+    assert retry.status == "conflict"
+    assert retry.current.state.facts["note"].value is None
+    assert not retry.current.state.facts["note"].reviewed
+
+
+def test_stale_signature_reports_conflicts_without_saving_siblings(progress):
+    identity, _flow = progress
+    shown_at = timezone.now()
+    services.variable_answer_set_many(
+        identity=identity, values={"note": "New"}
+    )
+    result = _submit(
+        progress,
+        signature="old",
+        as_of=shown_at,
+        values={"gate": False, "note": "Old"},
+    )
+    assert result.status == "stale"
+    assert result.conflicted_names == {"note"}
+    assert not result.saved_names
+    assert set(result.current.state.facts) == {"note"}
+    assert not FlowViewState.objects.exists()
+
+
+@pytest.mark.parametrize("kind", ["missing", "naive", "future"])
+def test_save_requires_a_valid_timestamp(progress, kind):
+    as_of = {
+        "missing": None,
+        "naive": timezone.now().replace(tzinfo=None),
+        "future": timezone.now() + timedelta(days=1),
+    }[kind]
+    result = _submit(progress, as_of=as_of, values={"note": "Ignore"})
+    assert result.status == "invalid"
+    assert not VariableAnswer.objects.exists()
+    assert not FlowViewState.objects.exists()
+
+
+def test_save_accepts_an_answer_at_the_displayed_timestamp(progress):
+    identity, _flow = progress
+    services.variable_answer_set_many(
+        identity=identity, values={"note": "Old"}
+    )
+    shown_at = VariableAnswer.objects.get(variable__name="note").updated_at
+    result = _submit(progress, as_of=shown_at, values={"note": "Edited"})
+    assert result.status == "accepted"
+    assert result.current.state.facts["note"].value == "Edited"
