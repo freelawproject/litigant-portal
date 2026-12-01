@@ -12,7 +12,6 @@ from litigant_portal.app.selectors.site import site_get
 from litigant_portal.app.selectors.topic_flow import (
     topic_court_find,
     topic_flow_list,
-    topic_flow_url,
     topic_flow_url_kwargs,
 )
 from litigant_portal.app.views.utils import (
@@ -32,7 +31,7 @@ def _tester_flow_links(court: str | None) -> list[dict]:
         if page and court in (None, page["court"]):
             links.append(
                 {
-                    "url": topic_flow_url(flow),
+                    "url": reverse("pages:topic_flow", kwargs=page),
                     "title": flow.name,
                 }
             )

@@ -190,12 +190,6 @@ class ChatStreamFallbackTests(SimpleTestCase):
                 "litigant_portal.app.services.chat_engine.prompt_artifact_get_or_create",
                 return_value=object(),
             ),
-            # No enabled flows listed, so the guided link is the full flow
-            # address and the lookup needs no database (#1283).
-            patch(
-                "litigant_portal.app.selectors.topic_flow.topic_flow_list",
-                return_value=[],
-            ),
         ):
             response = chat_stream(
                 identity=self.identity,
@@ -315,7 +309,11 @@ class ChatStreamFallbackTests(SimpleTestCase):
         self,
     ):
         self.thread.state = {"active_topic_flow": "eviction/tenant"}
-        for resolver in ("topic_flow_from_path", "topic_flow_url"):
+        for resolver in (
+            "topic_flow_from_path",
+            "topic_flow_url_kwargs",
+            "reverse",
+        ):
             with (
                 self.subTest(resolver=resolver),
                 patch(
