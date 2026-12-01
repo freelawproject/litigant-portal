@@ -130,7 +130,11 @@ The pages live under `/accounts/2fa/`.
 - **Reset:** on the Users tab, **Reset two-factor** removes an account's
   authenticator and recovery codes (`user_two_factor_reset`). FLP Staff
   reset Court Admins, and a superuser resets FLP Staff. Each reset is
-  logged with the two account ids.
+  logged with the two account ids. Until the account sets up a new
+  authenticator, whoever has its password can set one up, so send a
+  password reset too (**Send password link**). The same holds for every
+  staff account when the rule is turned on: ask staff to set it up that
+  day.
 - **A superuser who is locked out** has nobody above them. Infra resets
   them from a shell in the app container:
 

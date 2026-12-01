@@ -155,8 +155,8 @@ MIDDLEWARE = [
     "django_ratelimit.middleware.RatelimitMiddleware",
 ]
 
-# Turns a tripped @ratelimit into a JSON 429 (see views/utils.py). The admin
-# login and the site gate render their own 429 pages.
+# Turns a tripped @ratelimit into a JSON 429 (see views/utils.py). The site
+# gate renders its own 429 page.
 RATELIMIT_VIEW = "litigant_portal.app.views.utils.ratelimited"
 
 # key="ip" counts the visitor's address, not the proxy's (see client_ip.py).
