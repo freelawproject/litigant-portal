@@ -16,6 +16,7 @@ import pytest
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.db import IntegrityError, connection, transaction
 from django.test import SimpleTestCase, TestCase
@@ -92,6 +93,15 @@ class SingletonRowTests(TestCase):
 
     def test_site_get_needs_no_arguments(self):
         self.assertEqual(site_get().id, SITE_ID)
+
+    def test_projection_limits_cannot_be_zero_in_the_database(self):
+        for name in ("chat_projection_limit", "guided_projection_limit"):
+            with (
+                self.subTest(field=name),
+                self.assertRaises(IntegrityError),
+                transaction.atomic(),
+            ):
+                Site.objects.update(**{name: 0})
 
 
 @pytest.mark.postgres
@@ -178,6 +188,70 @@ class SiteAdminSettingsTests(TestCase):
 
     def setUp(self):
         self.client.force_login(self.user)
+
+    def test_projection_limits_round_trip_independently(self):
+        initial = self.client.get("/api/admin/site/").json()
+        self.assertEqual(initial["chat_projection_limit"], 1)
+        self.assertEqual(initial["guided_projection_limit"], 1)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                "/api/admin/site/update/",
+                {"chat_projection_limit": "3", "guided_projection_limit": "2"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(site_get().chat_projection_limit, 3)
+        self.assertEqual(site_get().guided_projection_limit, 2)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                "/api/admin/site/update/", {"chat_projection_limit": "5"}
+            )
+        self.assertEqual(response.status_code, 200)
+        cache.delete(SITE_CACHE_KEY)
+        saved = self.client.get("/api/admin/site/").json()
+        self.assertEqual(saved["chat_projection_limit"], 5)
+        self.assertEqual(saved["guided_projection_limit"], 2)
+
+    def test_invalid_projection_limits_do_not_save_other_settings(self):
+        for name in ("chat_projection_limit", "guided_projection_limit"):
+            for invalid in ("", "0", "-1", "1.5", "abc", "2147483648"):
+                with self.subTest(field=name, value=invalid):
+                    response = self.client.post(
+                        "/api/admin/site/update/",
+                        {
+                            "court_name": "Must not save",
+                            "chat_projection_limit": "3",
+                            "guided_projection_limit": "2",
+                            name: invalid,
+                        },
+                    )
+                    self.assertEqual(response.status_code, 400)
+                    self.assertTrue(response.json()["error"])
+                    for site in (Site.objects.get(), site_get()):
+                        self.assertEqual(site.court_name, "")
+                        self.assertEqual(site.chat_projection_limit, 1)
+                        self.assertEqual(site.guided_projection_limit, 1)
+
+    def test_service_validates_limits_before_mutating_the_site(self):
+        for invalid in (0, -1, 1.5, True, "3", 2147483648):
+            with self.subTest(value=invalid):
+                with self.assertRaises(ValidationError):
+                    site_update(
+                        court_name="Must not save",
+                        chat_projection_limit=3,
+                        guided_projection_limit=invalid,
+                    )
+                self.assertEqual(Site.objects.get().chat_projection_limit, 1)
+                self.assertEqual(site_get().court_name, "")
+
+    def test_projection_settings_require_site_management_permission(self):
+        user = get_user_model().objects.create_user(username="regular-user")
+        self.client.force_login(user)
+        self.assertEqual(self.client.get("/api/admin/site/").status_code, 403)
+        response = self.client.post(
+            "/api/admin/site/update/", {"chat_projection_limit": "3"}
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(Site.objects.get().chat_projection_limit, 1)
 
     def test_judge_setting_round_trip_and_validation(self):
         self.assertIsNone(site_get().judge_model)

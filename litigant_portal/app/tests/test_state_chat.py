@@ -1,3 +1,4 @@
+import json
 from copy import deepcopy
 from datetime import UTC, date, datetime
 from unittest.mock import Mock
@@ -5,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from django.contrib.sessions.backends.db import SessionStore
+from django.core.cache import cache
 from django.http import Http404
 from django.test import RequestFactory
 from django.urls import resolve
@@ -13,8 +15,10 @@ from litigant_portal.agents import assistant
 from litigant_portal.agents.assistant import LitigantAssistant
 from litigant_portal.agents.base import TurnTimeContext
 from litigant_portal.agents.tools import review_facts
+from litigant_portal.app.cache import SITE_CACHE_KEY
 from litigant_portal.app.models import (
     ChatThread,
+    Site,
     Topic,
     TopicFlow,
     TopicFlowDeadline,
@@ -106,7 +110,7 @@ def chat_flow(monkeypatch):
         public_ids,
     )
 
-    def snapshot(gate_value, *, include_started=True, reviewed=False):
+    def snapshot(gate_value, *, include_started=True, reviewed=False, limit=1):
         answers = {
             variable.name: VariableAnswer(
                 variable=variable,
@@ -127,12 +131,13 @@ def chat_flow(monkeypatch):
         )
         current = FlowStateType(
             state,
-            project(state, rules, date(2026, 11, 25)),
+            project(state, rules, date(2026, 11, 25), limit=limit),
             {v.name: v for v in (gate, started)},
             answers,
             rules,
             [],
             [],
+            projection_limit=limit,
         )
         monkeypatch.setattr(
             selectors, "flow_state", Mock(return_value=current)
@@ -140,6 +145,38 @@ def chat_flow(monkeypatch):
         return current
 
     return thread, gate, started, public_ids, snapshot
+
+
+def test_chat_uses_its_limit_and_preserves_it_when_privacy_adds_candidates(
+    chat_flow,
+):
+    thread, gate, _started, public_ids, snapshot = chat_flow
+    cache.set(
+        SITE_CACHE_KEY,
+        Site(chat_projection_limit=3, guided_projection_limit=1),
+    )
+    snapshot(True, reviewed=True, limit=3)
+    prompt = LitigantAssistant().generate_identity_prompt(thread_id=thread.id)
+    assert prompt is not None
+    assert selectors.flow_state.call_args.kwargs["limit"] == 3
+    progress = json.loads(prompt.text.split("## Current flow progress\n")[1])
+    assert [c["component_id"] for c in progress["candidates"]] == [
+        "record",
+        "calendar",
+    ]
+    # Saving the audit snapshot must use this turn's limit even if an admin
+    # changed it after the model inputs were built.
+    cache.set(SITE_CACHE_KEY, Site(chat_projection_limit=1))
+    public_ids.return_value = {gate.pk}
+    stored = prompt.for_storage()
+    progress = json.loads(
+        stored["text"].split("## Current flow progress\n")[1]
+    )
+    assert [c["component_id"] for c in progress["candidates"]] == [
+        "record",
+        "interview-2",
+        "calendar",
+    ]
 
 
 def test_chat_projection_refreshes_applicability_and_masks_private_dates(

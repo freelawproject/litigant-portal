@@ -15,7 +15,7 @@ from django.utils.translation import gettext as _
 from django.views.csrf import csrf_failure as _django_csrf_failure
 from django.views.decorators.http import require_http_methods, require_POST
 
-from litigant_portal.app.selectors.site import contact_list
+from litigant_portal.app.selectors.site import contact_list, site_get
 from litigant_portal.app.selectors.topic_flow import topic_flow_url_kwargs
 from litigant_portal.app.topic_flow import rows
 from litigant_portal.app.topic_flow.contacts import contact_dicts
@@ -57,7 +57,9 @@ def topic_flow(request, court, topic, role):
         else None
     )
     as_of = timezone.now()
-    current = flow_state(identity=identity, flow=flow)
+    current = flow_state(
+        identity=identity, flow=flow, limit=site_get().guided_projection_limit
+    )
     selected = (
         request.POST.get("component", "")
         if request.method == "POST"
@@ -116,6 +118,7 @@ def topic_flow(request, court, topic, role):
             as_of=shown_at,
             values=valid,
             invalid_names=errors.keys(),
+            limit=current.projection_limit,
         )
         current = result.current
         as_of = result.as_of

@@ -30,6 +30,7 @@ from litigant_portal.app.selectors.corpus import CorpusSchema
 from litigant_portal.app.selectors.topic_flow import variable_answer_groups
 from litigant_portal.app.services import corpus as services
 from litigant_portal.app.services.corpus import corpus_sync
+from litigant_portal.app.services.site import site_update
 from litigant_portal.app.services.user import user_identity_ensure
 from litigant_portal.app.views import topic_flow as topic_flow_views
 from litigant_portal.app.views import utils as views_utils
@@ -546,6 +547,43 @@ def test_entry_renders_without_replacing_the_browser_fragment(client, synced):
     response = client.get(URL)
     assert response.status_code == 200
     assert _section_ids(response.content.decode()) == ["fees"]
+
+
+@pytest.mark.postgres
+def test_guided_limit_controls_entry_but_not_explicit_section_links(
+    client, synced, django_capture_on_commit_callbacks
+):
+    with django_capture_on_commit_callbacks(execute=True):
+        site_update(chat_projection_limit=5, guided_projection_limit=3)
+    flow = TopicFlow.objects.get(slug=ROLE)
+    expected = [
+        c.id
+        for c in flow_state(identity=None, flow=flow).projection.components
+        if not c.complete
+    ]
+    response = client.get(URL)
+    assert _section_ids(response.content.decode()) == expected[:3]
+    response = client.get(URL, {"component": "interview-1"})
+    assert _section_ids(response.content.decode()) == ["interview-1"]
+    with django_capture_on_commit_callbacks(execute=True):
+        site_update(guided_projection_limit=100)
+    assert _section_ids(client.get(URL).content.decode()) == expected
+
+
+@pytest.mark.postgres
+def test_guided_submission_receives_the_configured_limit(
+    client, synced, django_capture_on_commit_callbacks
+):
+    with django_capture_on_commit_callbacks(execute=True):
+        site_update(chat_projection_limit=5, guided_projection_limit=3)
+    with mock.patch.object(
+        topic_flow_views,
+        "topic_flow_submit",
+        wraps=topic_flow_views.topic_flow_submit,
+    ) as submit:
+        response = _post(client, "interview-1", {"first_name": "Jane"})
+    assert response.status_code == 302
+    assert submit.call_args.kwargs["limit"] == 3
 
 
 @pytest.mark.postgres

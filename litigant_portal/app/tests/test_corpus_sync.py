@@ -317,6 +317,15 @@ class StrictDeletionTests(CorpusSyncTests):
 
 @pytest.mark.postgres
 class CourtScopingTests(CorpusSyncTests):
+    def test_sync_preserves_projection_settings(self):
+        Site.objects.update(chat_projection_limit=3, guided_projection_limit=2)
+        for court in ("alpha", "beta", None):
+            with self.subTest(court=court):
+                self._sync(_make_corpus(), court=court, strict=True)
+                site = Site.objects.get()
+                self.assertEqual(site.chat_projection_limit, 3)
+                self.assertEqual(site.guided_projection_limit, 2)
+
     def test_court_set_scopes_the_import_and_writes_the_site(self):
         self._sync(_make_corpus(), court="alpha")
         self.assertEqual(

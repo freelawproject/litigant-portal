@@ -221,7 +221,10 @@ def _state_apply(
             state=persisted,
             answers=answers,
             projection=project(
-                persisted, current.rules, current.projection.as_of
+                persisted,
+                current.rules,
+                current.projection.as_of,
+                limit=current.projection_limit,
             ),
         )
     return StateChangeType(answers, changed, value_changed, current)
@@ -365,6 +368,7 @@ def topic_flow_submit(
     as_of: datetime | None = None,
     values: dict[str, JsonValue] | None = None,
     invalid_names: Collection[str] = (),
+    limit: int = 1,
 ) -> FlowSubmissionType:
     """
     Validate and apply a human Save or Continue, then choose the next step.
@@ -377,7 +381,7 @@ def topic_flow_submit(
     timestamp is captured under the lock, after any writes, for a retry.
     """
     UserIdentity.objects.select_for_update().get(pk=identity.pk)
-    current = flow_state(identity=identity, flow=flow)
+    current = flow_state(identity=identity, flow=flow, limit=limit)
     if not component_id or action not in {"save", "continue"}:
         return FlowSubmissionType(current, "invalid")
     if action == "save" and (

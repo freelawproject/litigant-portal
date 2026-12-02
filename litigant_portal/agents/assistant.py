@@ -410,6 +410,7 @@ class LitigantAssistant(Agent):
         mid-turn appears here before the model's next step.
         """
         from litigant_portal.app.models import ChatThread
+        from litigant_portal.app.selectors.site import site_get
         from litigant_portal.state.projector import project
         from litigant_portal.state.selectors import (
             flow_state,
@@ -433,7 +434,10 @@ class LitigantAssistant(Agent):
                 else None
             )
             current = flow_state(
-                identity=thread.identity, flow=flow, time_context=today
+                identity=thread.identity,
+                flow=flow,
+                time_context=today,
+                limit=site_get().chat_projection_limit,
             )
             answers = [
                 current.answers[name]
@@ -491,7 +495,10 @@ class LitigantAssistant(Agent):
                     }
                 )
                 projection = project(
-                    public_state, current.rules, current.projection.as_of
+                    public_state,
+                    current.rules,
+                    current.projection.as_of,
+                    limit=current.projection_limit,
                 )
                 visible = [
                     current.answers[name]

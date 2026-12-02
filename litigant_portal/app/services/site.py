@@ -1,3 +1,6 @@
+from django.core.exceptions import ValidationError
+from django.utils.translation import gettext as _
+
 from litigant_portal.app.cache import SITE_CACHE_KEY
 from litigant_portal.app.models import Site
 from litigant_portal.app.selectors.site import site_get
@@ -16,8 +19,24 @@ def site_update(
     fast_model: str = "",
     assistant_model: str = "",
     judge_model: str = "",
+    chat_projection_limit: int | None = None,
+    guided_projection_limit: int | None = None,
 ) -> Site:
-    """Update the site's editable fields."""
+    """
+    Update editable fields, preserving projection limits when omitted.
+    """
+    projection_limits = {
+        name: value
+        for name, value in (
+            ("chat_projection_limit", chat_projection_limit),
+            ("guided_projection_limit", guided_projection_limit),
+        )
+        if value is not None
+    }
+    for name, value in projection_limits.items():
+        if type(value) is not int:
+            raise ValidationError(_("Enter a whole number."))
+        Site._meta.get_field(name).run_validators(value)
     site = site_get()
     site.court_name = court_name
     site.jurisdiction_level = jurisdiction_level
@@ -27,6 +46,8 @@ def site_update(
     site.fast_model = fast_model
     site.assistant_model = assistant_model
     site.judge_model = judge_model or None
+    for name, value in projection_limits.items():
+        setattr(site, name, value)
     site.save(
         update_fields=[
             "court_name",
@@ -37,6 +58,7 @@ def site_update(
             "fast_model",
             "assistant_model",
             "judge_model",
+            *projection_limits,
             "updated_at",
         ]
     )

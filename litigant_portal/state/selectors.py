@@ -56,6 +56,7 @@ class FlowStateType:
     rules: CourtRulesType
     contacts: list[Contact]
     resources: list[Resource]
+    projection_limit: int = 1
 
     @property
     def values(self) -> dict[str, JsonValue]:
@@ -122,6 +123,7 @@ def flow_state(
         rules,
         contacts,
         resources,
+        projection_limit=limit,
     )
 
 

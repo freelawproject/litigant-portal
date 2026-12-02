@@ -59,6 +59,8 @@ document.addEventListener('alpine:init', () => {
     siteFastModel: '',
     siteAssistantModel: '',
     siteJudgeModel: '',
+    siteChatProjectionLimit: 1,
+    siteGuidedProjectionLimit: 1,
     siteSaved: false,
     siteError: '',
     // Knowledge base tab
@@ -140,6 +142,8 @@ document.addEventListener('alpine:init', () => {
         this.siteFastModel = site.fast_model
         this.siteAssistantModel = site.assistant_model
         this.siteJudgeModel = site.judge_model
+        this.siteChatProjectionLimit = site.chat_projection_limit
+        this.siteGuidedProjectionLimit = site.guided_projection_limit
       } catch (e) {
         console.error('Failed to load site settings:', e)
       }
@@ -167,6 +171,8 @@ document.addEventListener('alpine:init', () => {
         body.append('fast_model', this.siteFastModel)
         body.append('assistant_model', this.siteAssistantModel)
         body.append('judge_model', this.siteJudgeModel)
+        body.append('chat_projection_limit', this.siteChatProjectionLimit)
+        body.append('guided_projection_limit', this.siteGuidedProjectionLimit)
         body.append('csrfmiddlewaretoken', this.csrfToken())
         const res = await fetch('/api/admin/site/update/', {
           method: 'POST',

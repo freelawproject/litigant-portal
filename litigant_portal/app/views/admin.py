@@ -75,6 +75,8 @@ def _site_payload(site: Site) -> dict:
         "fast_model": site.fast_model or "",
         "assistant_model": site.assistant_model or "",
         "judge_model": site.judge_model or "",
+        "chat_projection_limit": site.chat_projection_limit,
+        "guided_projection_limit": site.guided_projection_limit,
     }
 
 
@@ -115,6 +117,16 @@ def site_update_view(request: HttpRequest) -> JsonResponse:
                 return JsonResponse({"error": _("Invalid URL")}, status=400)
         urls[field] = url
     ai_models = {}
+    projection_limits = {}
+    for field in ("chat_projection_limit", "guided_projection_limit"):
+        if field in request.POST:
+            try:
+                projection_limits[field] = int(request.POST[field])
+            except ValueError:
+                return JsonResponse(
+                    {"error": _("Projection limits must be whole numbers.")},
+                    status=400,
+                )
     site = site_get()
     for field in ("fast_model", "assistant_model", "judge_model"):
         ai_models[field] = (
@@ -148,17 +160,18 @@ def site_update_view(request: HttpRequest) -> JsonResponse:
             return JsonResponse(
                 {"error": _("Selected model is unavailable")}, status=400
             )
-    return JsonResponse(
-        _site_payload(
-            site_update(
-                court_name=court_name,
-                jurisdiction_level=jurisdiction_level,
-                state=state,
-                **urls,
-                **ai_models,
-            )
+    try:
+        site = site_update(
+            court_name=court_name,
+            jurisdiction_level=jurisdiction_level,
+            state=state,
+            **urls,
+            **ai_models,
+            **projection_limits,
         )
-    )
+    except ValidationError as error:
+        return JsonResponse({"error": " ".join(error.messages)}, status=400)
+    return JsonResponse(_site_payload(site))
 
 
 def _topic_payload(topic: Topic) -> dict:

@@ -122,6 +122,17 @@ def test_partial_save_keeps_errors_without_acknowledging_the_section(progress):
     assert not FlowViewState.objects.exists()
 
 
+def test_submission_preserves_the_requested_projection_limit(progress):
+    result = _submit(progress, values={"gate": True}, limit=3)
+    assert result.status == "accepted"
+    assert result.current.projection_limit == 3
+    assert [c.component_id for c in result.current.projection.candidates] == [
+        "overview",
+        "interview-1",
+        "finish",
+    ]
+
+
 def test_save_hiding_an_invalid_answer_keeps_its_value_and_drops_its_error(
     progress,
 ):
