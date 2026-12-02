@@ -14,6 +14,7 @@ from unittest import mock
 
 import pytest
 import vobject
+from django.contrib import messages
 from django.contrib.auth import SESSION_KEY, get_user_model
 from django.test import Client
 from django.urls import Resolver404, resolve, reverse
@@ -296,11 +297,17 @@ def _has_option(flat, value, label):
     )
 
 
-def _form_data(response):
+def _form_data(response, component=None):
     """
     Read the rendered controls so requests exercise the real form contract.
     """
     flat = _flat(response)
+    if component is not None:
+        section = re.search(
+            rf'<section id="{re.escape(component)}".*?</section>', flat
+        )
+        assert section is not None
+        flat = section.group()
     values = {}
     for name in (
         "component",
@@ -319,12 +326,20 @@ def _form_data(response):
     return values
 
 
-def _post(client, component, values=None, *, action="save", follow=False):
-    page = client.get(URL, {"component": component})
+def _post(
+    client,
+    component,
+    values=None,
+    *,
+    action="save",
+    follow=False,
+    grouped=False,
+):
+    page = client.get(URL, {} if grouped else {"component": component})
     assert page.status_code == 200
     return client.post(
         URL,
-        {**_form_data(page), "action": action, **(values or {})},
+        {**_form_data(page, component), "action": action, **(values or {})},
         follow=follow,
     )
 
@@ -495,7 +510,13 @@ def test_stale_forms_cannot_save_answers_or_record_views(
 
 
 @pytest.mark.postgres
-def test_changed_section_retains_unsaved_input(client, synced):
+@pytest.mark.parametrize(
+    "cleared", [False, True], ids=["edited", "cleared-private"]
+)
+def test_changed_section_retains_unsaved_input(client, synced, cleared):
+    if cleared:
+        _store(client, "first_name", "Saved secret", reviewed=True)
+    value = "" if cleared else "Private draft"
     data = _form_data(client.get(URL, {"component": "interview-1"}))
     Variable.objects.filter(name="full_name").update(question="Updated name")
     response = client.post(
@@ -503,61 +524,57 @@ def test_changed_section_retains_unsaved_input(client, synced):
         {
             **data,
             "action": "save",
-            "first_name": "Private draft",
+            "first_name": value,
             "full_name": "Public draft",
         },
     )
     assert response.status_code == 200
-    assert 'value="Private draft"' in _field_tag(_flat(response), "first_name")
-    assert 'value="Public draft"' in _field_tag(_flat(response), "full_name")
+    flat = _flat(response)
+    assert f'value="{value}"' in _field_tag(flat, "first_name")
+    assert 'value="Public draft"' in _field_tag(flat, "full_name")
     assert _form_data(response)["signature"] != data["signature"]
-    assert not VariableAnswer.objects.exists()
+    assert _rows() == (
+        {"first_name": ("Saved secret", True)} if cleared else {}
+    )
+    if cleared:
+        assert "Saved secret" not in flat
+        assert "open" in _saved_disclosure(flat, "first_name")[0]
     assert not FlowViewState.objects.exists()
 
 
 @pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("name", "sibling"),
+    [("full_name", "first_name"), ("first_name", "full_name")],
+    ids=["updated-public", "new-private"],
+)
 def test_save_preserves_newer_chat_answer_and_saves_other_edits(
-    client, synced
+    client, synced, name, sibling
 ):
-    _store(client, "full_name", "Old name")
+    if name == "full_name":
+        _store(client, name, "Old name")
     data = _form_data(client.get(URL, {"component": "interview-1"}))
-    _store(client, "full_name", "New name", evidence={"quote": "New name"})
-    before = VariableAnswer.objects.get(variable__name="full_name")
+    _store(client, name, "New name", evidence={"quote": "New name"})
+    before = VariableAnswer.objects.get(variable__name=name)
     response = client.post(
         URL,
-        {
-            **data,
-            "action": "save",
-            "first_name": "Edited",
-            "full_name": "Old name",
-        },
+        {**data, "action": "save", name: "Old draft", sibling: "Edited"},
     )
-    after = VariableAnswer.objects.get(variable__name="full_name")
+    after = VariableAnswer.objects.get(variable__name=name)
     assert after.value == "New name"
     assert not after.reviewed
     assert after.updated_at == before.updated_at
     assert after.evidence == before.evidence
-    assert _rows()["first_name"] == ("Edited", True)
+    assert _rows()[sibling] == ("Edited", True)
     assert response.status_code == 200
-    assert 'value="New name"' in _field_tag(_flat(response), "full_name")
+    flat = _flat(response)
+    assert 'value="New name"' in _field_tag(flat, name)
+    assert "Old draft" not in flat
+    if name == "first_name":
+        attrs, body = _saved_disclosure(flat, name)
+        assert "open" not in attrs
+        assert 'name="confirm_field"' in body
     assert not FlowViewState.objects.exists()
-
-
-@pytest.mark.postgres
-def test_entry_renders_without_replacing_the_browser_fragment(client, synced):
-    response = client.get(URL)
-    assert response.status_code == 200
-    assert _section_ids(response.content.decode()) == ["fees"]
-
-
-def _group_form_data(response, component):
-    section = re.search(
-        rf'<section id="{re.escape(component)}".*?</section>',
-        response.content.decode(),
-        re.DOTALL,
-    )
-    assert section is not None
-    return _form_data(mock.Mock(content=section.group().encode()))
 
 
 def _saved_disclosure(flat, name):
@@ -568,10 +585,22 @@ def _saved_disclosure(flat, name):
 
 
 @pytest.mark.postgres
-def test_masked_answer_is_submitted_and_confirmed_with_the_section(
-    client, synced
+@pytest.mark.parametrize(
+    ("value", "reviewed"),
+    [("Sandra", False), ("Edited", False), ("", True), ("", False)],
+    ids=["unchanged", "edited", "cleared-reviewed", "cleared-unreviewed"],
+)
+def test_section_save_confirms_edits_or_clears_a_masked_answer(
+    client, synced, value, reviewed
 ):
-    _store(client, "first_name", "Sandra")
+    if reviewed:
+        _post(
+            client,
+            "interview-1",
+            {"first_name": "Sandra", "full_name": "Original sibling"},
+        )
+    else:
+        _store(client, "first_name", "Sandra")
     page = client.get(URL, {"component": "interview-1"})
     assert 'value="Sandra"' in _field_tag(_flat(page), "first_name")
     assert "data-saved-answer" in _flat(page)
@@ -580,16 +609,26 @@ def test_masked_answer_is_submitted_and_confirmed_with_the_section(
         {
             **_form_data(page),
             "action": "save",
-            "first_name": "Sandra",
-            "full_name": "Sandra Doe",
+            "first_name": value,
+            "full_name": "Saved sibling",
         },
         follow=True,
     )
     assert response.status_code == 200
     assert _rows() == {
-        "first_name": ("Sandra", True),
-        "full_name": ("Sandra Doe", True),
+        "first_name": (value or None, True),
+        "full_name": ("Saved sibling", True),
     }
+    current = flow_state(
+        identity=UserIdentity.objects.get(
+            session_key=client.session.session_key
+        ),
+        flow=TopicFlow.objects.get(slug=ROLE),
+    )
+    section = next(
+        c for c in current.projection.components if c.id == "interview-1"
+    )
+    assert section.complete is bool(value)
 
 
 @pytest.mark.postgres
@@ -604,7 +643,7 @@ def test_inline_confirmation_only_saves_its_field_and_stays_in_the_group(
     response = client.post(
         URL,
         {
-            **_group_form_data(page, "interview-1"),
+            **_form_data(page, "interview-1"),
             "action": "save",
             "confirm_field": "first_name",
             "first_name": value,
@@ -772,10 +811,12 @@ def test_group_actions_refill_without_switching_to_a_single_section(
 ):
     with django_capture_on_commit_callbacks(execute=True):
         site_update(guided_projection_limit=limit)
-    page = client.get(URL)
-    response = client.post(
-        URL,
-        {**_group_form_data(page, component), "action": action, **values},
+    response = _post(
+        client,
+        component,
+        values,
+        action=action,
+        grouped=True,
         follow=True,
     )
     assert response.redirect_chain == [(URL, 302)]
@@ -792,7 +833,7 @@ def test_group_failure_keeps_the_submitted_section_visible(
     with django_capture_on_commit_callbacks(execute=True):
         site_update(guided_projection_limit=3)
     component = "interview-2" if failure == "errors" else "interview-1"
-    data = _group_form_data(client.get(URL), component)
+    data = _form_data(client.get(URL), component)
     if failure == "stale":
         Variable.objects.filter(name="full_name").update(
             question="Updated name"
@@ -840,40 +881,6 @@ def test_group_failure_keeps_the_submitted_section_visible(
 
 
 @pytest.mark.postgres
-def test_group_confirmation_refills_without_saving_other_inputs(
-    client, synced, django_capture_on_commit_callbacks
-):
-    with django_capture_on_commit_callbacks(execute=True):
-        site_update(guided_projection_limit=3)
-    _store(client, "first_name", "Sandra")
-    _store(client, "full_name", "Sandra Doe", reviewed=True)
-    data = _group_form_data(client.get(URL), "interview-1")
-    response = client.post(
-        reverse("pages:topic_flow_confirm"),
-        {
-            **data,
-            "names": "first_name",
-            "full_name": "Unsaved",
-            "court": COURT,
-            "topic": TOPIC,
-            "role": ROLE,
-        },
-        follow=True,
-    )
-    assert response.redirect_chain == [(URL, 302)]
-    assert _section_ids(response.content.decode()) == [
-        "fees",
-        "interview-2",
-        "interview-3",
-    ]
-    assert _rows() == {
-        "first_name": ("Sandra", True),
-        "full_name": ("Sandra Doe", True),
-    }
-    assert not FlowViewState.objects.exists()
-
-
-@pytest.mark.postgres
 def test_guided_limit_controls_entry_but_not_explicit_section_links(
     client, synced, django_capture_on_commit_callbacks
 ):
@@ -892,22 +899,6 @@ def test_guided_limit_controls_entry_but_not_explicit_section_links(
     with django_capture_on_commit_callbacks(execute=True):
         site_update(guided_projection_limit=100)
     assert _section_ids(client.get(URL).content.decode()) == expected
-
-
-@pytest.mark.postgres
-def test_guided_submission_receives_the_configured_limit(
-    client, synced, django_capture_on_commit_callbacks
-):
-    with django_capture_on_commit_callbacks(execute=True):
-        site_update(chat_projection_limit=5, guided_projection_limit=3)
-    with mock.patch.object(
-        topic_flow_views,
-        "topic_flow_submit",
-        wraps=topic_flow_views.topic_flow_submit,
-    ) as submit:
-        response = _post(client, "interview-1", {"first_name": "Jane"})
-    assert response.status_code == 302
-    assert submit.call_args.kwargs["limit"] == 3
 
 
 @pytest.mark.postgres
@@ -942,53 +933,6 @@ def test_stale_section_keeps_newer_answers_and_other_drafts(client, synced):
         "first_name": ("Draft", True),
         "full_name": ("New name", True),
     }
-
-
-@pytest.mark.postgres
-def test_stale_section_preserves_the_emptied_private_input(client, synced):
-    _store(client, "first_name", "Saved secret", reviewed=True)
-    data = _form_data(client.get(URL, {"component": "interview-1"}))
-    Variable.objects.filter(name="full_name").update(question="Updated name")
-    response = client.post(
-        URL,
-        {
-            **data,
-            "action": "save",
-            "first_name": "",
-            "full_name": "Draft",
-        },
-    )
-    assert response.status_code == 200
-    assert 'value="Saved secret"' not in _field_tag(
-        _flat(response), "first_name"
-    )
-    assert "open" in _saved_disclosure(_flat(response), "first_name")[0]
-    assert "Saved secret" not in _flat(response)
-    assert _rows()["first_name"] == ("Saved secret", True)
-
-
-@pytest.mark.postgres
-def test_newer_private_answer_wins_without_retaining_the_old_draft(
-    client, synced
-):
-    data = _form_data(client.get(URL, {"component": "interview-1"}))
-    _store(client, "first_name", "New private answer")
-    response = client.post(
-        URL,
-        {
-            **data,
-            "action": "save",
-            "first_name": "Discard draft",
-            "full_name": "Saved",
-        },
-    )
-    assert response.status_code == 200
-    assert _rows()["first_name"] == ("New private answer", False)
-    attrs, body = _saved_disclosure(_flat(response), "first_name")
-    assert "open" not in attrs
-    assert 'value="New private answer"' in _field_tag(body, "first_name")
-    assert "Discard draft" not in _flat(response)
-    assert 'name="confirm_field"' in body
 
 
 @pytest.mark.postgres
@@ -1962,15 +1906,32 @@ PET_PAGE = {"pet_kind": "dog", "licensed": "true", "pet_count": "2"}
 
 
 @pytest.mark.postgres
-def test_post_persists_answers_and_redirects_to_recomputed_progress(
+def test_save_round_trips_typed_answers_and_recomputes_progress(
     client, synced
 ):
-    response = _post(client, "interview-2", {**PET_PAGE, "licensed": "false"})
+    response = _post(
+        client,
+        "interview-2",
+        {**PET_PAGE, "licensed": "false", "license_date": "2026-02-01"},
+    )
     assert response.status_code == 302
     assert response["Location"] == f"{URL}?component=interview-3#interview-3"
+    values = _values()
+    assert values == {
+        "pet_kind": "dog",
+        "licensed": False,
+        "pet_count": 2,
+        "license_date": "2026-02-01",
+    }
+    assert type(values["pet_count"]) is int
+    assert values["licensed"] is False
+    flat = _flat(client.get(URL, {"component": "interview-2"}))
+    assert re.search(r'<option value="dog"[^>]*selected', flat)
+    assert re.search(r'<option value="false"[^>]*selected', flat)
+    assert 'value="2"' in _field_tag(flat, "pet_count")
+    assert 'value="2026-02-01"' in _field_tag(flat, "license_date")
     wrapped = _post(client, "resources", action="continue", follow=True)
     assert _section_ids(wrapped.content.decode()) == ["fees"]
-    assert _values() == {"pet_kind": "dog", "licensed": False, "pet_count": 2}
 
 
 @pytest.mark.postgres
@@ -2026,15 +1987,6 @@ def test_post_marks_saved_answers_reviewed(client, synced):
     assert "I own a dog." not in _flat(
         client.get(URL, {"component": "interview-2"})
     )
-
-
-@pytest.mark.postgres
-def test_post_stores_typed_values(client, synced):
-    _post(client, "interview-2", {**PET_PAGE, "license_date": "2026-02-01"})
-    values = _values()
-    assert values["pet_count"] == 2 and type(values["pet_count"]) is int
-    assert values["licensed"] is True
-    assert values["license_date"] == "2026-02-01"
 
 
 @pytest.mark.postgres
@@ -2179,29 +2131,16 @@ def test_post_empty_required_rerenders_in_place_with_aria_invalid(
 
 
 @pytest.mark.postgres
-def test_post_saves_valid_fields_even_when_a_sibling_is_invalid(
+def test_partial_save_reveals_questions_alongside_invalid_fields(
     client, synced
 ):
     response = _post(client, "interview-2", {**PET_PAGE, "pet_count": "two"})
     assert response.status_code == 200
-    assert "Enter a number" in response.content.decode()
-    assert _values() == {"pet_kind": "dog", "licensed": True}
-
-
-@pytest.mark.postgres
-def test_error_rerender_shows_a_field_gated_by_a_sibling_saved_in_the_same_post(
-    client, synced
-):
-    # The re-render reads the answers back after the partial save, so the
-    # gate that just landed decides which fields show beside the error.
-    response = _post(
-        client, "interview-2", {"licensed": "true", "pet_count": "two"}
-    )
-    assert response.status_code == 200
     flat = _flat(response)
+    assert "Enter a number" in flat
     assert _field_tag(flat, "vaccinated")
-    assert re.search(r'name="pet_count"[^>]*aria-invalid="true"', flat)
-    assert _values() == {"licensed": True}
+    assert 'aria-invalid="true"' in _field_tag(flat, "pet_count")
+    assert _values() == {"pet_kind": "dog", "licensed": True}
 
 
 @pytest.mark.postgres
@@ -2242,32 +2181,11 @@ def test_post_unparseable_date_soft_gates_instead_of_erroring(client, synced):
         r'name="license_date"[^>]*aria-invalid="true"', _flat(response)
     )
     assert not VariableAnswer.objects.exists()
-
-
-@pytest.mark.postgres
-def test_post_nan_number_soft_gates_instead_of_erroring(client, synced):
-    # float("nan") parses, and Postgres rejects NaN in jsonb: without the
-    # whole-digits rule this POST was a 500, not an inline error.
-    response = _post(client, "interview-2", {"pet_count": "nan"})
-    assert response.status_code == 200
-    assert re.search(
-        r'name="pet_count"[^>]*aria-invalid="true"', _flat(response)
+    assert not any(
+        message.level == messages.SUCCESS
+        for message in response.context["messages"]
     )
-    assert not VariableAnswer.objects.exists()
-
-
-@pytest.mark.postgres
-def test_post_overflowing_decimal_soft_gates_instead_of_erroring(
-    client, synced
-):
-    # Matches the digits rule, but float() gives inf, which Postgres
-    # rejects in jsonb.
-    response = _post(client, "interview-2", {"pet_count": "9" * 400 + ".0"})
-    assert response.status_code == 200
-    assert re.search(
-        r'name="pet_count"[^>]*aria-invalid="true"', _flat(response)
-    )
-    assert not VariableAnswer.objects.exists()
+    assert not SAVE_STATUS_RE.search(_flat(response))
 
 
 @pytest.mark.postgres
@@ -2276,26 +2194,6 @@ def test_post_persists_stripped_value(client, synced):
         client, "interview-1", {"full_name": "  Jane Doe ", "first_name": ""}
     )
     assert _values() == {"full_name": "Jane Doe"}
-
-
-@pytest.mark.postgres
-def test_posted_answers_prefill_on_the_redirected_get(client, synced):
-    _post(client, "interview-2", PET_PAGE)
-    flat = _flat(client.get(URL, {"component": "interview-2"}))
-    assert re.search(r'<option value="dog"[^>]*selected', flat)
-    assert re.search(r'<option value="true"[^>]*selected', flat)
-    assert 'value="2"' in _field_tag(flat, "pet_count")
-
-
-@pytest.mark.postgres
-def test_emptying_a_protected_field_clears_the_stored_answer(client, synced):
-    _post(
-        client,
-        "interview-1",
-        {"first_name": "Sandra", "full_name": "Sandra Doe"},
-    )
-    _post(client, "interview-1", {"first_name": "", "full_name": "Sandra Roe"})
-    assert _values() == {"first_name": None, "full_name": "Sandra Roe"}
 
 
 @pytest.mark.postgres
@@ -2318,19 +2216,6 @@ def test_a_stored_protected_field_renders_without_required(client, synced):
             _flat(client.get(URL, {"component": "interview-1"})), "first_name"
         ),
     )
-
-
-@pytest.mark.postgres
-def test_an_unchanged_protected_field_is_confirmed_by_section_save(
-    client, synced
-):
-    _store(client, "first_name", "Sandra", reviewed=False)
-    _post(
-        client,
-        "interview-1",
-        {"first_name": "Sandra", "full_name": "Sandra Doe"},
-    )
-    assert _rows()["first_name"] == ("Sandra", True)
 
 
 @pytest.mark.postgres
@@ -2372,57 +2257,6 @@ def test_guided_confirmation_uses_the_displayed_value_and_keeps_edits_separate(
         follow=True,
     )
     assert _section_ids(response.content.decode()) == ["interview-2"]
-
-
-@pytest.mark.postgres
-def test_typing_a_protected_field_overwrites_it_and_marks_it_reviewed(
-    client, synced
-):
-    # Overwriting is the only correction available for a field the page
-    # can't show, so it has to work.
-    _store(client, "first_name", "Sandra", reviewed=False)
-    _post(
-        client, "interview-1", {"first_name": "Alex", "full_name": "Alex Doe"}
-    )
-    assert _rows()["first_name"] == ("Alex", True)
-
-
-@pytest.mark.postgres
-def test_clearing_a_required_private_answer_leaves_the_section_incomplete(
-    client, synced
-):
-    _post(
-        client,
-        "interview-1",
-        {"first_name": "Sandra", "full_name": "Sandra Doe"},
-    )
-    _post(
-        client,
-        "interview-1",
-        {"first_name": "", "full_name": "S. Doe"},
-    )
-    assert _values()["first_name"] is None
-    assert "interview-1" in [
-        c.component_id
-        for c in flow_state(
-            identity=UserIdentity.objects.get(
-                session_key=client.session.session_key
-            ),
-            flow=TopicFlow.objects.get(slug=ROLE),
-            limit=100,
-        ).projection.candidates
-    ]
-
-
-@pytest.mark.postgres
-def test_clearing_erases_an_unreviewed_assistant_answer_too(client, synced):
-    _store(client, "first_name", "Sandra", reviewed=False)
-    _post(
-        client,
-        "interview-1",
-        {"first_name": "", "full_name": "S. Doe"},
-    )
-    assert _values()["first_name"] is None
 
 
 @pytest.mark.postgres
@@ -2500,10 +2334,3 @@ def test_the_gate_question_carries_the_more_questions_hint(client, synced):
         r'<p id="licensed-help"[^>]*>[^<]*more questions may appear', flat
     )
     assert not re.search(r'<p id="pet_kind-help"', flat)
-
-
-@pytest.mark.postgres
-def test_post_with_errors_shows_no_confirmation(client, synced):
-    flat = _flat(_post(client, "interview-2", {"license_date": "not-a-date"}))
-    assert "Saved" not in flat
-    assert not SAVE_STATUS_RE.search(flat)

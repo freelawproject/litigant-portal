@@ -1,33 +1,36 @@
-"""The guided page built from rows, against the real corpus.
+"""
+The guided page and state projection against the real corpus.
 
 Postgres tests that sync ``litigant_portal/corpus/`` for real (no fake).
-The first renders every enabled flow and saves one North Dakota page through
-real glossary rows, so a corpus change the page cannot render fails here, in
-CI, rather than on a partner's instance. The second builds the ND calendar
-and contacts files (#1017). The Python-built corpus tests live in
-``test_topic_flow_rows_view.py``.
+Exercise navigation, conditional questions, forms, and downloads using the
+published rows. Synthetic corpus tests live in ``test_topic_flow_rows_view.py``.
 """
 
 import re
+from datetime import date
 
 import pytest
 
 from litigant_portal.app.models import UserIdentity, Variable, VariableAnswer
 from litigant_portal.app.services.corpus import corpus_sync
-from litigant_portal.state.selectors import topic_flow_list
+from litigant_portal.state.selectors import flow_state, topic_flow_list
 from litigant_portal.state.services import variable_answer_set
+
+
+@pytest.fixture
+def synced_flows(db, settings):
+    settings.CORPUS_COURT = None
+    corpus_sync(strict=True)
+    return topic_flow_list()
 
 
 @pytest.mark.postgres
 def test_every_live_flow_can_revisit_each_applicable_component(
-    client, db, settings
+    client, synced_flows
 ):
-    settings.CORPUS_COURT = None
-    corpus_sync(strict=True)
-    flows = topic_flow_list()
-    assert flows
+    assert synced_flows
 
-    for flow in flows:
+    for flow in synced_flows:
         topic = flow.topic.slug
         url = f"/t/{flow.topic.court}/{topic}/{flow.slug}/"
         response = client.get(url, follow=True)
@@ -84,6 +87,62 @@ def test_every_live_flow_can_revisit_each_applicable_component(
         "Petition for Fee Waiver"
         in client.get(url, {"component": "packet"}).content.decode()
     )
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("slug", ["standard", "waiver"])
+def test_nd_corpus_projects_convictions_fee_waiver_and_publication(
+    synced_flows, slug
+):
+    flow = next(
+        flow
+        for flow in synced_flows
+        if flow.topic.slug == "adult-name-change" and flow.slug == slug
+    )
+    identity = UserIdentity.objects.create(session_key="corpus-projection")
+    variables = {v.name: v for v in Variable.objects.all()}
+    for name, value in (
+        ("name_change_conviction_charge", "Saved detail"),
+        ("name_change_publication_date", "2026-11-01"),
+    ):
+        variable_answer_set(
+            identity=identity, variable=variables[name], value=value
+        )
+    for history, fee in (
+        ("convicted", True),
+        ("none", False),
+        ("convicted", True),
+    ):
+        for name, value in (
+            ("name_change_criminal_history", history),
+            ("name_change_fee_waiver_needed", fee),
+        ):
+            variable_answer_set(
+                identity=identity, variable=variables[name], value=value
+            )
+        current = flow_state(
+            identity=identity, flow=flow, time_context=date(2026, 11, 25)
+        )
+        details = next(
+            c for c in current.rules.components if c.when is not None
+        )
+        view = current.projection
+        assert (details.id in {c.id for c in view.components}) == (
+            history == "convicted"
+        )
+        assert ("name_change_conviction_charge" in view.answered) == (
+            history == "convicted"
+        )
+        assert (
+            current.state.facts["name_change_conviction_charge"].value
+            == "Saved detail"
+        )
+        assert "criminal_history" in {c.id for c in view.components}
+        assert ("nd-fee-waiver-petition" in view.forms) == fee
+        if slug == "standard":
+            assert view.deadlines[0].date == date(2026, 12, 1)
+        else:
+            assert view.deadlines == ()
 
 
 # --- the ND output files ----------------------------------------------------

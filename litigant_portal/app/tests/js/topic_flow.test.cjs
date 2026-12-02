@@ -258,7 +258,10 @@ test('a removed choice is shown safely as unavailable instead of silently erasin
 test('submission uses the action attribute, blocks overlap, and retains the page on failure', async () => {
   const { context, events } = setup('https://portal.test/t/flow/')
   const error = { hidden: true, setAttribute() {}, focus() {} }
-  const form = draftForm('intro')
+  const form = draftForm('intro', [
+    { name: 'private_name', reportValidity: () => true, isConnected: true },
+    { name: 'sibling', value: 'Unsaved' },
+  ])
   form.dataset.flowAction = 'continue'
   form.action = { name: 'action', value: 'continue' }
   form.getAttribute = () => null
@@ -279,9 +282,13 @@ test('submission uses the action attribute, blocks overlap, and retains the page
     constructor(form) {
       this.form = form
       this.submitted = []
+      this.deleted = []
     }
     append(name, value) {
       this.submitted.push([name, value])
+    }
+    delete(name) {
+      this.deleted.push(name)
     }
   }
   const requests = []
@@ -311,15 +318,23 @@ test('submission uses the action attribute, blocks overlap, and retains the page
   assert.equal(field.disabled, false)
   assert.equal(requests.length, 1)
 
-  form.getAttribute = () => '/facts/confirm/'
-  event.submitter = { name: 'names', value: 'private_name' }
+  form.dataset.flowAction = 'save'
+  form.getAttribute = () => '/t/flow/'
+  event.submitter = { name: 'confirm_field', value: 'private_name' }
   const retry = events.submit(event)
-  assert.equal(requests[1].url, '/facts/confirm/')
+  assert.equal(requests[1].url, '/t/flow/')
   assert.deepEqual(requests[1].options.body.submitted, [
-    ['names', 'private_name'],
+    ['confirm_field', 'private_name'],
   ])
+  assert.deepEqual(requests[1].options.body.deleted, [
+    'sibling',
+    'as_of__sibling',
+  ])
+  assert.equal(form.elements.namedItem('private_name').disabled, true)
   rejectRequest(new Error('Connection lost'))
   await retry
+  assert.equal(form.elements.namedItem('private_name').disabled, false)
+  assert.equal(button.disabled, false)
 })
 
 test('explicit sections and unrelated forms use native submission', async () => {

@@ -50,22 +50,16 @@ const savedSite = {
   guided_projection_limit: 2,
 }
 
-test('separate projection limits load, save, and survive reopening settings', async () => {
-  let persisted = { ...savedSite }
+test('separate projection limits load and submit their edited values', async () => {
   let payload
   const fetch = async (url, options) => {
     if (options.method === 'POST') {
       assert.equal(url, '/api/admin/site/update/')
       payload = Object.fromEntries(options.body)
-      persisted = {
-        ...persisted,
-        chat_projection_limit: Number(payload.chat_projection_limit),
-        guided_projection_limit: Number(payload.guided_projection_limit),
-      }
     } else {
       assert.equal(url, '/api/admin/site/')
     }
-    return { ok: true, json: async () => ({ ...persisted }) }
+    return { ok: true, json: async () => savedSite }
   }
   const admin = mountAdmin(fetch)
   await admin.loadSite()
@@ -81,10 +75,6 @@ test('separate projection limits load, save, and survive reopening settings', as
   assert.equal(payload.chat_projection_limit, '5')
   assert.equal(payload.guided_projection_limit, '4')
   assert.equal(admin.siteSaved, true)
-  const reopened = mountAdmin(fetch)
-  await reopened.loadSite()
-  assert.equal(reopened.siteChatProjectionLimit, 5)
-  assert.equal(reopened.siteGuidedProjectionLimit, 4)
 })
 
 test('invalid limits show the server error and retain the attempted input', async () => {

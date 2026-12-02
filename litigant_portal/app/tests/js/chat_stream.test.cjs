@@ -299,70 +299,52 @@ test('review warnings survive streaming, reload and copying without changing ans
   }
 })
 
-// Builds an app landing on "/chat/?thread=<value>", recording the fetches
-// it makes and the URL it leaves in the address bar.
-function makeAppWithThreadParam(value) {
-  const fetched = []
-  const { app, context } = makeApp(async (url) => {
-    fetched.push(url)
-    return { ok: true, json: async () => ({ id: value, items: [] }) }
-  })
-  context.window.location = {
-    pathname: '/chat/',
-    search: '?thread=' + encodeURIComponent(value),
-    hash: '',
-  }
-  let replaced
-  context.window.history = {
-    replaceState(_state, _title, url) {
-      replaced = url
-    },
-  }
-  return { app, context, fetched, replacedUrl: () => replaced }
-}
-
-test('a UUID ?thread= opens that thread and leaves the URL', async () => {
+test('initial navigation selects the right conversation or explicit question', async (t) => {
   const id = '123e4567-e89b-12d3-a456-426614174000'
-  const { app, fetched, replacedUrl } = makeAppWithThreadParam(id)
-  const openings = []
-  app.sendMessage = async (...args) => openings.push(args)
-  app.openInitialConversation()
-  await new Promise((resolve) => setImmediate(resolve))
-  assert.deepEqual(fetched, ['/api/agents/assistant/threads/' + id + '/'])
-  assert.equal(app.threadId, id)
-  assert.equal(replacedUrl(), '/chat/')
-  assert.deepEqual(openings, [['', id, 'open']])
-})
-
-test('a non-UUID ?thread= makes no fetch and still leaves the URL', async () => {
-  for (const value of ['../../media/x', 'threads/../..?', 'not-a-uuid']) {
-    const { app, fetched, replacedUrl } = makeAppWithThreadParam(value)
-    app.openInitialConversation()
-    await new Promise((resolve) => setImmediate(resolve))
-    assert.deepEqual(fetched, [])
-    assert.equal(app.threadId, null)
-    assert.equal(replacedUrl(), '/chat/')
+  const cases = [
+    ['saved thread', '?thread=' + id, id, [['', id, 'open']]],
+    ['question', '?q=Help', null, [['Help', null]]],
+    [
+      'question over thread',
+      '?thread=' + id + '&q=Help',
+      null,
+      [['Help', null]],
+    ],
+    ['new chat', '', null, [['', null, 'open']]],
+    ...['../../media/x', 'threads/../..?', 'not-a-uuid'].map((value) => [
+      'invalid thread: ' + value,
+      '?thread=' + encodeURIComponent(value),
+      null,
+      [],
+    ]),
+  ]
+  for (const [name, search, threadId, expectedTurns] of cases) {
+    await t.test(name, async () => {
+      const fetched = []
+      const { app, context } = makeApp(async (url) => {
+        fetched.push(url)
+        return { ok: true, json: async () => ({ id, items: [] }) }
+      })
+      context.window.location = { pathname: '/chat/', search, hash: '' }
+      let replaced
+      context.window.history = {
+        replaceState(_state, _title, url) {
+          replaced = url
+        },
+      }
+      const turns = []
+      app.sendMessage = async (...args) => turns.push(args)
+      app.openInitialConversation()
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.deepEqual(
+        fetched,
+        threadId ? ['/api/agents/assistant/threads/' + id + '/'] : []
+      )
+      assert.equal(app.threadId, threadId)
+      assert.deepEqual(turns, expectedTurns)
+      assert.equal(replaced, '/chat/')
+    })
   }
-})
-
-test('an explicit question takes precedence over an opening and consumes both parameters', () => {
-  const { app, context, fetched, replacedUrl } = makeAppWithThreadParam('saved')
-  context.window.location.search += '&q=Help'
-  const turns = []
-  app.sendMessage = async (...args) => turns.push(args)
-  app.openInitialConversation()
-  assert.deepEqual(turns, [['Help', null]])
-  assert.deepEqual(fetched, [])
-  assert.equal(replacedUrl(), '/chat/')
-})
-
-test('entering chat without a query starts an opening', () => {
-  const { app, context } = makeAppWithThreadParam('')
-  context.window.location.search = ''
-  const turns = []
-  app.sendMessage = async (...args) => turns.push(args)
-  app.openInitialConversation()
-  assert.deepEqual(turns, [['', null, 'open']])
 })
 
 test('sending is blocked until the opened thread has loaded', async () => {

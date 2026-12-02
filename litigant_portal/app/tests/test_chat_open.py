@@ -56,7 +56,7 @@ def opening(monkeypatch):
     return identity, completion, description, run
 
 
-def test_new_opening_stores_only_assistant_and_defers_title(opening):
+def test_greeting_then_user_reply_preserves_history_and_defers_title(opening):
     identity, completion, description, run = opening
     events = run()
     assert events[-1]["type"] == "done"
@@ -71,6 +71,27 @@ def test_new_opening_stores_only_assistant_and_defers_title(opening):
     assert "tools" not in args
     assert "Application event" in args["messages"][-1]["content"]
     description.assert_not_called()
+
+    thread = ChatThread.objects.get(identity=identity)
+    completion.return_value = iter([_chunk(content="How can I help?")])
+    response = chat_engine.chat_stream(
+        identity=identity,
+        message="Help",
+        thread_id=str(thread.id),
+        agent_class=LitigantAssistant,
+        thread_type="user_chat",
+        model="test-model",
+    )
+    list(response.streaming_content)
+    messages = completion.call_args.kwargs["messages"]
+    assert messages[1]["role"] == "user"
+    assert "Application event" in messages[1]["content"]
+    assert messages[2] == {"role": "assistant", "content": "Welcome."}
+    assert messages[-1] == {"role": "user", "content": "Help"}
+    assert thread.messages.filter(data__role="user").count() == 1
+    assert "Conversation opening" not in messages[0]["content"]
+    assert completion.call_args.kwargs["tools"]
+    description.assert_called_once()
 
 
 def test_resume_timing_uses_last_visible_message_not_internal_records(
@@ -131,7 +152,7 @@ def test_opening_rejects_unrequested_tool_execution(opening, monkeypatch):
     assert not ChatMessage.objects.exists()
 
 
-def test_resume_reads_tool_history_without_enabling_tools(opening):
+def test_opening_reads_tool_history_without_enabling_tools(opening):
     identity, completion, _, run = opening
     thread = ChatThread.objects.create(identity=identity)
     call = {
@@ -216,33 +237,6 @@ def test_opening_request_is_accepted_by_the_http_endpoint(
     list(response.streaming_content)
     completion.assert_called_once()
     assert not ChatMessage.objects.filter(data__role="user").exists()
-
-
-def test_first_user_reply_after_greeting_keeps_history_provider_compatible(
-    opening,
-):
-    identity, completion, description, run = opening
-    run()
-    thread = ChatThread.objects.get(identity=identity)
-    completion.return_value = iter([_chunk(content="How can I help?")])
-    response = chat_engine.chat_stream(
-        identity=identity,
-        message="Help",
-        thread_id=str(thread.id),
-        agent_class=LitigantAssistant,
-        thread_type="user_chat",
-        model="test-model",
-    )
-    list(response.streaming_content)
-    messages = completion.call_args.kwargs["messages"]
-    assert messages[1]["role"] == "user"
-    assert "Application event" in messages[1]["content"]
-    assert messages[2] == {"role": "assistant", "content": "Welcome."}
-    assert messages[-1] == {"role": "user", "content": "Help"}
-    assert thread.messages.filter(data__role="user").count() == 1
-    assert "Conversation opening" not in messages[0]["content"]
-    assert completion.call_args.kwargs["tools"]
-    description.assert_called_once()
 
 
 def test_failed_opening_preserves_conversation_without_inventing_a_message(
