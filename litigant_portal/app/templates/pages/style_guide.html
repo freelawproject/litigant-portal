@@ -892,8 +892,9 @@
             forms.
           </p>
           <p class="text-greyscale-600 mb-6">
-            Guided questions use <code>flow-answer</code> with the same input
-            and select atoms. Saved private answers start behind dots and an
+            Guided questions compose <code>form-field</code> through its
+            <code>control</code> slot, keeping labels, help, and errors shared.
+            Saved private answers start behind dots and an
             eye icon. Revealing makes the field editable; the check button
             saves only that answer and turns green for two seconds before
             masking it again. Erasing the revealed value clears it on save.
@@ -906,6 +907,16 @@
             <c-molecules.form-field label="With error" type="text" name="error_demo" id="demo_error" value="Bad value" :errors="['This field is required']" />
             <c-molecules.form-field label="Number, any step" type="number" name="number_demo" id="demo_number" value="2.5" step="any" help_text="step=&quot;any&quot; lets the browser accept decimals" />
             <c-molecules.form-field label="Sign-in code" type="text" name="code_demo" id="demo_code" inputmode="numeric" autocomplete="one-time-code" help_text="inputmode=&quot;numeric&quot; opens the number keyboard on a phone" />
+            {% with control_id="demo_custom" %}
+            <c-molecules.form-field label="Custom control" id="{{ control_id }}" help_text="The field owns this help text and the label above.">
+              <c-slot name="control">
+                <c-atoms.select name="custom_demo" id="{{ control_id }}" aria_describedby="{{ control_id }}-help">
+                  <option value="">Select an option</option>
+                  <option value="example">Example</option>
+                </c-atoms.select>
+              </c-slot>
+            </c-molecules.form-field>
+            {% endwith %}
           </div>
           <h4 class="mt-8">Props</h4>
           <div class="bg-greyscale-100 rounded-xl p-4 my-3">
@@ -925,9 +936,17 @@
               <span class="p-2.5 md:w-48 md:min-w-48 font-medium"><code>help_text</code></span>
               <span class="p-2.5">Optional helper text below input</span>
             </div>
-            <div class="flex flex-col md:flex-row">
+            <div class="flex flex-col md:flex-row border-b border-greyscale-200">
               <span class="p-2.5 md:w-48 md:min-w-48 font-medium"><code>:errors</code></span>
               <span class="p-2.5">Error list (shows first error)</span>
+            </div>
+            <div class="flex flex-col md:flex-row border-b border-greyscale-200">
+              <span class="p-2.5 md:w-48 md:min-w-48 font-medium"><code>control</code> slot</span>
+              <span class="p-2.5">Optional replacement for the input. Use input/select atoms with the field's ID, error state, and help/error references (<code>id-help</code> and <code>id-error</code>).</span>
+            </div>
+            <div class="flex flex-col md:flex-row">
+              <span class="p-2.5 md:w-48 md:min-w-48 font-medium">Input attributes</span>
+              <span class="p-2.5">Extra attributes, including min/max constraints and Alpine bindings, pass to the default input. With a custom control slot, put them on that control.</span>
             </div>
           </div>
         </section>

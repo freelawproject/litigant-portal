@@ -1,6 +1,6 @@
 // Older shared links contain only a fragment, which the server cannot read.
 // Keep navigation on the same page and let the server check applicability.
-function topicFlowSectionUrl(href) {
+function topicFlowSectionUrl(href, components) {
   const url = new URL(href)
   if (url.searchParams.has('component') || !url.hash) return null
   let component
@@ -9,13 +9,15 @@ function topicFlowSectionUrl(href) {
   } catch {
     return null
   }
-  if (!component) return null
+  if (!component || !components.includes(component)) return null
   url.searchParams.set('component', component)
   return url.href
 }
 
 function openTopicFlowSection() {
-  const url = topicFlowSectionUrl(window.location.href)
+  const components =
+    document.querySelector('[data-topic-flow]')?.dataset.flowComponents || ''
+  const url = topicFlowSectionUrl(window.location.href, components.split(' '))
   if (url) window.location.replace(url)
 }
 
@@ -97,7 +99,6 @@ function restoreTopicFlowDrafts(next) {
         const option = next.createElement('option')
         option.value = value
         option.textContent = gettext('No longer available:') + ' ' + value
-        option.disabled = true
         field.append(option)
       }
       field.value = value
@@ -206,7 +207,7 @@ async function submitTopicFlowSection(event) {
     restoreTopicFlowDrafts(next)
     for (const selector of selectors)
       document.querySelector(selector).replaceWith(next.querySelector(selector))
-    const focus =
+    let focus =
       (keepFocus && document.getElementById(active.id)) ||
       nextRoot.querySelector('[aria-invalid="true"]') ||
       (confirmedField &&
@@ -218,6 +219,9 @@ async function submitTopicFlowSection(event) {
           )) ||
       nextRoot.querySelector('h2') ||
       document.getElementById('main-content')
+    // A masked invalid answer's error is outside its closed disclosure.
+    focus =
+      focus.closest('details:not([open])')?.querySelector('summary') || focus
     if (/^(H2|MAIN)$/.test(focus.tagName)) focus.tabIndex = -1
     focus.focus()
     if (caret && typeof focus.selectionStart === 'number')

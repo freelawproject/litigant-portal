@@ -15,6 +15,11 @@ function setup(href) {
   const context = {
     URL,
     gettext: (text) => text,
+    document: {
+      querySelector: () => ({
+        dataset: { flowComponents: 'your_information_privacy interview-1' },
+      }),
+    },
     window: {
       location: { href, replace: (url) => replacements.push(url) },
       addEventListener: (name, callback) => {
@@ -38,25 +43,34 @@ test('legacy section links use replacing navigation and preserve other parameter
   )
 })
 
-test('explicit sections, plain entry and malformed fragments do not redirect', () => {
-  for (const suffix of ['', '#', '?component=packet#overview', '#%zz']) {
+test('only known section fragments redirect on entry or a hash change', () => {
+  for (const suffix of [
+    '',
+    '#',
+    '?component=packet#overview',
+    '#%zz',
+    '#main-content',
+    '#other-page-anchor',
+    '#https%3A%2F%2Fevil.test',
+  ]) {
     const { events, replacements } = setup(
       `https://portal.test/t/flow/${suffix}`
     )
     events.DOMContentLoaded()
+    events.hashchange()
     assert.equal(replacements.length, 0)
   }
 })
 
-test('hash changes use the same translation without allowing an external target', () => {
+test('hash changes translate encoded known sections', () => {
   const { events, replacements } = setup(
-    'https://portal.test/t/flow/#https%3A%2F%2Fevil.test'
+    'https://portal.test/t/flow/#interview%2D1'
   )
   events.hashchange()
   const target = new URL(replacements[0])
   assert.equal(target.origin, 'https://portal.test')
   assert.equal(target.pathname, '/t/flow/')
-  assert.equal(target.searchParams.get('component'), 'https://evil.test')
+  assert.equal(target.searchParams.get('component'), 'interview-1')
 })
 
 // These small form fixtures exercise draft selection and freshness metadata.
@@ -250,7 +264,7 @@ test('a removed choice is shown safely as unavailable instead of silently erasin
   context.restoreTopicFlowDrafts(draftPage([next], { choice: 'choice' }))
   assert.equal(next.elements[0].value, '<old>')
   assert.equal(options[1].textContent, 'No longer available: <old>')
-  assert.equal(options[1].disabled, true)
+  assert.notEqual(options[1].disabled, true)
 })
 
 // Only the submission boundary is faked here: a named "action" control

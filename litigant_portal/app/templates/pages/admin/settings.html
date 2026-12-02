@@ -148,9 +148,11 @@
     <div class="border-t border-greyscale-200 pt-4">
       <h4 class="text-sm font-semibold text-greyscale-900">{% trans "Projection" %}</h4>
     </div>
-    <div>
-      <label for="site-chat-projection-limit" class="block text-sm font-medium text-greyscale-700 mb-1">{% trans "Chat next components" %}</label>
-      <c-atoms.input id="site-chat-projection-limit"
+    {% trans "Chat next components" as chat_projection_label %}
+    {% trans "Maximum unfinished components offered to the chat assistant as next steps. A component can contain several questions." as chat_projection_help %}
+    <c-molecules.form-field id="site-chat-projection-limit"
+                     label="{{ chat_projection_label }}"
+                     help_text="{{ chat_projection_help }}"
                      type="number"
                      min="1"
                      max="2147483647"
@@ -158,13 +160,12 @@
                      :required="True"
                      data-field="siteChatProjectionLimit"
                      x-bind:value="siteChatProjectionLimit"
-                     x-on:input="updateSiteField"
-                     aria_describedby="site-chat-projection-limit-help" />
-      <p id="site-chat-projection-limit-help" class="mt-1 text-xs text-greyscale-500">{% trans "Maximum unfinished components offered to the chat assistant as next steps. A component can contain several questions." %}</p>
-    </div>
-    <div>
-      <label for="site-guided-projection-limit" class="block text-sm font-medium text-greyscale-700 mb-1">{% trans "Guided next components" %}</label>
-      <c-atoms.input id="site-guided-projection-limit"
+                     x-on:input="updateSiteField" />
+    {% trans "Guided next components" as guided_projection_label %}
+    {% trans "Maximum unfinished sections shown when opening a guide. Links to a specific section still show only that section. Each section saves separately." as guided_projection_help %}
+    <c-molecules.form-field id="site-guided-projection-limit"
+                     label="{{ guided_projection_label }}"
+                     help_text="{{ guided_projection_help }}"
                      type="number"
                      min="1"
                      max="2147483647"
@@ -172,10 +173,7 @@
                      :required="True"
                      data-field="siteGuidedProjectionLimit"
                      x-bind:value="siteGuidedProjectionLimit"
-                     x-on:input="updateSiteField"
-                     aria_describedby="site-guided-projection-limit-help" />
-      <p id="site-guided-projection-limit-help" class="mt-1 text-xs text-greyscale-500">{% trans "Maximum unfinished sections shown when opening a guide. Links to a specific section still show only that section. Each section saves separately." %}</p>
-    </div>
+                     x-on:input="updateSiteField" />
     <div class="flex items-center gap-2">
       <button type="submit"
               class="rounded-lg bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700 cursor-pointer transition-colors">

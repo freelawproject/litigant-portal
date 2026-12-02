@@ -438,6 +438,16 @@ def test_page_selects_one_component_and_links_to_all_applicable_sections(
     revisited = client.get(URL, {"component": "overview"})
     assert _section_ids(revisited.content.decode()) == ["overview"]
     assert "Read this first." in revisited.content.decode()
+    TopicFlow.objects.get(slug=ROLE).sections.filter(key="overview").update(
+        when={"variable": "licensed", "value": True}
+    )
+    page = client.get(URL)
+    assert f'data-flow-components="{" ".join(ANCHORS)}"' in _flat(page)
+    assert "overview" not in {
+        link["anchor"] for link in page.context["section_links"]
+    }
+    redirected = client.get(URL, {"component": "overview"}, follow=True)
+    assert redirected.redirect_chain == [(f"{URL}?component=fees#fees", 302)]
 
 
 @pytest.mark.postgres
@@ -1094,6 +1104,74 @@ def test_choice_field_renders_option_values_and_labels(client, synced):
     flat = _flat(client.get(URL, {"component": "interview-2"}))
     assert _has_option(flat, "dog", "Dog")
     assert _has_option(flat, "cat", "Cat")
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("required", "reviewed", "replacement"),
+    [(True, False, "cat"), (True, True, ""), (False, False, "")],
+    ids=["correct", "clear-required", "clear-optional"],
+)
+def test_retired_private_choice_survives_until_corrected_or_cleared(
+    client, synced, required, reviewed, replacement
+):
+    Variable.objects.filter(name="pet_kind").update(
+        is_private=True, required=required
+    )
+    _store(
+        client, "pet_kind", "dog", reviewed=reviewed, evidence={"quote": "dog"}
+    )
+    before = VariableAnswer.objects.get(variable__name="pet_kind")
+    Variable.objects.filter(name="pet_kind").update(
+        choices=[{"value": "cat", "label": "Cat"}]
+    )
+    page = client.get(URL, {"component": "interview-2"})
+    flat = _flat(page)
+    option = re.search(r'<option value="dog"([^>]*)>', flat)
+    assert option is not None
+    assert "selected" in option[1] and "disabled" not in option[1]
+    assert "open" not in _saved_disclosure(flat, "pet_kind")[0]
+    response = client.post(
+        URL,
+        {
+            **_form_data(page),
+            "action": "save",
+            "pet_kind": "dog",
+            "pet_count": "2",
+        },
+    )
+    assert response.status_code == 200
+    after = VariableAnswer.objects.get(pk=before.pk)
+    assert (after.value, after.reviewed, after.updated_at, after.evidence) == (
+        before.value,
+        before.reviewed,
+        before.updated_at,
+        before.evidence,
+    )
+    assert _rows()["pet_count"] == (2, True)
+    assert not FlowViewState.objects.exists()
+    flat = _flat(response)
+    assert 'aria-invalid="true"' in _field_tag(flat, "pet_kind")
+    attrs, body = _saved_disclosure(flat, "pet_kind")
+    assert "open" not in attrs
+    assert 'aria-describedby="pet_kind-error"' in body
+    assert 'id="pet_kind-error"' in flat and 'id="pet_kind-error"' not in body
+    assert '<label for="pet_kind" id="pet_kind-label"' in flat
+    assert 'data-flow-drafts=""' in flat
+    retry = client.post(
+        URL,
+        {**_form_data(response), "action": "save", "pet_kind": replacement},
+        follow=True,
+    )
+    assert retry.status_code == 200
+    assert _rows()["pet_kind"] == (replacement or None, True)
+    current = flow_state(
+        identity=after.identity,
+        flow=TopicFlow.objects.get(slug=ROLE),
+        limit=100,
+    )
+    unfinished = {c.component_id for c in current.projection.candidates}
+    assert ("interview-2" in unfinished) is (required and not replacement)
 
 
 @pytest.mark.postgres
@@ -2167,9 +2245,7 @@ def test_an_error_on_a_field_the_same_save_hides_is_dropped_not_lost(
 def test_post_choice_outside_list_is_rejected_not_stored(client, synced):
     response = _post(client, "interview-2", {**PET_PAGE, "pet_kind": "bird"})
     assert response.status_code == 200
-    assert (
-        '<option value="bird" selected disabled>' in response.content.decode()
-    )
+    assert '<option value="bird" selected>' in response.content.decode()
     assert "pet_kind" not in _values()
 
 

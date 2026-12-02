@@ -6,6 +6,7 @@ subtle case — invalidation is deferred to commit, so the cache stays warm
 inside an open transaction and is dropped only once it lands.
 """
 
+import re
 import uuid
 from importlib import import_module
 from io import StringIO
@@ -188,6 +189,28 @@ class SiteAdminSettingsTests(TestCase):
 
     def setUp(self):
         self.client.force_login(self.user)
+
+    def test_projection_fields_keep_constraints_and_alpine_bindings(self):
+        html = self.client.get("/admin/").content.decode()
+        for kind in ("chat", "guided"):
+            field_id = f"site-{kind}-projection-limit"
+            binding = f"site{kind.title()}ProjectionLimit"
+            control = re.search(rf'<input\b[^>]*id="{field_id}"[^>]*>', html)
+            self.assertIsNotNone(control)
+            for attribute in (
+                'type="number"',
+                'min="1"',
+                'max="2147483647"',
+                'step="1"',
+                "required",
+                f'data-field="{binding}"',
+                f'x-bind:value="{binding}"',
+                'x-on:input="updateSiteField"',
+                f'aria-describedby="{field_id}-help"',
+            ):
+                self.assertIn(attribute, control[0])
+            self.assertIn(f'<label for="{field_id}"', html)
+            self.assertIn(f'id="{field_id}-help"', html)
 
     def test_projection_limits_round_trip_independently(self):
         initial = self.client.get("/api/admin/site/").json()

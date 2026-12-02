@@ -304,11 +304,6 @@ def _render_flow_page(
             can_continue=component.can_continue,
             as_of=as_of.isoformat(),
             view_mode=view_mode,
-            draft_names=" ".join(
-                name
-                for name in component.variables
-                if section.anchor_id == selected and name in drafts
-            ),
         )
     visible = [c.component_id for c in projection.candidates]
     if retained and view_mode == "flow":
@@ -338,16 +333,19 @@ def _render_flow_page(
             name = question["id"]
             question["revealed"] = name in revealed_fields
             if section.anchor_id == selected and name in drafts:
+                question["revealed"] |= (
+                    not question["saved"] or drafts[name] != question["value"]
+                )
                 question["value"] = drafts[name]
-                question["revealed"] = True
-                if (
-                    question["type"] in {"choice", "boolean"}
-                    and drafts[name]
-                    and not any(
-                        c["value"] == drafts[name] for c in question["choices"]
-                    )
-                ):
-                    question["unavailable_choice"] = drafts[name]
+            if (
+                question["type"] in {"choice", "boolean"}
+                and question["value"]
+                and not any(
+                    c["value"] == question["value"]
+                    for c in question["choices"]
+                )
+            ):
+                question["unavailable_choice"] = question["value"]
             answer = unreviewed.get(question["id"])
             if answer is None or answer.variable.is_private:
                 continue
@@ -361,6 +359,13 @@ def _render_flow_page(
                 question["help_text"] = (
                     f"{question['help_text']} {prefix} {evidence['quote']}"
                 ).strip()
+        section.context["draft_names"] = " ".join(
+            q["id"]
+            for q in section.context.get("questions", ())
+            if section.anchor_id == selected
+            and q["id"] in drafts
+            and q["revealed"]
+        )
     return render(
         request,
         "pages/topic_flow.html",
@@ -369,6 +374,9 @@ def _render_flow_page(
             "rendered_sections": shown,
             "view_mode": view_mode,
             "confirmed_field": confirmed_field,
+            "flow_components": " ".join(
+                c.id for c in current.rules.components
+            ),
             "section_links": [
                 {
                     "anchor": section.anchor_id,

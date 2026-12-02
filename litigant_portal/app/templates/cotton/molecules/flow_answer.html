@@ -4,42 +4,43 @@
 {% blocktrans with label=q.label asvar show_label %}Show {{ label }}{% endblocktrans %}
 {% blocktrans with label=q.label asvar confirm_label %}Save and confirm {{ label }}{% endblocktrans %}
 <div data-flow-field="{{ q.id }}">
-  <label for="{{ q.id }}" id="{{ q.id }}-label" class="block text-sm font-medium text-greyscale-700 mb-1.5">{{ q.label }}</label>
   <input type="hidden" name="as_of__{{ q.id }}" value="{{ as_of }}">
-  {% if q.saved %}
-  <details data-saved-answer {% if q.revealed %}open{% endif %}>
-    <summary aria-label="{{ show_label }}" aria-controls="{{ q.id }}" class="flex items-center gap-2 list-none cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-primary-600">
-      <span class="min-w-0 flex-1 rounded-lg border border-greyscale-300 bg-white px-4 py-3 text-greyscale-900">
-        <span aria-hidden="true">••••••</span>
-        <span class="sr-only">{% trans "Hidden for your privacy" %}</span>
-      </span>
-      <span class="p-2.5 text-greyscale-700"><c-atoms.icon name="eye" class="w-5 h-5" /></span>
-    </summary>
-  {% endif %}
-  <div class="flex items-start gap-2">
-    <div class="min-w-0 flex-1">
-      {% if q.type == "choice" or q.type == "boolean" %}
-      <c-atoms.select name="{{ q.id }}" id="{{ q.id }}" :required="q.required" :autofocus="q.autofocus" error="{{ q.errors|yesno:'true,' }}" aria-labelledby="{{ q.id }}-label" aria_describedby="{% if q.help_text %}{{ q.id }}-help{% endif %}{% if q.help_text and q.errors %} {% endif %}{% if q.errors %}{{ q.id }}-error{% endif %}">
-        <option value="">{% trans "Select…" %}</option>
-        {% if q.unavailable_choice %}
-        <option value="{{ q.unavailable_choice }}" selected disabled>{% trans "No longer available:" %} {{ q.unavailable_choice }}</option>
-        {% endif %}
-        {% for choice in q.choices %}
-        <option value="{{ choice.value }}" {% if choice.value == q.value %}selected{% endif %}>{{ choice.label }}</option>
-        {% endfor %}
-      </c-atoms.select>
-      {% else %}
-      <c-atoms.input name="{{ q.id }}" id="{{ q.id }}" type="{{ q.type }}" value="{{ q.value }}" step="{{ q.step }}" autocomplete="off" :required="q.required" :autofocus="q.autofocus" error="{{ q.errors|yesno:'true,' }}" aria-labelledby="{{ q.id }}-label" aria_describedby="{% if q.help_text %}{{ q.id }}-help{% endif %}{% if q.help_text and q.errors %} {% endif %}{% if q.errors %}{{ q.id }}-error{% endif %}" />
+  <c-molecules.form-field label="{{ q.label }}" id="{{ q.id }}" help_text="{{ q.help_text }}" :errors="q.errors">
+    <c-slot name="control">
+      {% if q.saved %}
+      <details data-saved-answer {% if q.revealed %}open{% endif %}>
+        <summary aria-label="{{ show_label }}" aria-controls="{{ q.id }}" {% if q.errors %}aria-describedby="{{ q.id }}-error"{% endif %} class="flex items-center gap-2 list-none cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-primary-600">
+          <span class="min-w-0 flex-1 rounded-lg border border-greyscale-300 bg-white px-4 py-3 text-greyscale-900">
+            <span aria-hidden="true">••••••</span>
+            <span class="sr-only">{% trans "Hidden for your privacy" %}</span>
+          </span>
+          <span class="p-2.5 text-greyscale-700"><c-atoms.icon name="eye" class="w-5 h-5" /></span>
+        </summary>
       {% endif %}
-    </div>
-    {% if q.saved %}
-    <c-atoms.button type="submit" name="confirm_field" value="{{ q.id }}" formnovalidate variant="ghost" size="icon" aria_label="{{ confirm_label }}" data-answer-confirm>
-      <span class="border-2 rounded border-current"><c-atoms.icon name="check" class="w-4 h-4" /></span>
-    </c-atoms.button>
-    {% endif %}
-  </div>
-  {% if q.saved %}</details>{% endif %}
-  {% if q.help_text %}<p id="{{ q.id }}-help" class="mt-1 text-xs text-greyscale-500">{{ q.help_text }}</p>{% endif %}
-  {% if q.errors %}<p id="{{ q.id }}-error" class="mt-1 text-sm text-red-600">{{ q.errors.0 }}</p>{% endif %}
+      <div class="flex items-start gap-2">
+        <div class="min-w-0 flex-1">
+          {% if q.type == "choice" or q.type == "boolean" %}
+          <c-atoms.select name="{{ q.id }}" id="{{ q.id }}" :required="q.required" :autofocus="q.autofocus" error="{{ q.errors|yesno:'true,' }}" aria-labelledby="{{ q.id }}-label" aria_describedby="{% if q.help_text %}{{ q.id }}-help{% endif %}{% if q.help_text and q.errors %} {% endif %}{% if q.errors %}{{ q.id }}-error{% endif %}">
+            <option value="">{% trans "Select…" %}</option>
+            {% if q.unavailable_choice %}
+            <option value="{{ q.unavailable_choice }}" selected>{% trans "No longer available:" %} {{ q.unavailable_choice }}</option>
+            {% endif %}
+            {% for choice in q.choices %}
+            <option value="{{ choice.value }}" {% if choice.value == q.value %}selected{% endif %}>{{ choice.label }}</option>
+            {% endfor %}
+          </c-atoms.select>
+          {% else %}
+          <c-atoms.input name="{{ q.id }}" id="{{ q.id }}" type="{{ q.type }}" value="{{ q.value }}" step="{{ q.step }}" autocomplete="off" :required="q.required" :autofocus="q.autofocus" error="{{ q.errors|yesno:'true,' }}" aria-labelledby="{{ q.id }}-label" aria_describedby="{% if q.help_text %}{{ q.id }}-help{% endif %}{% if q.help_text and q.errors %} {% endif %}{% if q.errors %}{{ q.id }}-error{% endif %}" />
+          {% endif %}
+        </div>
+        {% if q.saved %}
+        <c-atoms.button type="submit" name="confirm_field" value="{{ q.id }}" formnovalidate variant="ghost" size="icon" aria_label="{{ confirm_label }}" data-answer-confirm>
+          <span class="border-2 rounded border-current"><c-atoms.icon name="check" class="w-4 h-4" /></span>
+        </c-atoms.button>
+        {% endif %}
+      </div>
+      {% if q.saved %}</details>{% endif %}
+    </c-slot>
+  </c-molecules.form-field>
 </div>
 {% endwith %}
