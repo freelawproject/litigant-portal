@@ -37,6 +37,9 @@ function makeApp(
       querySelector() {
         return null
       },
+      getElementById() {
+        return null
+      },
     },
     Alpine: {
       data(name, factory) {
@@ -281,6 +284,8 @@ test('review warnings survive streaming, reload and copying without changing ans
     assert.equal(app.messages[0].reviewWarning, warning)
     app.activeStream = null
     app.streaming = false
+    app.threadId = null
+    app.sendMessage = async () => {}
     await app.openThread('thread-id')
     assert.equal(app.messages[0].content, content)
     assert.equal(app.messages[0].reviewWarning, warning)
@@ -304,7 +309,7 @@ function makeAppWithThreadParam(value) {
   })
   context.window.location = {
     pathname: '/chat/',
-    search: '?thread=' + encodeURIComponent(value) + '&q=hello',
+    search: '?thread=' + encodeURIComponent(value),
     hash: '',
   }
   let replaced
@@ -313,28 +318,51 @@ function makeAppWithThreadParam(value) {
       replaced = url
     },
   }
-  return { app, fetched, replacedUrl: () => replaced }
+  return { app, context, fetched, replacedUrl: () => replaced }
 }
 
 test('a UUID ?thread= opens that thread and leaves the URL', async () => {
   const id = '123e4567-e89b-12d3-a456-426614174000'
   const { app, fetched, replacedUrl } = makeAppWithThreadParam(id)
-  app.consumeQueryThread()
+  const openings = []
+  app.sendMessage = async (...args) => openings.push(args)
+  app.openInitialConversation()
   await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(fetched, ['/api/agents/assistant/threads/' + id + '/'])
   assert.equal(app.threadId, id)
-  assert.equal(replacedUrl(), '/chat/?q=hello')
+  assert.equal(replacedUrl(), '/chat/')
+  assert.deepEqual(openings, [['', id, 'open']])
 })
 
 test('a non-UUID ?thread= makes no fetch and still leaves the URL', async () => {
   for (const value of ['../../media/x', 'threads/../..?', 'not-a-uuid']) {
     const { app, fetched, replacedUrl } = makeAppWithThreadParam(value)
-    app.consumeQueryThread()
+    app.openInitialConversation()
     await new Promise((resolve) => setImmediate(resolve))
     assert.deepEqual(fetched, [])
     assert.equal(app.threadId, null)
-    assert.equal(replacedUrl(), '/chat/?q=hello')
+    assert.equal(replacedUrl(), '/chat/')
   }
+})
+
+test('an explicit question takes precedence over an opening and consumes both parameters', () => {
+  const { app, context, fetched, replacedUrl } = makeAppWithThreadParam('saved')
+  context.window.location.search += '&q=Help'
+  const turns = []
+  app.sendMessage = async (...args) => turns.push(args)
+  app.openInitialConversation()
+  assert.deepEqual(turns, [['Help', null]])
+  assert.deepEqual(fetched, [])
+  assert.equal(replacedUrl(), '/chat/')
+})
+
+test('entering chat without a query starts an opening', () => {
+  const { app, context } = makeAppWithThreadParam('')
+  context.window.location.search = ''
+  const turns = []
+  app.sendMessage = async (...args) => turns.push(args)
+  app.openInitialConversation()
+  assert.deepEqual(turns, [['', null, 'open']])
 })
 
 test('sending is blocked until the opened thread has loaded', async () => {
@@ -365,15 +393,125 @@ test('sending is blocked until the opened thread has loaded', async () => {
   assert.equal(app.loadingThread, false)
   assert.equal(app.sendDisabled, false)
   app.send()
-  assert.deepEqual(sent, [['hello', id]])
+  assert.deepEqual(sent, [
+    ['', id],
+    ['hello', id],
+  ])
 })
 
 test('a failed thread load still releases the send guard', async () => {
   const { app } = makeApp(async () => ({ ok: false, status: 500 }))
+  const turns = []
+  app.sendMessage = async (...args) => turns.push(args)
   await app.openThread('123e4567-e89b-12d3-a456-426614174000')
+  assert.equal(turns.length, 0)
+  assert.match(app.messages.at(-1).html, /Unable to load this conversation/)
   assert.equal(app.loadingThread, false)
   app.updateInput({ target: { value: 'hello', style: {} } })
   assert.equal(app.sendDisabled, false)
+})
+
+test('rejoining a live reply cancels a queued opening without fetching history', async () => {
+  const { app } = makeApp()
+  const stream = newStream(app)
+  app.threadId = 'other'
+  app.messages = []
+  app.pendingOpening = { navigationId: app.navigationId, threadId: 'other' }
+  const turns = []
+  app.sendMessage = async (...args) => turns.push(args)
+  await app.openThread(stream.threadId)
+  assert.equal(app.messages, stream.messages)
+  assert.equal(app.pendingOpening, null)
+  assert.equal(turns.length, 0)
+})
+
+test('opening a conversation sends one automatic turn and keeps drafts', async () => {
+  const { app } = makeApp(async () => ({
+    ok: true,
+    json: async () => ({ id: 'saved', items: [] }),
+  }))
+  const turns = []
+  app.sendMessage = async (...args) => turns.push(args)
+  await app.openThread('saved')
+  app.input = 'A draft'
+  await app.openThread('saved')
+  assert.equal(turns.length, 1)
+  assert.deepEqual(turns[0], ['', 'saved', 'open'])
+  assert.equal(app.input, 'A draft')
+})
+
+test('new chat opens automatically but a running reply queues only the latest visit', async () => {
+  const { app } = makeApp(async (url) => ({
+    ok: true,
+    json: async () => ({
+      id: url.includes('/first/') ? 'first' : 'last',
+      items: [],
+    }),
+  }))
+  const turns = []
+  app.sendMessage = async (...args) => turns.push(args)
+  newStream(app)
+  app.threadId = 'thread-id'
+  app.newChat()
+  await app.openThread('first')
+  await app.openThread('last')
+  assert.equal(turns.length, 0)
+  app.streaming = false
+  app.activeStream = null
+  app.startPendingOpening()
+  assert.deepEqual(turns, [['', 'last', 'open']])
+  app.newChat()
+  assert.deepEqual(turns.at(-1), ['', null, 'open'])
+})
+
+test('late history cannot replace a newer selection or start its opening', async () => {
+  let finishFirst
+  const { app } = makeApp((url) => {
+    const id = url.includes('/first/') ? 'first' : 'last'
+    const response = { ok: true, json: async () => ({ id, items: [] }) }
+    return id === 'first'
+      ? new Promise((resolve) => {
+          finishFirst = () => resolve(response)
+        })
+      : Promise.resolve(response)
+  })
+  const turns = []
+  app.sendMessage = async (...args) => turns.push(args)
+  const first = app.openThread('first')
+  await app.openThread('last')
+  finishFirst()
+  await first
+  assert.equal(app.threadId, 'last')
+  assert.deepEqual(turns, [['', 'last', 'open']])
+})
+
+test('automatic streaming posts no user text or attachments and preserves composer', async () => {
+  let posted
+  const { app } = makeApp(async (_url, options) => {
+    posted = options.body
+    return {
+      ok: true,
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(sse('thread', { thread_id: 'opened' }))
+          controller.enqueue(sse('content_delta', { content: 'Welcome.' }))
+          controller.enqueue(sse('done'))
+          controller.close()
+        },
+      }),
+    }
+  })
+  app.input = 'My draft'
+  app.attachments = [{ id: 'attachment' }]
+  app.hasAttachments = true
+  await app.sendMessage('', null, 'open')
+  assert.equal(posted.get('intent'), 'open')
+  assert.equal(posted.has('message'), false)
+  assert.equal(posted.has('attachment_ids'), false)
+  assert.equal(app.messages.length, 1)
+  assert.equal(app.messages[0].role, 'assistant')
+  assert.equal(app.input, 'My draft')
+  assert.equal(app.attachments[0].id, 'attachment')
 })
 
 test('network drop uses the fallback card renderer', async () => {
@@ -869,8 +1007,7 @@ function mountBriefcase(app, context) {
     querySelectorAll: (selector) =>
       selector === '[data-briefcase-facts]' ? [panel] : [],
   }
-  app.consumeQueryThread = () => {}
-  app.consumeQueryMessage = () => {}
+  app.openInitialConversation = () => {}
   app.init()
   return panel
 }

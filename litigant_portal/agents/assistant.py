@@ -169,6 +169,23 @@ Elapsed since previous user message: {elapsed}
 Keep numeric UTC offsets and timezone-conversion details internal; \
 never repeat them to the user."""
 
+OPENING_PROMPT = """\
+## Conversation opening (internal)
+
+{situation}
+Elapsed since last conversation message: {elapsed}
+
+Give a brief, natural opening reply. Acknowledge elapsed time only when \
+useful; do not recite timestamps or force a welcome-back for a short gap. \
+The current facts and flow progress take precedence over old conversation \
+history, including progress made in the guided interface. Do not re-ask \
+known facts or repeat completed steps. If a flow is complete, acknowledge \
+that and offer further help. If no current flow is available, ask what \
+help the person needs without guessing a legal process. Do not list \
+personal facts in a greeting. Tools are unavailable for this opening: \
+do not save facts, confirm answers, select flows, or claim to advance \
+progress. Finish with one useful question or next step."""
+
 FACTS_PROMPT = """\
 ## Facts the user has already provided
 
@@ -220,12 +237,27 @@ def generate_time_prompt(context: TurnTimeContext) -> str:
         if duration is not None
         else "No previous user message in this conversation."
     )
-    return TIME_PROMPT.format(
+    prompt = TIME_PROMPT.format(
         current_time=current_time.isoformat(timespec="seconds"),
         conversion=conversion,
         elapsed=elapsed,
         presentation=presentation,
     )
+    if context.turn_kind != "message":
+        duration = context.elapsed_since_last_message
+        prompt += "\n\n" + OPENING_PROMPT.format(
+            situation=(
+                "Starting a new conversation. Greet the person and ask "
+                "what they need; do not select a flow yet."
+                if context.turn_kind == "start"
+                else "Resuming an existing conversation already in progress. "
+                "Continue from its current state instead of starting over."
+            ),
+            elapsed=str(timedelta(seconds=int(duration.total_seconds())))
+            if duration is not None
+            else "No previous conversation message.",
+        )
+    return prompt
 
 
 def _court_source_marker(key: str) -> str:
@@ -365,7 +397,7 @@ class LitigantAssistant(Agent):
 
         State stores a slug path, not a foreign key, so the flow may have
         been renamed, disabled, or deleted since it was set. The engine
-        runs this once per user message, so a stale path never survives
+        runs this once per turn, so a stale path never survives
         into a turn.
         """
         from litigant_portal.app.services.chat_engine import (

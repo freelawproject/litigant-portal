@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable, Iterator
 from datetime import UTC
 from time import monotonic
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import litellm
@@ -13,6 +13,7 @@ from django.db import transaction
 from django.http import StreamingHttpResponse
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from litigant_portal.agents.base import (
@@ -299,6 +300,7 @@ def _messages_for_llm(
     *,
     attachment_cache: dict,
     capabilities: frozenset[str],
+    allow_tools: bool = True,
 ) -> list[dict[str, Any]]:
     """Prepend the (never-stored) system prompt and project to litellm shape,
     and inject attachment content parts or stubs."""
@@ -308,10 +310,34 @@ def _messages_for_llm(
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt}
     ]
+    if history and history[0].get("role") == "assistant":
+        # An automatic greeting can precede the person's first message.
+        # Preserve a user-first provider history without storing a fake turn.
+        messages.append(
+            {
+                "role": "user",
+                "content": "Application event: the conversation was opened "
+                "before the following assistant reply.",
+            }
+        )
     for i, msg in enumerate(history):
         llm_msg = _to_llm_message(msg)
         if i in hydrated:
             llm_msg["content"] = hydrated[i]
+        # A tools-disabled request cannot replay structured tool blocks on
+        # Bedrock. Retain their meaning as labeled history, not fresh calls.
+        if not allow_tools:
+            if calls := llm_msg.pop("tool_calls", None):
+                llm_msg["content"] = (
+                    f"{llm_msg['content']}\nHistorical tool calls: "
+                    f"{json.dumps(calls)}"
+                )
+            if llm_msg["role"] == "tool":
+                llm_msg = {
+                    "role": "user",
+                    "content": f"Historical {llm_msg['name']} result:\n"
+                    f"{llm_msg['content']}",
+                }
         messages.append(llm_msg)
     return messages
 
@@ -533,8 +559,14 @@ def chat_stream(
     attachment_ids: list[str] | None = None,
     client_timezone: ZoneInfo | None = None,
     client_timezone_invalid: bool = False,
+    intent: Literal["message", "open"] = "message",
 ) -> StreamingHttpResponse:
     """Stream an agent's reply for ``message``, running the tool loop."""
+    if intent not in {"message", "open"} or (
+        intent == "open" and (message or attachment_ids)
+    ):
+        raise ValueError("Invalid chat intent or opening payload")
+    opening = intent == "open"
     thread = (
         chat_thread_get(
             identity=identity, thread_id=thread_id, thread_type=thread_type
@@ -563,26 +595,31 @@ def chat_stream(
 
     agent.prepare_thread(thread_id=thread.id)
 
-    user_data: dict[str, Any] = {"role": "user", "content": message}
-    if attachment_ids:
-        user_data["attachments"] = [str(i) for i in attachment_ids]
-    user_message = chat_message_create(
-        thread_id=thread.id,
-        data=user_data,
-        model=model,
-    )
+    user_message = None
+    current_time = timezone.now().astimezone(UTC)
+    if not opening:
+        user_data: dict[str, Any] = {"role": "user", "content": message}
+        if attachment_ids:
+            user_data["attachments"] = [str(i) for i in attachment_ids]
+        user_message = chat_message_create(
+            thread_id=thread.id,
+            data=user_data,
+            model=model,
+        )
+        current_time = user_message.created_at.astimezone(UTC)
 
     messages = list(chat_message_list(thread=thread, exclude_meta=True))
-    current_time = user_message.created_at.astimezone(UTC)
+    previous_messages = [
+        m
+        for m in reversed(messages)
+        if (user_message is None or m.id != user_message.id)
+        and not m.hidden
+        and m.data.get("role") in {"user", "assistant"}
+        and (m.data.get("content") or m.data.get("attachments"))
+        and m.created_at <= current_time
+    ]
     previous_user_message = next(
-        (
-            m
-            for m in reversed(messages)
-            if m.id != user_message.id
-            and not m.hidden
-            and m.data.get("role") == "user"
-            and m.created_at <= current_time
-        ),
+        (m for m in previous_messages if m.data.get("role") == "user"),
         None,
     )
     time_context = TurnTimeContext(
@@ -593,8 +630,29 @@ def chat_stream(
             else None
         ),
         client_timezone=client_timezone,
+        turn_kind=("resume" if previous_messages else "start")
+        if opening
+        else "message",
+        elapsed_since_last_message=(
+            current_time - previous_messages[0].created_at.astimezone(UTC)
+            if previous_messages
+            else None
+        ),
     )
     history: list[dict[str, Any]] = [dict(m.data) for m in messages]
+    if opening:
+        # Providers require a user turn to elicit a reply. This application
+        # event is transient, not a statement attributed to the person.
+        history.append(
+            {
+                "role": "user",
+                "content": (
+                    "Application event (not a message from the person): the "
+                    "conversation was opened. Give the opening reply described "
+                    "in the current context. Tools are unavailable for this turn."
+                ),
+            }
+        )
 
     def event_stream() -> Iterator[str]:
         thread_event: dict[str, Any] = {
@@ -618,7 +676,7 @@ def chat_stream(
             )
 
             for step in range(MAX_STEPS):
-                tool_schemas = agent.tool_schemas or []
+                tool_schemas = [] if opening else (agent.tool_schemas or [])
                 prompt_artifact = prompt_artifact_get_or_create(
                     system_prompt=system_prompt,
                     tool_schemas=tool_schemas,
@@ -632,6 +690,7 @@ def chat_stream(
                         agent.history_for_model(history),
                         attachment_cache=attachment_cache,
                         capabilities=target.capabilities,
+                        allow_tools=not opening,
                     ),
                     "stream": True,
                     "stream_options": {"include_usage": True},
@@ -705,6 +764,11 @@ def chat_stream(
                     yield _sse(_stream_error_event(thread))
                     yield _sse({"type": "done"})
                     return
+
+                if opening and tool_calls:
+                    raise ValueError(
+                        "Tools are unavailable during chat opening"
+                    )
 
                 assistant_msg: dict[str, Any] = {
                     "role": "assistant",
@@ -876,7 +940,7 @@ def chat_stream(
                         thread_id=thread.id, time_context=time_context
                     )
 
-            if not thread.description:
+            if not opening and not thread.description:
                 try:
                     description = chat_thread_generate_description(
                         thread=thread

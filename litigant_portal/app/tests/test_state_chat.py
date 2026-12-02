@@ -179,8 +179,10 @@ def test_chat_uses_its_limit_and_preserves_it_when_privacy_adds_candidates(
     ]
 
 
+@pytest.mark.parametrize("turn_kind", ["message", "resume"])
 def test_chat_projection_refreshes_applicability_and_masks_private_dates(
     chat_flow,
+    turn_kind,
 ):
     thread, gate, started, public_ids, snapshot = chat_flow
     agent = LitigantAssistant()
@@ -188,6 +190,7 @@ def test_chat_projection_refreshes_applicability_and_masks_private_dates(
         datetime(2026, 11, 26, 1, tzinfo=UTC),
         None,
         ZoneInfo("America/Los_Angeles"),
+        turn_kind=turn_kind,
     )
     snapshot(True)
     prompt = agent.generate_identity_prompt(

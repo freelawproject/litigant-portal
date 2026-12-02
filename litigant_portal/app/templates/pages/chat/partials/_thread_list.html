@@ -23,7 +23,7 @@
       </div>
     </div>
   </template>
-  {% trans "Your chats will show here once you send a message." as empty_threads_text %}
+  {% trans "Your chats will show here." as empty_threads_text %}
   <div x-show="showEmpty" x-cloak>
     <c-molecules.empty-state icon="chat-bubble-left-right" text="{{ empty_threads_text }}" />
   </div>

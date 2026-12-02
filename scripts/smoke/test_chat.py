@@ -18,6 +18,9 @@ POLL_INTERVAL_MS = 250
 def test_chat_streams_reply(page: Page) -> None:
     stream_responses = proxy_stream_responses(page)
     page.goto(CHAT_PATH)
+    opening_response = wait_for_stream_response(page, stream_responses)
+    check_content_delta_streamed(opening_response)
+    stream_responses.clear()
     send_chat_message(page, CHAT_MESSAGE)
     stream_response = wait_for_stream_response(page, stream_responses)
     check_content_delta_streamed(stream_response)

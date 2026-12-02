@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, ClassVar, TypedDict
+from typing import Any, ClassVar, Literal, TypedDict
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
@@ -13,12 +13,14 @@ Field = PydanticField
 @dataclass(frozen=True)
 class TurnTimeContext:
     """
-    UTC timing for one user turn, with an optional presentation timezone.
+    UTC timing for one turn, with an optional presentation timezone.
     """
 
     current_time: datetime
     elapsed_since_previous_user_message: timedelta | None
     client_timezone: ZoneInfo | None = None
+    turn_kind: Literal["message", "start", "resume"] = "message"
+    elapsed_since_last_message: timedelta | None = None
 
 
 class IdentityPromptSnapshot(TypedDict):
@@ -113,8 +115,8 @@ class Agent:
     def prepare_thread(self, *, thread_id) -> None:
         """Reconcile thread state before a turn starts.
 
-        The engine calls this once per user message, after the thread is
-        resolved and before the message is stored or the first model call
+        The engine calls this once per turn, including openings, after the
+        thread is resolved and before the message is stored or the first model call
         is made. Override it to bring state in line with the current
         world.
         """
@@ -137,7 +139,7 @@ class Agent:
         saves the storage snapshot on the assistant message, where it is
         deleted with the thread. This is where the person's stored facts
         and conversation timing belong. Time context stays fixed through
-        tool-driven prompt refreshes within the same user turn.
+        tool-driven prompt refreshes within the same turn.
         """
         return None
 
