@@ -12,12 +12,13 @@
 {% endif %}
 {# Named by the section heading when there is one, so seven interview forms #}
 {# do not read as seven identical entries in a screen reader's form list. #}
-<form method="post" class="space-y-4"{% if heading %} aria-labelledby="{{ anchor_id }}-heading"{% endif %}>
+<form method="post" class="space-y-4" data-flow-action="save" data-flow-drafts="{{ ctx.draft_names }}"{% if heading %} aria-labelledby="{{ anchor_id }}-heading"{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="component" value="{{ anchor_id }}">
   <input type="hidden" name="signature" value="{{ ctx.signature }}">
   <input type="hidden" name="as_of" value="{{ ctx.as_of }}">
   <input type="hidden" name="action" value="save">
+  <input type="hidden" name="view_mode" value="{{ ctx.view_mode }}">
   {% for q in ctx.questions %}
   {% if q.type == "choice" or q.type == "boolean" %}
   <c-molecules.form-field-select
@@ -77,9 +78,10 @@
   <c-atoms.button type="submit" variant="primary">{% trans "Save and continue" %}</c-atoms.button>
 </form>
 {# Separate form ownership keeps Enter in an edit field from confirming. #}
-<form id="{{ anchor_id }}-confirm" method="post" action="{% url 'pages:topic_flow_confirm' %}">
+<form id="{{ anchor_id }}-confirm" method="post" action="{% url 'pages:topic_flow_confirm' %}" data-flow-action="confirm">
   {% csrf_token %}
   <input type="hidden" name="component" value="{{ anchor_id }}">
+  <input type="hidden" name="view_mode" value="{{ ctx.view_mode }}">
   <input type="hidden" name="as_of" value="{{ ctx.as_of }}">
   <input type="hidden" name="court" value="{{ ctx.court }}">
   <input type="hidden" name="topic" value="{{ ctx.topic }}">

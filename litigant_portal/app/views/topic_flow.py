@@ -65,6 +65,11 @@ def topic_flow(request, court, topic, role):
         if request.method == "POST"
         else request.GET.get("component", "")
     )
+    view_mode = "section" if selected else "flow"
+    if request.method == "POST":
+        view_mode = request.POST.get("view_mode", "section")
+    if view_mode not in {"flow", "section"}:
+        return HttpResponseBadRequest(_("Choose a guide view."))
     component = next(
         (c for c in current.projection.components if c.id == selected), None
     )
@@ -133,7 +138,6 @@ def topic_flow(request, court, topic, role):
                     "Answer and confirm the required questions before continuing."
                 ),
             )
-            return _section_redirect(flow, selected)
         if result.status == "stale":
             messages.info(
                 request,
@@ -168,7 +172,10 @@ def topic_flow(request, court, topic, role):
                 result.revealed_names,
             )
         if result.status == "accepted":
-            return _section_redirect(flow, result.next_component_id)
+            return _section_redirect(
+                flow,
+                result.next_component_id if view_mode == "section" else None,
+            )
         errors = {name: errors[name] for name in result.invalid_names}
         drafts = {
             name: value
@@ -177,7 +184,15 @@ def topic_flow(request, court, topic, role):
         }
         cleared = {name for name in drafts if f"{name}__clear" in request.POST}
     return _render_flow_page(
-        request, flow, current, selected, errors, as_of, drafts, cleared
+        request,
+        flow,
+        current,
+        selected,
+        errors,
+        as_of,
+        drafts,
+        cleared,
+        view_mode,
     )
 
 
@@ -234,10 +249,10 @@ def _flash_saved(request, valid, protected, revealed=()):
 
 
 def _render_flow_page(
-    request, flow, current, selected, errors, as_of, drafts, cleared
+    request, flow, current, selected, errors, as_of, drafts, cleared, view_mode
 ):
     """
-    Render the selected section, or the next unfinished one, with navigation
+    Render the selected section, or the next unfinished group, with navigation
     to every applicable section.
     """
     projection = current.projection
@@ -252,12 +267,22 @@ def _render_flow_page(
             court=flow.topic.court,
             topic=flow.topic.slug,
             role=flow.slug,
+            view_mode=view_mode,
+            draft_names=" ".join(
+                name
+                for name in component.variables
+                if section.anchor_id == selected and name in drafts
+            ),
         )
-    visible = (
-        {selected}
-        if selected in components
-        else {c.component_id for c in projection.candidates}
-    )
+    visible = [c.component_id for c in projection.candidates]
+    if selected in components:
+        visible = (
+            [selected]
+            if view_mode == "section"
+            else [selected, *(name for name in visible if name != selected)][
+                : current.projection_limit
+            ]
+        )
     shown = [section for section in rendered if section.anchor_id in visible]
     briefcase_groups = briefcase_answers(request, flow=flow, current=current)
     unreviewed = {
@@ -268,7 +293,7 @@ def _render_flow_page(
     for section in shown:
         for question in section.context.get("questions", ()):
             name = question["id"]
-            if name in drafts:
+            if section.anchor_id == selected and name in drafts:
                 question["value"] = drafts[name]
                 question["clear"] = name in cleared
                 if (
@@ -301,11 +326,15 @@ def _render_flow_page(
         {
             "page_title": flow.name,
             "rendered_sections": shown,
+            "view_mode": view_mode,
             "section_links": [
                 {
                     "anchor": section.anchor_id,
                     "heading": section.heading,
                     "complete": components[section.anchor_id].complete,
+                    "variables": " ".join(
+                        components[section.anchor_id].variables
+                    ),
                 }
                 for section in rendered
             ],
@@ -453,6 +482,9 @@ def topic_flow_confirm(request):
     """
     if not has_identity(request):
         return JsonResponse({"error": _("Forbidden")}, status=403)
+    view_mode = request.POST.get("view_mode", "section")
+    if view_mode not in {"flow", "section"}:
+        return JsonResponse({"error": _("Choose a guide view.")}, status=400)
     names = [name for name in request.POST.getlist("names") if name]
     if not names:
         return JsonResponse(
@@ -500,6 +532,8 @@ def topic_flow_confirm(request):
             else _("Answer confirmed.")
         )
         messages.info(request, message)
+        if view_mode == "flow":
+            return _section_redirect(flow)
         current = flow_state(identity=request.identity, flow=flow)
         available = {section.id for section in current.projection.components}
         return _section_redirect(

@@ -310,6 +310,7 @@ def _form_data(response):
         "court",
         "topic",
         "role",
+        "view_mode",
     ):
         if tag := _field_tag(flat, name):
             match = re.search(r'value="([^"]+)"', tag)
@@ -549,6 +550,148 @@ def test_entry_renders_without_replacing_the_browser_fragment(client, synced):
     assert _section_ids(response.content.decode()) == ["fees"]
 
 
+def _group_form_data(response, component):
+    section = re.search(
+        rf'<section id="{re.escape(component)}".*?</section>',
+        response.content.decode(),
+        re.DOTALL,
+    )
+    assert section is not None
+    return _form_data(mock.Mock(content=section.group().encode()))
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("limit", "component", "action", "values", "expected"),
+    [
+        (1, "fees", "continue", {}, ["interview-1"]),
+        (
+            3,
+            "fees",
+            "continue",
+            {},
+            ["interview-1", "interview-2", "interview-3"],
+        ),
+        (
+            3,
+            "interview-1",
+            "save",
+            {"first_name": "Jane", "full_name": "Jane Doe"},
+            ["fees", "interview-2", "interview-3"],
+        ),
+        (
+            3,
+            "interview-2",
+            "continue",
+            {},
+            ["fees", "interview-1", "interview-3"],
+        ),
+    ],
+)
+def test_group_actions_refill_without_switching_to_a_single_section(
+    client,
+    synced,
+    django_capture_on_commit_callbacks,
+    limit,
+    component,
+    action,
+    values,
+    expected,
+):
+    with django_capture_on_commit_callbacks(execute=True):
+        site_update(guided_projection_limit=limit)
+    page = client.get(URL)
+    response = client.post(
+        URL,
+        {**_group_form_data(page, component), "action": action, **values},
+        follow=True,
+    )
+    assert response.redirect_chain == [(URL, 302)]
+    assert _section_ids(response.content.decode()) == expected
+    assert set(FlowViewState.objects.get().viewed) == {component}
+    assert _values() == values
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("failure", ["blocked", "stale", "conflict", "errors"])
+def test_group_failure_keeps_the_submitted_section_visible(
+    client, synced, django_capture_on_commit_callbacks, failure
+):
+    with django_capture_on_commit_callbacks(execute=True):
+        site_update(guided_projection_limit=3)
+    component = "interview-2" if failure == "errors" else "interview-1"
+    data = _group_form_data(client.get(URL), component)
+    if failure == "stale":
+        Variable.objects.filter(name="full_name").update(
+            question="Updated name"
+        )
+    if failure == "conflict":
+        _store(client, "full_name", "Newer name", reviewed=True)
+    response = client.post(
+        URL,
+        {
+            **data,
+            "action": "continue" if failure == "blocked" else "save",
+            "first_name": "Private draft",
+            "full_name": "Public draft",
+            "license_date": "not-a-date",
+        },
+    )
+    assert response.status_code == 200
+    assert response.context["view_mode"] == "flow"
+    assert _section_ids(response.content.decode()) == [
+        "fees",
+        "interview-1",
+        "interview-2",
+    ]
+    if failure == "conflict":
+        assert _values() == {
+            "first_name": "Private draft",
+            "full_name": "Newer name",
+        }
+        assert 'value="Newer name"' in _field_tag(_flat(response), "full_name")
+        assert "Private draft" not in _flat(response)
+    else:
+        assert not VariableAnswer.objects.exists()
+    if failure == "stale":
+        assert 'value="Private draft"' in _field_tag(
+            _flat(response), "first_name"
+        )
+        assert 'data-flow-drafts="first_name full_name"' in _flat(response)
+    if failure == "errors":
+        assert 'aria-invalid="true"' in _field_tag(
+            _flat(response), "license_date"
+        )
+    assert not FlowViewState.objects.exists()
+
+
+@pytest.mark.postgres
+def test_group_confirmation_refills_without_saving_other_inputs(
+    client, synced, django_capture_on_commit_callbacks
+):
+    with django_capture_on_commit_callbacks(execute=True):
+        site_update(guided_projection_limit=3)
+    _store(client, "first_name", "Sandra")
+    _store(client, "full_name", "Sandra Doe", reviewed=True)
+    data = _group_form_data(client.get(URL), "interview-1")
+    response = client.post(
+        reverse("pages:topic_flow_confirm"),
+        {**data, "names": "first_name", "full_name": "Unsaved"},
+        follow=True,
+    )
+    assert response.redirect_chain == [(URL, 302)]
+    assert _section_ids(response.content.decode()) == [
+        "fees",
+        "interview-2",
+        "interview-3",
+    ]
+    assert _rows() == {
+        "first_name": ("Sandra", True),
+        "full_name": ("Sandra Doe", True),
+    }
+    assert not FlowViewState.objects.exists()
+
+
 @pytest.mark.postgres
 def test_guided_limit_controls_entry_but_not_explicit_section_links(
     client, synced, django_capture_on_commit_callbacks
@@ -748,6 +891,7 @@ def test_hidden_link_in_a_finished_guide_does_not_redirect_forever(
     [
         ({"action": ""}, 400),
         ({"action": "save"}, 400),
+        ({"view_mode": "unknown"}, 400),
         ({"component": "missing"}, 404),
     ],
 )

@@ -14,6 +14,7 @@ function setup(href) {
   const replacements = []
   const context = {
     URL,
+    gettext: (text) => text,
     window: {
       location: { href, replace: (url) => replacements.push(url) },
       addEventListener: (name, callback) => {
@@ -56,4 +57,250 @@ test('hash changes use the same translation without allowing an external target'
   assert.equal(target.origin, 'https://portal.test')
   assert.equal(target.pathname, '/t/flow/')
   assert.equal(target.searchParams.get('component'), 'https://evil.test')
+})
+
+// These small form fixtures exercise draft selection and freshness metadata.
+// Actual fetches, DOM replacement, and Alpine behavior are browser smoke checks.
+function draftForm(component, fields = [], returned = '') {
+  const elements = [
+    ...fields.map((field) => ({
+      tagName: 'INPUT',
+      type: 'text',
+      dataset: {},
+      ...field,
+    })),
+    ...Object.entries({
+      component,
+      signature: 'old-signature',
+      as_of: 'old-timestamp',
+    }).map(([name, value]) => ({
+      tagName: 'INPUT',
+      type: 'hidden',
+      name,
+      value,
+      dataset: {},
+    })),
+  ]
+  elements.namedItem = (name) =>
+    elements.find((element) => element.name === name)
+  const form = {
+    elements,
+    dataset: { flowAction: 'save', flowDrafts: returned },
+  }
+  for (const element of elements) element.form = form
+  return form
+}
+
+function draftPage(forms, components) {
+  return {
+    querySelectorAll: (selector) =>
+      selector === '[data-flow-component]'
+        ? Object.entries(components).map(([component, variables]) => ({
+            dataset: { flowComponent: component, flowVariables: variables },
+          }))
+        : forms,
+    createElement: () => ({}),
+  }
+}
+
+test('drafts distinguish edited blanks and unchecked clear boxes from untouched saved values', () => {
+  const { context, events } = setup('https://portal.test/t/flow/')
+  const form = draftForm('names', [
+    { name: 'public', value: '' },
+    { name: 'private', value: 'Private draft' },
+    { name: 'private__clear', type: 'checkbox', checked: false },
+    { name: 'untouched', value: 'Saved answer' },
+  ])
+  for (const name of ['public', 'private', 'private__clear']) {
+    events.input({ target: form.elements.namedItem(name) })
+  }
+  const draft = context.topicFlowDraft(form)
+  assert.equal(draft.fields.public, '')
+  assert.equal(draft.fields.private, 'Private draft')
+  assert.equal(draft.fields.private__clear, false)
+  assert.equal(Object.hasOwn(draft.fields, 'untouched'), false)
+  assert.equal(Object.hasOwn(draft.fields, 'signature'), false)
+})
+
+test('drafts returned after validation are retained without another input event', () => {
+  const { context } = setup('https://portal.test/t/flow/')
+  const draft = context.topicFlowDraft(
+    draftForm(
+      'names',
+      [
+        { name: 'private', value: '' },
+        { name: 'private__clear', type: 'checkbox', checked: true },
+        { name: 'saved', value: 'Current answer' },
+      ],
+      'private'
+    )
+  )
+  assert.equal(draft.fields.private, '')
+  assert.equal(draft.fields.private__clear, true)
+  assert.equal(Object.hasOwn(draft.fields, 'saved'), false)
+})
+
+test('refresh restores other drafts and their original freshness metadata, not the submitted form', () => {
+  const { context, events } = setup('https://portal.test/t/flow/')
+  const other = draftForm('other', [{ name: 'name', value: 'Unsaved' }])
+  const submitted = draftForm('submitted', [
+    { name: 'value', value: 'Discard this' },
+  ])
+  events.input({ target: other.elements[0] })
+  events.input({ target: submitted.elements[0] })
+  context.document = draftPage([other, submitted])
+  context.rememberTopicFlowDrafts('submitted')
+  const nextOther = draftForm('other', [
+    { name: 'name', value: 'New server answer' },
+  ])
+  const nextSubmitted = draftForm('submitted', [
+    { name: 'value', value: 'Server result' },
+  ])
+  nextOther.elements.namedItem('signature').value = 'new-signature'
+  nextOther.elements.namedItem('as_of').value = 'new-timestamp'
+  context.restoreTopicFlowDrafts(
+    draftPage([nextOther, nextSubmitted], { other: 'name', submitted: 'value' })
+  )
+  assert.equal(nextOther.elements[0].value, 'Unsaved')
+  assert.equal(nextOther.elements[0].dataset.flowDirty, 'true')
+  assert.equal(nextOther.elements.namedItem('signature').value, 'old-signature')
+  assert.equal(nextOther.elements.namedItem('as_of').value, 'old-timestamp')
+  assert.equal(nextSubmitted.elements[0].value, 'Server result')
+})
+
+test('offscreen applicable drafts survive, while hidden fields and components are removed', () => {
+  const { context, events } = setup('https://portal.test/t/flow/')
+  const visible = draftForm('visible', [
+    { name: 'kept', value: 'Draft' },
+    { name: 'hidden', value: 'Drop' },
+  ])
+  const hidden = draftForm('hidden', [{ name: 'gone', value: 'Drop' }])
+  for (const form of [visible, hidden]) {
+    for (const field of context.topicFlowFields(form))
+      events.change({ target: field })
+  }
+  context.document = draftPage([visible, hidden])
+  context.rememberTopicFlowDrafts(null)
+  context.restoreTopicFlowDrafts(draftPage([], { visible: 'kept' }))
+  const returned = draftForm('visible', [
+    { name: 'kept', value: '' },
+    { name: 'hidden', value: '' },
+  ])
+  const returnedHidden = draftForm('hidden', [{ name: 'gone', value: '' }])
+  context.restoreTopicFlowDrafts(
+    draftPage([returned, returnedHidden], {
+      visible: 'kept hidden',
+      hidden: 'gone',
+    })
+  )
+  assert.equal(returned.elements[0].value, 'Draft')
+  assert.equal(returned.elements[1].value, '')
+  assert.equal(returnedHidden.elements[0].value, '')
+})
+
+test('a removed choice is shown safely as unavailable instead of silently erasing the draft', () => {
+  const { context, events } = setup('https://portal.test/t/flow/')
+  const form = draftForm('choice', [{ name: 'choice', value: '<old>' }])
+  events.change({ target: form.elements[0] })
+  context.document = draftPage([form])
+  context.rememberTopicFlowDrafts(null)
+  const options = [{ value: 'new' }]
+  const next = draftForm('choice', [
+    {
+      name: 'choice',
+      value: '',
+      tagName: 'SELECT',
+      options,
+      append: (option) => options.push(option),
+    },
+  ])
+  context.restoreTopicFlowDrafts(draftPage([next], { choice: 'choice' }))
+  assert.equal(next.elements[0].value, '<old>')
+  assert.equal(options[1].textContent, 'No longer available: <old>')
+  assert.equal(options[1].disabled, true)
+})
+
+// Only the submission boundary is faked here: a named "action" control
+// masks form.action in browsers, and failed requests must unlock the page.
+test('submission uses the action attribute, blocks overlap, and retains the page on failure', async () => {
+  const { context, events } = setup('https://portal.test/t/flow/')
+  const error = { hidden: true, setAttribute() {}, focus() {} }
+  const form = draftForm('intro')
+  form.dataset.flowAction = 'continue'
+  form.action = { name: 'action', value: 'continue' }
+  form.getAttribute = () => null
+  const button = { form, disabled: false, isConnected: true }
+  const field = { disabled: false, isConnected: true }
+  const root = {
+    dataset: { viewMode: 'flow' },
+    querySelectorAll: () => [button],
+    setAttribute() {},
+    removeAttribute() {},
+  }
+  form.closest = (selector) =>
+    selector === '[data-topic-flow]'
+      ? root
+      : { querySelectorAll: () => [field] }
+  context.document = { querySelector: () => error }
+  context.FormData = class {
+    constructor(form) {
+      this.form = form
+      this.submitted = []
+    }
+    append(name, value) {
+      this.submitted.push([name, value])
+    }
+  }
+  const requests = []
+  let rejectRequest
+  context.fetch = (url, options) => {
+    requests.push({ url, options })
+    return new Promise((_, reject) => {
+      rejectRequest = reject
+    })
+  }
+  const event = { target: form, submitter: form.action, preventDefault() {} }
+  const pending = events.submit(event)
+  assert.equal(button.disabled, true)
+  assert.equal(field.disabled, true)
+  const duplicate = events.submit(event)
+  assert.equal(requests.length, 1)
+  await duplicate
+  assert.equal(requests[0].url, 'https://portal.test/t/flow/')
+  assert.equal(requests[0].options.method, 'POST')
+  assert.equal(requests[0].options.body.form, form)
+  assert.deepEqual(requests[0].options.body.submitted, [['action', 'continue']])
+  rejectRequest(new Error('Connection lost'))
+  await pending
+  assert.equal(error.hidden, false)
+  assert.match(error.textContent, /Your entries are still here/)
+  assert.equal(button.disabled, false)
+  assert.equal(field.disabled, false)
+  assert.equal(requests.length, 1)
+
+  form.getAttribute = () => '/facts/confirm/'
+  event.submitter = { name: 'names', value: 'private_name' }
+  const retry = events.submit(event)
+  assert.equal(requests[1].url, '/facts/confirm/')
+  assert.deepEqual(requests[1].options.body.submitted, [
+    ['names', 'private_name'],
+  ])
+  rejectRequest(new Error('Connection lost'))
+  await retry
+})
+
+test('explicit sections and unrelated forms use native submission', async () => {
+  const { events } = setup('https://portal.test/t/flow/?component=intro')
+  for (const [viewMode, flowAction] of [
+    ['section', 'continue'],
+    ['flow', undefined],
+  ]) {
+    await events.submit({
+      target: {
+        dataset: { flowAction },
+        closest: () => ({ dataset: { viewMode } }),
+      },
+      preventDefault: () => assert.fail('Native submission was intercepted'),
+    })
+  }
 })
