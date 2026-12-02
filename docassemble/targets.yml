@@ -17,3 +17,10 @@ franklin-county-oh:
 # No `secret` yet, same as Franklin County: deploy with DA_API_KEY set.
 north-dakota:
   url: https://north-dakota.litigantportal.com/interview
+
+# No interviews yet; listed so a first deploy needs no code change.
+arizona:
+  url: https://arizona.litigantportal.com/interview
+
+portsmouth-va:
+  url: https://portsmouth-va.litigantportal.com/interview
