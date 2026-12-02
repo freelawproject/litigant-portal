@@ -67,12 +67,16 @@ function draftForm(component, fields = [], returned = '') {
       tagName: 'INPUT',
       type: 'text',
       dataset: {},
+      closest: () => null,
       ...field,
     })),
     ...Object.entries({
       component,
       signature: 'old-signature',
       as_of: 'old-timestamp',
+      ...Object.fromEntries(
+        fields.map((field) => ['as_of__' + field.name, 'old-timestamp'])
+      ),
     }).map(([name, value]) => ({
       tagName: 'INPUT',
       type: 'hidden',
@@ -103,21 +107,19 @@ function draftPage(forms, components) {
   }
 }
 
-test('drafts distinguish edited blanks and unchecked clear boxes from untouched saved values', () => {
+test('drafts distinguish edited blanks from untouched saved values', () => {
   const { context, events } = setup('https://portal.test/t/flow/')
   const form = draftForm('names', [
     { name: 'public', value: '' },
     { name: 'private', value: 'Private draft' },
-    { name: 'private__clear', type: 'checkbox', checked: false },
     { name: 'untouched', value: 'Saved answer' },
   ])
-  for (const name of ['public', 'private', 'private__clear']) {
+  for (const name of ['public', 'private']) {
     events.input({ target: form.elements.namedItem(name) })
   }
   const draft = context.topicFlowDraft(form)
   assert.equal(draft.fields.public, '')
   assert.equal(draft.fields.private, 'Private draft')
-  assert.equal(draft.fields.private__clear, false)
   assert.equal(Object.hasOwn(draft.fields, 'untouched'), false)
   assert.equal(Object.hasOwn(draft.fields, 'signature'), false)
 })
@@ -129,14 +131,12 @@ test('drafts returned after validation are retained without another input event'
       'names',
       [
         { name: 'private', value: '' },
-        { name: 'private__clear', type: 'checkbox', checked: true },
         { name: 'saved', value: 'Current answer' },
       ],
       'private'
     )
   )
   assert.equal(draft.fields.private, '')
-  assert.equal(draft.fields.private__clear, true)
   assert.equal(Object.hasOwn(draft.fields, 'saved'), false)
 })
 
@@ -158,14 +158,47 @@ test('refresh restores other drafts and their original freshness metadata, not t
   ])
   nextOther.elements.namedItem('signature').value = 'new-signature'
   nextOther.elements.namedItem('as_of').value = 'new-timestamp'
+  nextOther.elements.namedItem('as_of__name').value = 'new-timestamp'
   context.restoreTopicFlowDrafts(
     draftPage([nextOther, nextSubmitted], { other: 'name', submitted: 'value' })
   )
   assert.equal(nextOther.elements[0].value, 'Unsaved')
   assert.equal(nextOther.elements[0].dataset.flowDirty, 'true')
   assert.equal(nextOther.elements.namedItem('signature').value, 'old-signature')
-  assert.equal(nextOther.elements.namedItem('as_of').value, 'old-timestamp')
+  assert.equal(
+    nextOther.elements.namedItem('as_of__name').value,
+    'old-timestamp'
+  )
+  assert.equal(nextOther.elements.namedItem('as_of').value, 'new-timestamp')
   assert.equal(nextSubmitted.elements[0].value, 'Server result')
+})
+
+test('confirming one field preserves sibling drafts without restoring the confirmed field', () => {
+  const { context, events } = setup('https://portal.test/t/flow/')
+  const form = draftForm('names', [
+    { name: 'first', value: 'Submitted' },
+    { name: 'last', value: 'Unsaved' },
+  ])
+  for (const field of context.topicFlowFields(form))
+    events.input({ target: field })
+  context.document = draftPage([form])
+  context.rememberTopicFlowDrafts('names', 'first')
+  const next = draftForm('names', [
+    { name: 'first', value: 'Saved' },
+    { name: 'last', value: '' },
+  ])
+  next.elements.namedItem('as_of__first').value = 'new-timestamp'
+  next.elements.namedItem('as_of__last').value = 'new-timestamp'
+  next.elements.namedItem('signature').value = 'new-signature'
+  const disclosure = { open: false }
+  next.elements.namedItem('last').closest = () => disclosure
+  context.restoreTopicFlowDrafts(draftPage([next], { names: 'first last' }))
+  assert.equal(next.elements.namedItem('first').value, 'Saved')
+  assert.equal(next.elements.namedItem('as_of__first').value, 'new-timestamp')
+  assert.equal(next.elements.namedItem('last').value, 'Unsaved')
+  assert.equal(next.elements.namedItem('as_of__last').value, 'old-timestamp')
+  assert.equal(disclosure.open, true)
+  assert.equal(next.elements.namedItem('signature').value, 'new-signature')
 })
 
 test('offscreen applicable drafts survive, while hidden fields and components are removed', () => {
@@ -303,4 +336,26 @@ test('explicit sections and unrelated forms use native submission', async () => 
       preventDefault: () => assert.fail('Native submission was intercepted'),
     })
   }
+})
+
+test('individual confirmation validates its own native control before submitting', async () => {
+  const { events } = setup('https://portal.test/t/flow/?component=dates')
+  let validations = 0
+  await events.submit({
+    target: {
+      dataset: { flowAction: 'save' },
+      closest: () => ({ dataset: { viewMode: 'section' } }),
+      elements: {
+        namedItem: () => ({
+          reportValidity() {
+            validations += 1
+            return false
+          },
+        }),
+      },
+    },
+    submitter: { name: 'confirm_field', value: 'date' },
+    preventDefault() {},
+  })
+  assert.equal(validations, 1)
 })

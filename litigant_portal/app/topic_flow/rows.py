@@ -127,16 +127,13 @@ def restore_unchanged(variables, submitted, answers, valid) -> dict:
     the zone and seconds, a number input the float type. Writing the
     posted string back would quietly rewrite an answer the litigant never
     touched, so an unchanged field retains what is stored. Saving still
-    marks it reviewed. A private field renders blank, so a blank there is
-    skipped upstream and a typed value is never "unchanged".
+    marks it reviewed. Masking a private field does not change its value.
     """
     restored = {}
     for name, value in valid.items():
         variable = variables[name]
-        if (
-            name in answers
-            and not variable.is_private
-            and submitted[name].strip() == _form_value(variable, answers[name])
+        if name in answers and submitted[name].strip() == _form_value(
+            variable, answers[name]
         ):
             value = answers[name]
         restored[name] = value
@@ -187,8 +184,7 @@ def page_questions(
                     if variable.data_type == VariableDataType.NUMBER
                     else ""
                 ),
-                # A protected field renders blank even when stored, so
-                # ``required`` would block every later save of its page.
+                # Allow an existing private answer to be explicitly cleared.
                 "required": variable.required and not saved,
                 "choices": (
                     BOOLEAN_CHOICES
@@ -196,11 +192,8 @@ def page_questions(
                     else variable.choices
                 ),
                 "help_text": help_text,
-                # The leak guard for a shared terminal, read from the
-                # glossary row so the set can't drift from the corpus: a
-                # private field renders blank and gets the clear checkbox
-                # instead (#638).
-                "value": "" if protected else _form_value(variable, stored),
+                # The template masks saved private values until revealed.
+                "value": _form_value(variable, stored),
                 "saved": saved,
                 "errors": [],
                 "autofocus": False,
@@ -445,8 +438,8 @@ def coerce_value(variable, raw: str):
 
 def parse_answers(variables, submitted, keep=frozenset()) -> tuple[dict, dict]:
     """
-    Coerce submitted fields and collect errors. A saved private answer
-    satisfies a required field whose input renders blank.
+    Coerce submitted fields and collect errors. Existing private answers
+    can be erased; required questions then remain incomplete.
     """
     values = {}
     errors: dict[str, list] = {}

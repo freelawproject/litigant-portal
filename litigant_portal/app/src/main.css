@@ -969,3 +969,16 @@ body:has(#a11y-compare:checked) .a11y-demo-pane > :last-child > * {
     top: 0;
   }
 }
+
+/* Disclosure and success states override the shared control utilities. */
+[data-saved-answer][open] > summary {
+  display: none;
+}
+
+[data-saved-answer] > summary::-webkit-details-marker {
+  display: none;
+}
+
+[data-answer-confirm][data-confirmed] {
+  color: var(--color-green-600);
+}

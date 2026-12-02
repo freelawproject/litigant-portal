@@ -34,13 +34,14 @@
 {% endblock frame_left %}
 
 {% block content %}
-<div data-topic-flow="{{ request.path }}" data-view-mode="{{ view_mode }}">
+<div data-topic-flow="{{ request.path }}" data-view-mode="{{ view_mode }}" data-confirmed-field="{{ confirmed_field }}">
 <div class="border-b border-greyscale-100 bg-primary-50 px-4 py-4">
   <h1 class="text-xl font-bold text-greyscale-900">{{ page_title }}</h1>
 </div>
 
 <div class="mx-auto max-w-3xl px-4 py-8">
   <p data-flow-error tabindex="-1" hidden></p>
+  <p data-flow-status class="sr-only" role="status"></p>
   {% for section in rendered_sections %}
   <section id="{{ section.anchor_id }}" class="mb-8">
     {% if section.heading %}

@@ -34,31 +34,36 @@ function topicFlowFields(form) {
 
 function topicFlowDraft(form) {
   const returned = new Set((form.dataset.flowDrafts || '').split(' '))
+  const fields = topicFlowFields(form).filter(
+    (field) => field.dataset.flowDirty === 'true' || returned.has(field.name)
+  )
   return {
     fields: Object.fromEntries(
-      topicFlowFields(form)
-        .filter(
-          (field) =>
-            field.dataset.flowDirty === 'true' ||
-            returned.has(field.name.replace(/__clear$/, ''))
-        )
-        .map((field) => [
-          field.name,
-          field.type === 'checkbox' ? field.checked : field.value,
-        ])
+      fields.map((field) => [field.name, field.value])
     ),
     signature: form.elements.namedItem('signature').value,
-    as_of: form.elements.namedItem('as_of').value,
+    times: Object.fromEntries(
+      fields.map((field) => [
+        field.name,
+        form.elements.namedItem('as_of__' + field.name).value,
+      ])
+    ),
   }
 }
 
-function rememberTopicFlowDrafts(excluded) {
+function rememberTopicFlowDrafts(excluded, excludedField = '') {
   for (const form of document.querySelectorAll(
     'form[data-flow-action="save"]'
   )) {
     const component = form.elements.namedItem('component').value
-    if (component === excluded) continue
+    if (component === excluded && !excludedField) continue
     const draft = topicFlowDraft(form)
+    if (component === excluded) {
+      delete draft.fields[excludedField]
+      delete draft.times[excludedField]
+      // This section has just been validated and rendered for review.
+      draft.signature = null
+    }
     if (Object.keys(draft.fields).length) topicFlowDrafts.set(component, draft)
     else topicFlowDrafts.delete(component)
   }
@@ -73,8 +78,7 @@ function restoreTopicFlowDrafts(next) {
   )
   for (const [component, draft] of topicFlowDrafts) {
     for (const name of Object.keys(draft.fields)) {
-      if (!applicable.get(component)?.has(name.replace(/__clear$/, '')))
-        delete draft.fields[name]
+      if (!applicable.get(component)?.has(name)) delete draft.fields[name]
     }
     if (!Object.keys(draft.fields).length) topicFlowDrafts.delete(component)
   }
@@ -96,14 +100,17 @@ function restoreTopicFlowDrafts(next) {
         option.disabled = true
         field.append(option)
       }
-      if (field.type === 'checkbox') field.checked = value
-      else field.value = value
+      field.value = value
       field.dataset.flowDirty = 'true'
+      form.elements.namedItem('as_of__' + field.name).value =
+        draft.times[field.name]
+      const disclosure = field.closest('[data-saved-answer]')
+      if (disclosure) disclosure.open = true
     }
     // A refreshed page must not make an older draft eligible to overwrite
     // newer answers or accept questions whose wording has changed.
-    for (const name of ['signature', 'as_of'])
-      form.elements.namedItem(name).value = draft[name]
+    if (draft.signature)
+      form.elements.namedItem('signature').value = draft.signature
   }
 }
 
@@ -116,19 +123,40 @@ function markTopicFlowDraft(event) {
 async function submitTopicFlowSection(event) {
   const form = event.target
   const root = form.closest('[data-topic-flow]')
-  if (!form.dataset.flowAction || root?.dataset.viewMode !== 'flow') return
+  const confirmedField =
+    event.submitter?.name === 'confirm_field' ? event.submitter.value : ''
+  if (
+    !form.dataset.flowAction ||
+    !root ||
+    (root.dataset.viewMode !== 'flow' && !confirmedField)
+  )
+    return
   event.preventDefault()
   if (topicFlowPending) return
+  if (
+    confirmedField &&
+    !form.elements.namedItem(confirmedField).reportValidity()
+  )
+    return
   topicFlowPending = true
   const component = form.elements.namedItem('component').value
   const body = new FormData(form)
   if (event.submitter?.name)
     body.append(event.submitter.name, event.submitter.value)
+  if (confirmedField) {
+    for (const field of topicFlowFields(form)) {
+      if (field.name === confirmedField) continue
+      body.delete(field.name)
+      body.delete('as_of__' + field.name)
+    }
+  }
   const disabled = [
     ...Array.from(root.querySelectorAll('button')).filter(
       (button) => button.form?.dataset.flowAction
     ),
-    ...form.closest('section').querySelectorAll('input, select, textarea'),
+    ...(confirmedField
+      ? [form.elements.namedItem(confirmedField)]
+      : form.closest('section').querySelectorAll('input, select, textarea')),
   ].filter((element) => !element.disabled)
   for (const element of disabled) element.disabled = true
   root.setAttribute('aria-busy', 'true')
@@ -149,13 +177,21 @@ async function submitTopicFlowSection(event) {
       url.origin !== window.location.origin ||
       url.pathname !== root.dataset.topicFlow ||
       nextRoot?.dataset.topicFlow !== root.dataset.topicFlow ||
-      nextRoot.dataset.viewMode !== 'flow' ||
+      nextRoot.dataset.viewMode !== root.dataset.viewMode ||
       selectors.some(
         (selector) =>
           !next.querySelector(selector) || !document.querySelector(selector)
       )
     ) {
       throw new Error('Unexpected guide response')
+    }
+    if (confirmedField && nextRoot.dataset.confirmedField === confirmedField) {
+      event.submitter.dataset.confirmed = 'true'
+      event.submitter.setAttribute('aria-label', gettext('Saved'))
+      root.querySelector('[data-flow-status]').textContent =
+        gettext('Answer saved.')
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+      if (!root.isConnected) return
     }
     const active = document.activeElement
     const keepFocus =
@@ -164,19 +200,25 @@ async function submitTopicFlowSection(event) {
       keepFocus && typeof active.selectionStart === 'number'
         ? [active.selectionStart, active.selectionEnd]
         : null
-    const excluded = form.dataset.flowAction === 'confirm' ? null : component
-    if (excluded) topicFlowDrafts.delete(excluded)
+    topicFlowDrafts.delete(component)
     // Capture here so typing in other sections during the request survives.
-    rememberTopicFlowDrafts(excluded)
+    rememberTopicFlowDrafts(component, confirmedField)
     restoreTopicFlowDrafts(next)
     for (const selector of selectors)
       document.querySelector(selector).replaceWith(next.querySelector(selector))
     const focus =
       (keepFocus && document.getElementById(active.id)) ||
       nextRoot.querySelector('[aria-invalid="true"]') ||
+      (confirmedField &&
+        document
+          .getElementById(confirmedField)
+          ?.closest('[data-flow-field]')
+          ?.querySelector(
+            'details:not([open]) > summary, input:not([type="hidden"]), select'
+          )) ||
       nextRoot.querySelector('h2') ||
       document.getElementById('main-content')
-    if (!/^(INPUT|SELECT|TEXTAREA)$/.test(focus.tagName)) focus.tabIndex = -1
+    if (/^(H2|MAIN)$/.test(focus.tagName)) focus.tabIndex = -1
     focus.focus()
     if (caret && typeof focus.selectionStart === 'number')
       focus.setSelectionRange(...caret)
@@ -199,3 +241,10 @@ async function submitTopicFlowSection(event) {
 window.addEventListener('input', markTopicFlowDraft)
 window.addEventListener('change', markTopicFlowDraft)
 window.addEventListener('submit', submitTopicFlowSection)
+window.addEventListener('click', (event) => {
+  const summary = event.target.closest('[data-saved-answer] > summary')
+  if (!summary) return
+  event.preventDefault()
+  summary.parentElement.open = true
+  summary.parentElement.querySelector('input, select, textarea').focus()
+})

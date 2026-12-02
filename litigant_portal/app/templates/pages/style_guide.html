@@ -891,6 +891,16 @@
             Label + input + error message wrapper. Use for all text inputs in
             forms.
           </p>
+          <p class="text-greyscale-600 mb-6">
+            Guided questions use <code>flow-answer</code> with the same input
+            and select atoms. Saved private answers start behind dots and an
+            eye icon. Revealing makes the field editable; the check button
+            saves only that answer and turns green for two seconds before
+            masking it again. Erasing the revealed value clears it on save.
+            The section's Save and continue button saves all its answers,
+            including masked ones. Without JavaScript, the native disclosure
+            and form submissions remain usable without timed feedback.
+          </p>
           <div class="space-y-4 max-w-md mb-6">
             <c-molecules.form-field label="Email address" type="email" name="email" id="demo_email" placeholder="you@example.com" help_text="We'll never share your email" />
             <c-molecules.form-field label="With error" type="text" name="error_demo" id="demo_error" value="Bad value" :errors="['This field is required']" />

@@ -82,34 +82,62 @@ def topic_flow(request, court, topic, role):
         return _section_redirect(flow, flow_next_component(current))
     errors = {}
     drafts = {}
-    cleared = set()
+    retained = []
+    confirmed_field = ""
+    revealed_fields = set()
     if request.method == "POST":
-        action = request.POST.get("action", "")
+        field_name = request.POST.get("confirm_field", "")
+        action = (
+            "confirm_field" if field_name else request.POST.get("action", "")
+        )
+        if action == "confirm_field":
+            retained = request.POST.getlist("visible_components")
         valid = {}
         submitted = {}
         private = set()
         shown_at = None
-        if action == "save":
-            try:
-                shown_at = parse_datetime(request.POST.get("as_of", ""))
-            except ValueError:
-                pass
-            if (
-                shown_at is None
-                or timezone.is_naive(shown_at)
-                or shown_at > timezone.now()
-            ):
-                return HttpResponseBadRequest(
-                    _(
-                        "This form is out of date. Reload the section before saving."
+        field_as_of = {}
+        variables = (
+            {
+                name: current.variables[name]
+                for name in component.variables
+                if not field_name or name == field_name
+            }
+            if component is not None
+            else {}
+        )
+        if action in {"save", "confirm_field"}:
+            timestamps = {"": request.POST.get("as_of", "")}
+            timestamps.update(
+                {
+                    name: request.POST[f"as_of__{name}"]
+                    for name in variables
+                    if f"as_of__{name}" in request.POST
+                }
+            )
+            for name, raw in timestamps.items():
+                try:
+                    stamp = parse_datetime(raw)
+                except ValueError:
+                    stamp = None
+                if (
+                    stamp is None
+                    or timezone.is_naive(stamp)
+                    or stamp > timezone.now()
+                ):
+                    return HttpResponseBadRequest(
+                        _(
+                            "This form is out of date. Reload the section before saving."
+                        )
                     )
-                )
-        if action == "save" and component is not None:
-            variables = {n: current.variables[n] for n in component.variables}
+                if name:
+                    field_as_of[name] = stamp
+                else:
+                    shown_at = stamp
             answers = current.values
             private = {n for n, v in variables.items() if v.is_private}
             submitted, errors, valid = _accepted_answers(
-                request.POST, variables, private & answers.keys(), private
+                request.POST, variables, private & answers.keys()
             )
             valid = rows.restore_unchanged(
                 variables, submitted, answers, valid
@@ -124,6 +152,8 @@ def topic_flow(request, court, topic, role):
             values=valid,
             invalid_names=errors.keys(),
             limit=current.projection_limit,
+            field_name=field_name,
+            field_as_of=field_as_of,
         )
         current = result.current
         as_of = result.as_of
@@ -146,12 +176,14 @@ def topic_flow(request, court, topic, role):
                     "questions and your entries before saving again. Questions that "
                     "no longer apply are not shown."
                 )
-                if action == "save"
+                if action != "continue"
                 else _(
                     "This section has changed. Please review it before continuing."
                 ),
             )
         if result.conflicted_names:
+            if action == "confirm_field":
+                revealed_fields = result.conflicted_names
             labels = [
                 current.variables[name].label or name
                 for name in sorted(result.conflicted_names)
@@ -164,14 +196,17 @@ def topic_flow(request, court, topic, role):
                 )
                 % {"fields": ", ".join(labels)},
             )
-        if result.saved_names:
+        if result.saved_names and action != "confirm_field":
             _flash_saved(
                 request,
                 {name: valid[name] for name in result.saved_names},
                 private,
                 result.revealed_names,
             )
-        if result.status == "accepted":
+        if result.status == "accepted" and action == "confirm_field":
+            confirmed_field = field_name
+            messages.success(request, _("Saved"), extra_tags="status")
+        elif result.status == "accepted":
             return _section_redirect(
                 flow,
                 result.next_component_id if view_mode == "section" else None,
@@ -182,7 +217,6 @@ def topic_flow(request, court, topic, role):
             for name, value in submitted.items()
             if name not in result.saved_names | result.conflicted_names
         }
-        cleared = {name for name in drafts if f"{name}__clear" in request.POST}
     return _render_flow_page(
         request,
         flow,
@@ -191,8 +225,10 @@ def topic_flow(request, court, topic, role):
         errors,
         as_of,
         drafts,
-        cleared,
         view_mode,
+        retained,
+        confirmed_field,
+        revealed_fields,
     )
 
 
@@ -207,26 +243,19 @@ def _section_redirect(flow, component=None):
     )
 
 
-def _accepted_answers(post, variables, keep, protected):
+def _accepted_answers(post, variables, keep):
     """
-    Parse submitted fields, preserving blank private answers until cleared.
+    Parse submitted fields; an emptied saved answer is an explicit clear.
     """
     submitted = {name: post[name] for name in variables if name in post}
     parsed, errors = rows.parse_answers(variables.values(), submitted, keep)
-    valid = {
-        name: value
-        for name, value in parsed.items()
-        if value is not None
-        or name not in protected
-        or f"{name}__clear" in post
-    }
-    return submitted, errors, valid
+    return submitted, errors, parsed
 
 
 def _flash_saved(request, valid, protected, revealed=()):
     """The header's save status, or a toast when there is more to read. A
-    ``protected`` field re-renders blank even after a successful save, so
-    without the longer message the save looks like it failed (#803).
+    ``protected`` field is masked again after a successful save, so
+    the longer message explains where the saved value went.
     ``revealed`` names the questions the save uncovered, so a screen reader
     hears that the page is not done (WCAG 4.1.3); a gate can reveal a
     question on an earlier page, so the toast does not say where."""
@@ -249,7 +278,17 @@ def _flash_saved(request, valid, protected, revealed=()):
 
 
 def _render_flow_page(
-    request, flow, current, selected, errors, as_of, drafts, cleared, view_mode
+    request,
+    flow,
+    current,
+    selected,
+    errors,
+    as_of,
+    drafts,
+    view_mode,
+    retained,
+    confirmed_field,
+    revealed_fields,
 ):
     """
     Render the selected section, or the next unfinished group, with navigation
@@ -264,9 +303,6 @@ def _render_flow_page(
             signature=component.signature,
             can_continue=component.can_continue,
             as_of=as_of.isoformat(),
-            court=flow.topic.court,
-            topic=flow.topic.slug,
-            role=flow.slug,
             view_mode=view_mode,
             draft_names=" ".join(
                 name
@@ -275,6 +311,12 @@ def _render_flow_page(
             ),
         )
     visible = [c.component_id for c in projection.candidates]
+    if retained and view_mode == "flow":
+        visible = list(
+            dict.fromkeys(
+                name for name in [*retained, *visible] if name in components
+            )
+        )
     if selected in components:
         visible = (
             [selected]
@@ -291,11 +333,13 @@ def _render_flow_page(
         if not answer.reviewed
     }
     for section in shown:
+        section.context["visible_components"] = [s.anchor_id for s in shown]
         for question in section.context.get("questions", ()):
             name = question["id"]
+            question["revealed"] = name in revealed_fields
             if section.anchor_id == selected and name in drafts:
                 question["value"] = drafts[name]
-                question["clear"] = name in cleared
+                question["revealed"] = True
                 if (
                     question["type"] in {"choice", "boolean"}
                     and drafts[name]
@@ -305,10 +349,7 @@ def _render_flow_page(
                 ):
                     question["unavailable_choice"] = drafts[name]
             answer = unreviewed.get(question["id"])
-            if answer is None:
-                continue
-            if answer.variable.is_private:
-                question["confirm_answer"] = answer
+            if answer is None or answer.variable.is_private:
                 continue
             evidence = answer.evidence
             if evidence and evidence.get("quote"):
@@ -327,6 +368,7 @@ def _render_flow_page(
             "page_title": flow.name,
             "rendered_sections": shown,
             "view_mode": view_mode,
+            "confirmed_field": confirmed_field,
             "section_links": [
                 {
                     "anchor": section.anchor_id,

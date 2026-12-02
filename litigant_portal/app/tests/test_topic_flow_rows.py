@@ -687,10 +687,10 @@ def test_an_unparseable_stored_date_still_renders(data_type, stored):
     assert _question(variable, {"fact": stored})["value"] == str(stored)
 
 
-def test_private_question_renders_blank_and_marks_saved():
+def test_private_question_supplies_its_value_and_marks_it_for_masking():
     first_name = _variable("first_name", is_private=True)
     question = _question(first_name, {"first_name": "Sandra"})
-    assert question["value"] == ""
+    assert question["value"] == "Sandra"
     assert question["saved"] is True
     assert _question(first_name)["saved"] is False
 
@@ -701,7 +701,7 @@ def test_the_glossary_flag_decides_privacy_not_the_variable_name():
     assert _question(first_name, {"first_name": "Sandra"})["value"] == "Sandra"
 
 
-def test_a_stored_private_field_drops_required_since_it_renders_blank():
+def test_a_stored_private_field_allows_explicit_clearing():
     first_name = _variable("first_name", required=True, is_private=True)
     assert _question(first_name)["required"] is True
     assert _question(first_name, {"first_name": "Sandra"})["required"] is False
@@ -815,9 +815,33 @@ def test_a_first_answer_is_written_as_posted():
     }
 
 
-def test_a_private_value_is_never_unchanged():
-    # Renders blank, so a blank with the clear checkbox must stay None.
+def test_a_private_value_can_be_preserved_or_explicitly_cleared():
+    assert _restored({"secret": "x"}, {"secret": "x"}) == {"secret": "x"}
     assert _restored({"secret": ""}, {"secret": "x"}) == {"secret": None}
+
+
+@pytest.mark.parametrize(
+    ("data_type", "stored"),
+    [
+        (VariableDataType.DATETIME, "2026-03-15T15:00:12+00:00"),
+        (VariableDataType.DATE, "2026-03-15"),
+        (VariableDataType.NUMBER, 2.0),
+        (VariableDataType.BOOLEAN, False),
+    ],
+)
+def test_an_unchanged_masked_value_preserves_its_stored_representation(
+    data_type, stored
+):
+    variable = _variable("private_value", data_type=data_type, is_private=True)
+    raw = _question(variable, {variable.name: stored})["value"]
+    result = rows.restore_unchanged(
+        {variable.name: variable},
+        {variable.name: raw},
+        {variable.name: stored},
+        {variable.name: rows.coerce_value(variable, raw)},
+    )[variable.name]
+    assert result == stored
+    assert type(result) is type(stored)
 
 
 # --- validation -------------------------------------------------------------

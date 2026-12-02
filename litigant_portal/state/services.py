@@ -369,22 +369,26 @@ def topic_flow_submit(
     values: dict[str, JsonValue] | None = None,
     invalid_names: Collection[str] = (),
     limit: int = 1,
+    field_name: str = "",
+    field_as_of: dict[str, datetime] | None = None,
 ) -> FlowSubmissionType:
     """
-    Validate and apply a human Save or Continue, then choose the next step.
+    Validate and apply a section action or save and confirm one field.
 
     The caller parses form values and supplies names that failed parsing.
     Eligibility, content freshness, writes, and progression share one owner
     lock. A successful save acknowledges only the content originally shown,
     so newly revealed questions still participate in computed completion.
-    Saves retain answers written after the form's ``as_of``. The result's
+    Field saves do not acknowledge the section. Per-field timestamps retain
+    a draft's freshness independently of its siblings, falling back to the
+    form's ``as_of``. Saves retain answers written after that time. The result's
     timestamp is captured under the lock, after any writes, for a retry.
     """
     UserIdentity.objects.select_for_update().get(pk=identity.pk)
     current = flow_state(identity=identity, flow=flow, limit=limit)
-    if not component_id or action not in {"save", "continue"}:
+    if not component_id or action not in {"save", "continue", "confirm_field"}:
         return FlowSubmissionType(current, "invalid")
-    if action == "save" and (
+    if action != "continue" and (
         as_of is None or timezone.is_naive(as_of) or as_of > timezone.now()
     ):
         return FlowSubmissionType(current, "invalid")
@@ -396,12 +400,28 @@ def topic_flow_submit(
         return FlowSubmissionType(current, "unavailable")
     values = values or {}
     invalid_names = frozenset(invalid_names)
+    field_as_of = field_as_of or {}
+    if (
+        field_as_of.keys() - set(component.variables)
+        or any(
+            timezone.is_naive(stamp) or stamp > timezone.now()
+            for stamp in field_as_of.values()
+        )
+        or (
+            action == "confirm_field"
+            and (
+                field_name not in component.variables
+                or set(values) | invalid_names != {field_name}
+            )
+        )
+    ):
+        return FlowSubmissionType(current, "invalid")
     conflicted = frozenset(
         name
         for name in set(values) | invalid_names
         if as_of is not None
         and (fact := current.state.facts.get(name)) is not None
-        and fact.updated_at > as_of
+        and fact.updated_at > field_as_of.get(name, as_of)
     )
     if signature != component.signature:
         return FlowSubmissionType(
@@ -452,6 +472,13 @@ def topic_flow_submit(
             revealed_names=revealed,
             saved_names=frozenset(values),
             conflicted_names=conflicted,
+        )
+    if action == "confirm_field":
+        return FlowSubmissionType(
+            current,
+            "accepted",
+            revealed_names=revealed,
+            saved_names=frozenset(values),
         )
     change = _state_apply(
         identity=identity,
