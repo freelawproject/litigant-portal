@@ -13,3 +13,7 @@ qa:
 # confirmed. Deploy with DA_API_KEY set until infra names it.
 franklin-county-oh:
   url: https://franklin-county-oh.litigantportal.com/interview
+
+# No `secret` yet, same as Franklin County: deploy with DA_API_KEY set.
+north-dakota:
+  url: https://north-dakota.litigantportal.com/interview
