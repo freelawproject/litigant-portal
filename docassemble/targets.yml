@@ -8,3 +8,8 @@ qa:
   url: https://qa.litigantportal.com/interview
   secret: k8s/qa-litigant/docassemble-env
   region: us-west-2
+
+# No `secret` yet: the AWS secret holding Franklin County's admin key isn't
+# confirmed. Deploy with DA_API_KEY set until infra names it.
+franklin-county-oh:
+  url: https://franklin-county-oh.litigantportal.com/interview
