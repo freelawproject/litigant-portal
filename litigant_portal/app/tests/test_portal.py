@@ -450,6 +450,18 @@ class ToastMessagesTests(TestCase):
         )
         self.assertEqual(result["status_messages"], ["Saved"])
 
+    def test_a_sticky_tagged_message_is_marked_sticky(self):
+        request = self._request_with_messages(("success", "Saved"))
+        from django.contrib.messages import constants
+
+        request._messages.add(constants.INFO, "Ended", extra_tags="sticky")
+
+        result = toast_messages(request)
+
+        self.assertEqual(
+            [m["sticky"] for m in result["toast_messages"]], [False, True]
+        )
+
     def test_warning_tag_passes_through(self):
         request = self._request_with_messages(("warning", "Check this"))
 

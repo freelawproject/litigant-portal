@@ -10,8 +10,10 @@ paths.
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
+from django.core.signing import get_cookie_signer
 from django.test import Client, TestCase
 
+from litigant_portal.app.middleware import SitePasswordMiddleware
 from litigant_portal.app.permissions import (
     COURT_ADMINS_GROUP,
     FLP_STAFF_GROUP,
@@ -27,9 +29,9 @@ def client_for(user=None) -> Client:
     client = Client(SERVER_NAME="localhost")
     if user is not None:
         client.force_login(user)
-    session = client.session
-    session["site_password_ok"] = True
-    session.save()
+    client.cookies[SitePasswordMiddleware.COOKIE] = get_cookie_signer(
+        salt=SitePasswordMiddleware.COOKIE
+    ).sign("1")
     return client
 
 

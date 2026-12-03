@@ -17,6 +17,7 @@ from litigant_portal.app.views import (
     django_admin,
     health,
     pages,
+    session,
 )
 from litigant_portal.app.views import (
     logging as logging_views,
@@ -184,6 +185,7 @@ admin_api_patterns = [
 urlpatterns = [
     path("api/logs/", logging_views.browser_log, name="browser_log"),
     path("api/csp-report/", csp.csp_report, name="csp_report"),
+    path("api/session/", session.session_status, name="session_status"),
     # App Routes
     *i18n_patterns(
         path(

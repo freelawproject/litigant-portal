@@ -587,6 +587,7 @@
             <c-atoms.alert variant="warning">Warning alert message.</c-atoms.alert>
             <c-atoms.alert variant="danger">Danger alert message.</c-atoms.alert>
             <c-atoms.alert variant="warning" role="">Warning without an interrupting alert announcement.</c-atoms.alert>
+            <c-atoms.alert variant="info" dismissible>Info alert that stays until closed.</c-atoms.alert>
           </div>
           <h4 class="mt-8">Props</h4>
           <div class="bg-greyscale-100 rounded-xl p-4 my-3">
@@ -597,6 +598,10 @@
             <div class="flex flex-col md:flex-row">
               <span class="p-2.5 md:w-48 md:min-w-48 font-medium"><code>role</code></span>
               <span class="p-2.5">"alert" (default). Set to "" to omit the role, such as inside an existing live region.</span>
+            </div>
+            <div class="flex flex-col md:flex-row">
+              <span class="p-2.5 md:w-48 md:min-w-48 font-medium"><code>dismissible</code></span>
+              <span class="p-2.5">Adds a close button. Requires the <code>autoDismiss</code> Alpine.js component.</span>
             </div>
           </div>
         </section>
@@ -1039,7 +1044,7 @@
         <section id="toast-container" class="mb-12" aria-labelledby="toast-container-heading">
           <h3 id="toast-container-heading" class="mb-4">Toast Container</h3>
           <p class="text-greyscale-600 mb-6">Renders Django flash messages as auto-dismissing toast overlays. Included in <code>base.html</code>.</p>
-          <p class="text-sm text-greyscale-500 mb-4">Composes <code>c-atoms.auto-dismiss</code> (at a 5s timeout, so sentence-length messages stay readable) and <code>c-atoms.alert</code>. No props — reads <code>messages</code> from template context.</p>
+          <p class="text-sm text-greyscale-500 mb-4">Composes <code>c-atoms.auto-dismiss</code> (at a 5s timeout, so sentence-length messages stay readable) and <code>c-atoms.alert</code>. A message with the <code>sticky</code> extra tag skips the timer and renders a <code>dismissible</code> alert instead, so it stays until closed: the notice after an anonymous session times out. No props — reads <code>messages</code> from template context.</p>
         </section>
         <section id="save-status" class="mb-12" aria-labelledby="save-status-heading">
           <h3 id="save-status-heading" class="mb-4">Save Status</h3>

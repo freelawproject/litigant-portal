@@ -140,8 +140,12 @@ def test_site_gate_counts_each_viewer_address_apart(
 
 @pytest.mark.postgres
 @pytest.mark.django_db
-def test_site_gate_correct_password_opens_the_site(site_gate, client):
+def test_site_gate_correct_password_opens_the_site(
+    site_gate, settings, client
+):
     response = client.post("/chat/", {"site_password": SITE_PASSWORD})
     assert response.status_code == 302
     assert response["Location"] == "/chat/"
-    assert client.session["site_password_ok"] is True
+    assert settings.SESSION_COOKIE_NAME not in response.cookies
+    response = client.get("/chat/")
+    assert b"This site is under development" not in response.content

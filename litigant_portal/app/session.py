@@ -1,4 +1,81 @@
+from functools import wraps
+
+from allauth.account import app_settings as allauth_settings
+from django.conf import settings
+from django.utils.crypto import salted_hmac
+
 # The anonymous session's key. Written by AnonymousSessionKeyMiddleware
 # while the visitor is anonymous, read by the answers page after login
 # and popped there once a choice is made.
 ANONYMOUS_SESSION_KEY = "_anonymous_session_key"
+
+# When the anonymous visitor last made a request, in whole seconds since
+# the epoch. Written and checked by AnonymousSessionTimeoutMiddleware.
+LAST_ACTIVITY_KEY = "_last_activity"
+
+# Where allauth keeps a half-done sign-in (the two-factor code, the
+# confirm email) and the reset or invite key.
+ACCOUNT_STEP_KEYS = ("account_login", "_password_reset_key")
+
+
+def anonymous_session_timeout() -> int:
+    """Seconds an anonymous session may sit idle. 0 means no limit."""
+    return settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS
+
+
+def session_timeout(session) -> int:
+    """The limit for this session: allauth's own limit for a sign-in while
+    an account step is half done, when that is longer."""
+    timeout = anonymous_session_timeout()
+    if timeout and any(key in session for key in ACCOUNT_STEP_KEYS):
+        return max(timeout, allauth_settings.LOGIN_TIMEOUT)
+    return timeout
+
+
+def session_is_expired(session, now: int) -> bool:
+    last = session.get(LAST_ACTIVITY_KEY)
+    timeout = session_timeout(session)
+    return bool(timeout and last is not None and now - last > timeout)
+
+
+def session_touch(request, now: int) -> None:
+    """Move the last activity time forward, for an anonymous visitor who
+    has a session."""
+    if not request.user.is_authenticated and not request.session.is_empty():
+        request.session[LAST_ACTIVITY_KEY] = now
+
+
+def session_seconds_left(request, now: int) -> int | None:
+    """Seconds before the session ends: 0 when it ended on this request,
+    None when there is nothing to time out."""
+    timeout = anonymous_session_timeout()
+    if not timeout or request.user.is_authenticated:
+        return None
+    if getattr(request, "session_ended", False):
+        return 0
+    last = request.session.get(LAST_ACTIVITY_KEY)
+    if last is None:
+        return None
+    return max(0, session_timeout(request.session) - (now - last))
+
+
+def session_marker(request) -> str | None:
+    """A value that changes when the session is replaced by another, and
+    does not give the session key away. None without a session."""
+    key = request.session.session_key
+    if not key:
+        return None
+    digest = salted_hmac("session-marker", key, algorithm="sha256")
+    return digest.hexdigest()[:16]
+
+
+def not_activity(view):
+    """Keep requests to this view from moving the last activity time.
+    For background requests the visitor did not make."""
+
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        request.not_activity = True
+        return view(request, *args, **kwargs)
+
+    return wrapped
