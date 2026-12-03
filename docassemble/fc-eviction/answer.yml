@@ -1,11 +1,15 @@
 ---
 # docassemble interview: Franklin County Municipal Court, tenant's Answer of
-# Defendant(s), "Rev. December 2021" (#610).
+# Defendant(s), "Rev. December 2021" (#610), or its Answer and Counterclaims
+# when the landlord owes the tenant money (#1212).
 #
-# answer.pdf is the Self Help Center's flat form made fillable by
-# scripts/fc_eviction_fillable.py, which named every field by its place on
-# the page. The attachment keys below are those names. The corpus spec of the
-# same mapping is litigant_portal/corpus/forms/fc-eviction-answer.yml.
+# answer.pdf and answer-counterclaims.pdf are the Self Help Center's flat
+# forms made fillable by scripts/fc_eviction_fillable.py, which named every
+# field by its place on the page. The Answer and Counterclaims prints the
+# Answer word for word, so both share those field names and answer_fields
+# below; the counterclaims add their own. The corpus specs of the same
+# mappings are litigant_portal/corpus/forms/fc-eviction-answer.yml and
+# fc-eviction-answer-counterclaims.yml.
 metadata:
   title: Franklin County Answer to an Eviction
   short title: FCMC Eviction Answer
@@ -102,6 +106,102 @@ fields:
 ---
 mandatory: True
 question: |
+  Does your landlord owe you money?
+subquestion: |
+  For example, a security deposit they kept, repairs you made for them, rent
+  you overpaid because of bad conditions, or an injury or damage to your
+  things they caused.
+
+  If so, your Answer can include counterclaims, and the court can hear them
+  with the eviction. They must be filed within the same 28 days as your
+  Answer.
+fields:
+  - My landlord owes me money: counterclaim
+    datatype: yesnoradio
+---
+# Asks the counterclaim screens before "Who gets a copy", only when the
+# tenant has counterclaims.
+mandatory: True
+code: |
+  if counterclaim:
+      counterclaim_deposit
+      counterclaim_conditions
+      counterclaim_total
+---
+question: |
+  Your counterclaims
+subquestion: |
+  Check every one that is true for you.
+fields:
+  - The landlord wrongly kept my security deposit, and I ask for twice the amount back: counterclaim_deposit
+    datatype: yesno
+  - Your security deposit: security_deposit_amount
+    datatype: currency
+    show if: counterclaim_deposit
+  - I made repairs or improvements for the landlord in exchange for rent: counterclaim_repairs
+    datatype: yesno
+  - What repairs or improvements you made: counterclaim_repairs_description
+    datatype: area
+    show if: counterclaim_repairs
+  - What the repairs or improvements are worth: counterclaim_repairs_amount
+    datatype: currency
+    show if: counterclaim_repairs
+---
+question: |
+  Problems the landlord would not fix
+subquestion: |
+  Check every one that is true for you. You can check none.
+fields:
+  - The landlord would not fix problems at my home that I did not cause: counterclaim_conditions
+    datatype: yesno
+  - A problem the landlord would not fix: counterclaim_condition_1
+    show if: counterclaim_conditions
+  - Another problem (if any): counterclaim_condition_2
+    required: False
+    show if: counterclaim_conditions
+  - Another problem (if any): counterclaim_condition_3
+    required: False
+    show if: counterclaim_conditions
+  - Another problem (if any): counterclaim_condition_4
+    required: False
+    show if: counterclaim_conditions
+  - I paid more rent than my home was worth because of its condition: counterclaim_rent_difference
+    datatype: yesno
+  - How much more you paid than the home was worth: counterclaim_rent_difference_amount
+    datatype: currency
+    help: |
+      The difference between the rent you pay and what you think a home in
+      that condition should rent for.
+    show if: counterclaim_rent_difference
+---
+question: |
+  Injuries, damaged belongings, and the total you ask for
+subquestion: |
+  % if counterclaim_amounts_entered:
+  The amounts you entered add up to ${ currency(counterclaim_amounts_entered) }.
+  Add anything you are owed for an injury or damaged belongings.
+  % endif
+fields:
+  - The landlord caused me an injury or damaged my belongings: counterclaim_injury
+    datatype: yesno
+  - What happened: counterclaim_injury_explanation
+    datatype: area
+    show if: counterclaim_injury
+  - The total amount you ask the court to award you: counterclaim_total
+    datatype: currency
+---
+# The counterclaim amounts the tenant already typed, as a hint for the total:
+# twice the deposit, the repairs, the rent difference. An injury has no amount
+# line on the form, so it can't be counted.
+code: |
+  counterclaim_amounts_entered = (
+      (2 * security_deposit_amount if counterclaim_deposit else 0)
+      + (counterclaim_repairs_amount if counterclaim_repairs else 0)
+      + (counterclaim_rent_difference_amount if counterclaim_rent_difference else 0)
+  )
+---
+mandatory: True
+question: |
   Who gets a copy
 subquestion: |
   You must mail a copy of your Answer to your landlord, or to their attorney
@@ -154,60 +254,111 @@ code: |
       else ""
   )
 ---
+# A checkbox as a `fields:` entry's ${ } renders it: "True" or "False".
+code: |
+  def checkbox(value):
+      return "True" if value else "False"
+---
+# The Answer's fields, the same on both forms.
+code: |
+  tenant_full_name = " ".join(
+      p for p in [tenant_first, tenant_middle, tenant_last] if p
+  )
+  answer_fields = {
+      # Caption
+      "plaintiff_landlord": landlord_name,
+      "case_number": case_number,
+      "judge": judge,
+      "defendant_tenants": tenant_full_name,
+      # 2. Reasons for denying the amount owed
+      "defense_paid_in_full": checkbox(defense_paid_in_full),
+      "defense_paid_in_part": checkbox(defense_paid_in_part),
+      # The form prints no $ on this line, unlike the other amounts.
+      "paid_in_part_amount": "$" + money(paid_in_part_amount) if defense_paid_in_part else "",
+      "defense_repairs": checkbox(defense_repairs),
+      "repairs_amount": money(repairs_amount) if defense_repairs else "",
+      "defense_work_for_rent": checkbox(defense_work_for_rent),
+      "defense_deposit_not_credited": checkbox(defense_deposit_not_credited),
+      "deposit_not_credited_amount": money(security_deposit_amount) if defense_deposit_not_credited else "",
+      "defense_deposit_withheld": checkbox(defense_deposit_withheld),
+      "deposit_withheld_amount": money(security_deposit_amount) if defense_deposit_withheld else "",
+      "deposit_withheld_double_amount": deposit_double,
+      "defense_late_charges": checkbox(defense_late_charges),
+      "defense_no_damage": checkbox(defense_no_damage),
+      "defense_other": checkbox(defense_other),
+      "other_reasons": other_reasons if defense_other else "",
+      # Signature block: the tenant signs the /S/ lines.
+      "defendant_name": tenant_full_name,
+      "defendant_address_line_1": tenant_street,
+      "defendant_address_line_2": f"{tenant_city}, {tenant_state} {tenant_zip}",
+      "defendant_phone": tenant_phone,
+      # Proof of service
+      "service_date": format_date(mailed_date, format="MM/dd/yyyy") if mailed_date else "",
+      "served_landlord_attorney": checkbox(landlord_has_attorney),
+      "served_landlord": checkbox(not landlord_has_attorney),
+      "landlord_attorney_name": attorney_name if landlord_has_attorney else "",
+      "landlord_attorney_address_line_1": attorney_street if landlord_has_attorney else "",
+      "landlord_attorney_address_line_2": f"{attorney_city}, {attorney_state} {attorney_zip}" if landlord_has_attorney else "",
+      "landlord_name": "" if landlord_has_attorney else landlord_name,
+      "landlord_address_line_1": "" if landlord_has_attorney else landlord_street,
+      "landlord_address_line_2": "" if landlord_has_attorney else f"{landlord_city}, {landlord_state} {landlord_zip}",
+  }
+---
+code: |
+  counterclaim_fields = {
+      "counterclaim_deposit": checkbox(counterclaim_deposit),
+      "counterclaim_deposit_amount": money(security_deposit_amount) if counterclaim_deposit else "",
+      "counterclaim_deposit_double_amount": money(security_deposit_amount * 2) if counterclaim_deposit else "",
+      "counterclaim_repairs": checkbox(counterclaim_repairs),
+      "counterclaim_repairs_description": counterclaim_repairs_description if counterclaim_repairs else "",
+      "counterclaim_repairs_amount": money(counterclaim_repairs_amount) if counterclaim_repairs else "",
+      "counterclaim_conditions": checkbox(counterclaim_conditions),
+      "counterclaim_condition_1": counterclaim_condition_1 if counterclaim_conditions else "",
+      "counterclaim_condition_2": counterclaim_condition_2 if counterclaim_conditions else "",
+      "counterclaim_condition_3": counterclaim_condition_3 if counterclaim_conditions else "",
+      "counterclaim_condition_4": counterclaim_condition_4 if counterclaim_conditions else "",
+      "counterclaim_rent_difference": checkbox(counterclaim_rent_difference),
+      "counterclaim_rent_difference_amount": money(counterclaim_rent_difference_amount) if counterclaim_rent_difference else "",
+      "counterclaim_injury": checkbox(counterclaim_injury),
+      "counterclaim_injury_explanation": counterclaim_injury_explanation if counterclaim_injury else "",
+      # The closing "Wherefore" prints the $ before this line.
+      "counterclaim_total": money(counterclaim_total),
+  }
+---
 attachment:
   name: Answer of Defendant(s)
   filename: fcmc_eviction_answer
   variable name: answer_doc
   pdf template file: answer.pdf
-  fields:
-    # Caption
-    - 'plaintiff_landlord': ${ landlord_name }
-    - 'case_number': ${ case_number }
-    - 'judge': ${ judge }
-    - 'defendant_tenants': ${ " ".join(p for p in [tenant_first, tenant_middle, tenant_last] if p) }
-    # 2. Reasons for denying the amount owed
-    - 'defense_paid_in_full': ${ defense_paid_in_full }
-    - 'defense_paid_in_part': ${ defense_paid_in_part }
-    # The form prints no $ on this line, unlike the other amounts.
-    - 'paid_in_part_amount': ${ "$" + money(paid_in_part_amount) if defense_paid_in_part else "" }
-    - 'defense_repairs': ${ defense_repairs }
-    - 'repairs_amount': ${ money(repairs_amount) if defense_repairs else "" }
-    - 'defense_work_for_rent': ${ defense_work_for_rent }
-    - 'defense_deposit_not_credited': ${ defense_deposit_not_credited }
-    - 'deposit_not_credited_amount': ${ money(security_deposit_amount) if defense_deposit_not_credited else "" }
-    - 'defense_deposit_withheld': ${ defense_deposit_withheld }
-    - 'deposit_withheld_amount': ${ money(security_deposit_amount) if defense_deposit_withheld else "" }
-    - 'deposit_withheld_double_amount': ${ deposit_double }
-    - 'defense_late_charges': ${ defense_late_charges }
-    - 'defense_no_damage': ${ defense_no_damage }
-    - 'defense_other': ${ defense_other }
-    - 'other_reasons': ${ other_reasons if defense_other else "" }
-    # Signature block: the tenant signs the /S/ lines.
-    - 'defendant_name': ${ " ".join(p for p in [tenant_first, tenant_middle, tenant_last] if p) }
-    - 'defendant_address_line_1': ${ tenant_street }
-    - 'defendant_address_line_2': ${ tenant_city }, ${ tenant_state } ${ tenant_zip }
-    - 'defendant_phone': ${ tenant_phone }
-    # Proof of service
-    - 'service_date': ${ format_date(mailed_date, format="MM/dd/yyyy") if mailed_date else "" }
-    - 'served_landlord_attorney': ${ landlord_has_attorney }
-    - 'served_landlord': ${ not landlord_has_attorney }
-    - 'landlord_attorney_name': ${ attorney_name if landlord_has_attorney else "" }
-    - 'landlord_attorney_address_line_1': ${ attorney_street if landlord_has_attorney else "" }
-    - 'landlord_attorney_address_line_2': ${ attorney_city + ", " + attorney_state + " " + attorney_zip if landlord_has_attorney else "" }
-    - 'landlord_name': ${ "" if landlord_has_attorney else landlord_name }
-    - 'landlord_address_line_1': ${ "" if landlord_has_attorney else landlord_street }
-    - 'landlord_address_line_2': ${ "" if landlord_has_attorney else landlord_city + ", " + landlord_state + " " + landlord_zip }
+  code: answer_fields
+---
+attachment:
+  name: Answer and Counterclaims
+  filename: fcmc_eviction_answer_counterclaims
+  variable name: answer_counterclaims_doc
+  pdf template file: answer-counterclaims.pdf
+  code: answer_fields | counterclaim_fields
+---
+# The tenant files one form: the Answer and Counterclaims replaces the Answer.
+code: |
+  if counterclaim:
+      filing = answer_counterclaims_doc
+  else:
+      filing = answer_doc
 ---
 mandatory: True
 event: download_answer
 question: Your Answer is ready
 subquestion: |
-  **[Download your Answer](${ answer_doc.pdf.url_for(attachment=True) })**
+  **[Download your Answer](${ filing.pdf.url_for(attachment=True) })**
 
   Before you file it:
 
   - Sign both lines that start with /S/.
   - File it with the Clerk of the Franklin County Municipal Court, and keep a copy.
+  % if counterclaim:
+  - A counterclaim can carry a filing fee. If you cannot afford it, file the court's [Civil Fee Waiver Affidavit](https://www.fcmcclerk.com/documents/civil/Civil%20Fee%20Waiver%20Affidavit.pdf) with it.
+  % endif
   - Mail a copy to your landlord, or to their attorney if they have one, and write that date under Proof of Service.
 
   You can still type into the form after you download it, to fix anything before you print.
