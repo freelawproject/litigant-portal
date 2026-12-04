@@ -425,9 +425,10 @@ class InterviewPageSchema(SourceSchema):
     A question group shared by guided pages, chat, and document prefill.
     """
 
+    id: SlugField = Field(max_length=64)
     title: str = Field(min_length=1)
     legacy_anchor: str = Field(
-        default="", pattern=r"^(interview-[1-9][0-9]*)?$"
+        default="", pattern=r"^(interview-[1-9][0-9]*)?$", max_length=64
     )
     description: str = ""
     variables: list[VariableNameField] = Field(min_length=1)

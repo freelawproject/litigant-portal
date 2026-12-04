@@ -812,6 +812,20 @@ def test_descriptive_interview_section_id_is_allowed():
 
 
 @pytest.mark.parametrize(
+    "field,value",
+    [("id", "a" * 64), ("legacy_anchor", "interview-" + "1" * 54)],
+)
+def test_question_identifiers_match_storage_limits(field, value):
+    page = {**_page(["full_name"]), field: value}
+    flow = _flow_doc(interview=[page])
+    assert getattr(flow.interview[0], field) == value
+
+    page[field] += "1"
+    with pytest.raises(ValidationError, match="at most 64 characters"):
+        _flow_doc(interview=[page])
+
+
+@pytest.mark.parametrize(
     "change",
     [
         {"id": "start"},
