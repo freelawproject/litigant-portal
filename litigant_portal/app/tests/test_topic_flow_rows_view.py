@@ -168,10 +168,12 @@ def _corpus():
     ]
     interview = [
         {
+            "id": "interview-1",
             "title": "About you",
             "variables": ["first_name", "full_name"],
         },
         {
+            "id": "interview-2",
             "title": "About your pet",
             "description": "A few facts the license needs.",
             "variables": [
@@ -182,7 +184,7 @@ def _corpus():
                 "license_date",
             ],
         },
-        {"title": "Your vet", "variables": ["vet_name"]},
+        {"id": "interview-3", "title": "Your vet", "variables": ["vet_name"]},
     ]
     # A form with the court's PDF url and one without; the checklist joins
     # the packet only once the pet is licensed.
@@ -429,6 +431,8 @@ def test_page_selects_one_component_and_links_to_all_applicable_sections(
     html = response.content.decode()
     assert _section_ids(html) == ["fees"]
     assert "Pay the fee." in html
+    assert html.count('aria-current="step"') == 1
+    assert response.context["section_links"][0]["current"]
     assert "Read this first." not in html
     assert [
         link["anchor"] for link in response.context["section_links"]
@@ -448,6 +452,86 @@ def test_page_selects_one_component_and_links_to_all_applicable_sections(
     }
     redirected = client.get(URL, {"component": "overview"}, follow=True)
     assert redirected.redirect_chain == [(f"{URL}?component=fees#fees", 302)]
+
+
+@pytest.mark.postgres
+def test_authored_group_links_and_progress_survive_reordering(client, synced):
+    _post(client, "interview-3", action="continue")
+    flow = TopicFlow.objects.get(slug=ROLE)
+    page = flow.interview_pages.get(key="interview-3")
+    page.key, page.legacy_anchor = "your-vet", "interview-3"
+    page.save()
+    response = client.get(URL, {"component": "interview-3"}, follow=True)
+    assert response.redirect_chain == [
+        (f"{URL}?component=your-vet#your-vet", 302)
+    ]
+    assert _section_ids(_flat(response)) == ["your-vet"]
+    # Earlier branch acknowledgments are not migrated to the new keys.
+    assert not next(
+        item
+        for item in response.context["section_links"]
+        if item["anchor"] == "your-vet"
+    )["complete"]
+    _post(client, "your-vet", action="continue")
+    page.order = 0
+    page.save()
+    response = client.get(URL, {"component": "your-vet"})
+    item = next(
+        item
+        for item in response.context["section_links"]
+        if item["anchor"] == "your-vet"
+    )
+    assert item["current"] and item["complete"]
+    assert _flat(response).count('aria-current="step"') == 1
+    page.title = "Updated vet questions"
+    page.save()
+    response = client.get(URL, {"component": "interview-3"}, follow=True)
+    assert _section_ids(_flat(response)) == ["your-vet"]
+    assert not next(
+        item
+        for item in response.context["section_links"]
+        if item["anchor"] == "your-vet"
+    )["complete"]
+
+
+@pytest.mark.postgres
+def test_calendar_continue_survives_midnight_but_not_a_changed_due_date(
+    client, synced, monkeypatch
+):
+    monkeypatch.setattr(timezone, "localdate", lambda: date(2026, 11, 1))
+    _store(client, "license_date", "2025-11-01", reviewed=True)
+    page = client.get(URL, {"component": "calendar"})
+    data = {**_form_data(page), "action": "continue"}
+    assert client.post(URL, data).status_code == 302
+    monkeypatch.setattr(timezone, "localdate", lambda: date(2026, 11, 2))
+    assert client.post(URL, data).status_code == 302
+    current = flow_state(
+        identity=VariableAnswer.objects.get(
+            variable__name="license_date"
+        ).identity,
+        flow=TopicFlow.objects.get(slug=ROLE),
+    )
+    assert current.projection.deadlines[0].is_past
+    assert next(
+        c for c in current.projection.components if c.id == "calendar"
+    ).complete
+    _store(client, "license_date", "2026-11-01", reviewed=True)
+    response = client.post(URL, data)
+    assert response.status_code == 200
+    assert "Please review it before continuing" in _flat(response)
+
+
+@pytest.mark.postgres
+def test_continue_label_uses_authored_requirements(client, synced):
+    for name in ("first_name", "full_name"):
+        _store(client, name, "Alex", reviewed=True)
+    response = client.get(URL, {"component": "interview-1"})
+    assert not response.context["rendered_sections"][0].context["has_optional"]
+    assert "Skip optional questions" not in _flat(response)
+    assert re.search(r'value="continue"[^>]*>\s*Continue', _flat(response))
+    response = client.get(URL, {"component": "interview-3"})
+    assert response.context["rendered_sections"][0].context["has_optional"]
+    assert "Skip optional questions" in _flat(response)
 
 
 @pytest.mark.postgres

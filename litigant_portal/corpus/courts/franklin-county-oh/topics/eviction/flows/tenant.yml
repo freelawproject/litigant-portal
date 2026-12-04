@@ -189,17 +189,23 @@ sections:
       You may be able to agree with your landlord on a move-out date instead. That saves the landlord the cost of the writ and gives you certainty about your timing. Put any agreement in writing.
 
 interview:
-  - title: 'Your key dates'
+  - id: interview-your-key-dates
+    legacy_anchor: interview-1
+    title: 'Your key dates'
     variables:
       - eviction_papers_received_date
       - eviction_hearing_date
-  - title: 'Your case'
+  - id: interview-your-case
+    legacy_anchor: interview-2
+    title: 'Your case'
     description: 'These are on the Summons and the Complaint your landlord filed.'
     variables:
       - eviction_case_number
       - eviction_landlord_name
       - eviction_judge
-  - title: 'Your name and contact information'
+  - id: interview-your-name-and-contact-information
+    legacy_anchor: interview-3
+    title: 'Your name and contact information'
     description: 'This goes on your Answer so the court and your landlord can reach you.'
     variables:
       - first_name
@@ -212,14 +218,18 @@ interview:
       - phone_number
   # The defenses, in the order the Answer prints them, three or four to a
   # page: a long page of checkboxes is too much to take in at once.
-  - title: 'Money you already paid'
+  - id: interview-money-you-already-paid
+    legacy_anchor: interview-4
+    title: 'Money you already paid'
     description: 'Check every one that is true for you. Each becomes a reason on your Answer for why you do not owe what the landlord says. You can check none.'
     variables:
       - eviction_defense_paid_in_full
       - eviction_defense_paid_in_part
       - eviction_paid_in_part_amount
       - eviction_defense_work_for_rent
-  - title: 'Repairs and your security deposit'
+  - id: interview-repairs-and-your-security-deposit
+    legacy_anchor: interview-5
+    title: 'Repairs and your security deposit'
     description: 'Check every one that is true for you. You can check none.'
     variables:
       - eviction_defense_repairs
@@ -227,14 +237,18 @@ interview:
       - eviction_defense_deposit_not_credited
       - eviction_defense_deposit_withheld
       - eviction_security_deposit_amount
-  - title: 'Late fees, damage, and other reasons'
+  - id: interview-late-fees-damage-and-other-reasons
+    legacy_anchor: interview-6
+    title: 'Late fees, damage, and other reasons'
     description: 'Check every one that is true for you. You can check none.'
     variables:
       - eviction_defense_late_charges
       - eviction_defense_no_damage
       - eviction_defense_other
       - eviction_defense_other_reasons
-  - title: 'Who gets a copy'
+  - id: interview-who-gets-a-copy
+    legacy_anchor: interview-7
+    title: 'Who gets a copy'
     description: 'You must mail a copy of your Answer to your landlord, or to their attorney if they have one.'
     variables:
       - eviction_landlord_has_attorney

@@ -420,12 +420,15 @@ class SectionSchema(SourceSchema):
     when: ConditionType | None = None
 
 
-class InterviewPageSchema(BaseSchema):
+class InterviewPageSchema(SourceSchema):
     """
     A question group shared by guided pages, chat, and document prefill.
     """
 
     title: str = Field(min_length=1)
+    legacy_anchor: str = Field(
+        default="", pattern=r"^(interview-[1-9][0-9]*)?$"
+    )
     description: str = ""
     variables: list[VariableNameField] = Field(min_length=1)
     when: ConditionType | None = None
@@ -525,12 +528,19 @@ class FlowSchema(BaseSchema):
     def _unique_source_ids(self):
         """
         Validates:
-        - section, deadline, link ids and packet form slugs are unique
-          within the flow (a packet entry cites its form slug)
-        - no section takes a block name or generated question-group id
+        - section, group, legacy anchor, deadline, link ids and form slugs
+          are unique within the flow (a packet entry cites its form slug)
+        - sections and groups cannot take block names; sections also
+          cannot take legacy numeric group anchors
         """
         ids = (
             [s.id for s in self.sections]
+            + [page.id for page in self.interview]
+            + [
+                page.legacy_anchor
+                for page in self.interview
+                if page.legacy_anchor
+            ]
             + [d.id for d in self.deadlines]
             + [link.id for link in self.links]
             + sorted({entry.form for entry in self.packet})
@@ -538,10 +548,13 @@ class FlowSchema(BaseSchema):
         _duplicate_ids("flow", ids)
         reserved = sorted(
             {
-                section.id
-                for section in self.sections
-                if section.id in LAYOUT_BLOCKS
-                or re.fullmatch(r"interview-[0-9]+", section.id)
+                source.id
+                for source in (*self.sections, *self.interview)
+                if source.id in LAYOUT_BLOCKS
+                or (
+                    isinstance(source, SectionSchema)
+                    and re.fullmatch(r"interview-[0-9]+", source.id)
+                )
             }
         )
         if reserved:

@@ -18,8 +18,8 @@
     <ul class="list-none pl-0 py-2">
       {% for item in section_links %}
         <li>
-          <c-atoms.link href="?component={{ item.anchor }}#{{ item.anchor }}" data-flow-component="{{ item.anchor }}" data-flow-variables="{{ item.variables }}" variant="unstyled" class="block px-4 py-2 text-sm text-greyscale-700 hover:bg-greyscale-100">
-            {{ item.heading }}{% if item.complete %}<span class="sr-only"> ({% trans "Complete" %})</span>{% endif %}
+          <c-atoms.link href="?component={{ item.anchor }}#{{ item.anchor }}" data-flow-component="{{ item.anchor }}" data-flow-variables="{{ item.variables }}" aria-current="{{ item.current|yesno:'step,false' }}" variant="unstyled" class="block px-4 py-2 text-sm text-greyscale-700 hover:bg-greyscale-100">
+            {{ item.heading }}{% if item.complete %}<c-atoms.icon name="check" class="inline w-4 h-4 text-green-700" /><span class="sr-only"> ({% trans "Complete" %})</span>{% endif %}
           </c-atoms.link>
         </li>
       {% endfor %}
@@ -55,7 +55,7 @@
       <input type="hidden" name="signature" value="{{ section.context.signature }}">
       <input type="hidden" name="view_mode" value="{{ view_mode }}">
       <c-atoms.button type="submit" name="action" value="continue" variant="outline">
-        {% if section.context.questions %}{% trans "Skip optional questions" %}{% else %}{% trans "Continue" %}{% endif %}
+        {% if section.context.has_optional %}{% trans "Skip optional questions" %}{% else %}{% trans "Continue" %}{% endif %}
       </c-atoms.button>
     </form>
     {% endif %}

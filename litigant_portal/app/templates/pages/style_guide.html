@@ -63,6 +63,7 @@
           <li><c-atoms.link href="#contact-card" variant="unstyled">Contact Card</c-atoms.link></li>
           <li><c-atoms.link href="#form-errors" variant="unstyled">Form Errors</c-atoms.link></li>
           <li><c-atoms.link href="#form-field" variant="unstyled">Form Field</c-atoms.link></li>
+          <li><c-atoms.link href="#flow-answer" variant="unstyled">Guided Answer</c-atoms.link></li>
           <li><c-atoms.link href="#form-field-select" variant="unstyled">Form Field Select</c-atoms.link></li>
           <li><c-atoms.link href="#auth-status" variant="unstyled">Auth Status</c-atoms.link></li>
           <li><c-atoms.link href="#toast-container" variant="unstyled">Toast Container</c-atoms.link></li>
@@ -955,6 +956,16 @@
             </div>
           </div>
         </section>
+        <section id="flow-answer" class="mb-12" aria-labelledby="flow-answer-heading">
+          <h3 id="flow-answer-heading" class="mb-4">Guided Answer</h3>
+          <p class="mb-4">The <code>flow-answer</code> molecule composes <code>form-field</code> with saved-answer disclosure and confirmation controls. Show and Hide preserve the entry; confirmation requires a human action.</p>
+          <div class="max-w-lg space-y-4">
+            {% for question in flow_answers %}
+            <c-molecules.flow-answer :question="question" />
+            {% endfor %}
+          </div>
+        </section>
+
         <section id="form-field-select"
                  class="mb-12"
                  aria-labelledby="form-field-select-heading">

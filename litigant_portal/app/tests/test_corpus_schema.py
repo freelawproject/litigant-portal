@@ -98,6 +98,7 @@ def _corpus_data():
                 ],
                 "interview": [
                     {
+                        "id": "interview-1",
                         "title": "About your pet",
                         "variables": [
                             "full_name",
@@ -348,7 +349,11 @@ def test_boolean_condition_rejects_a_string():
 def test_checkbox_variable_must_be_placed_in_the_interview():
     data = _corpus_data()
     data["flows"][("north-dakota", "pets", "standard")]["interview"] = [
-        {"title": "About your pet", "variables": ["full_name", "licensed"]}
+        {
+            "id": "interview-1",
+            "title": "About your pet",
+            "variables": ["full_name", "licensed"],
+        }
     ]
     with pytest.raises(ValidationError, match="consumed but not on any"):
         CorpusSchema.model_validate(data)
@@ -369,8 +374,16 @@ def test_compound_conditions_share_glossary_validation(placement):
     data = _corpus_data()
     flow = _flow(data)
     flow["interview"] = [
-        {"title": "Decisions", "variables": ["licensed", "pet_kind"]},
-        {"title": "Details", "variables": ["full_name", "adopted_on"]},
+        {
+            "id": "interview-1",
+            "title": "Decisions",
+            "variables": ["licensed", "pet_kind"],
+        },
+        {
+            "id": "interview-2",
+            "title": "Details",
+            "variables": ["full_name", "adopted_on"],
+        },
     ]
     targets = {
         "variable": (data["variables"]["full_name"], "asked_when"),
@@ -571,12 +584,24 @@ def test_same_form_under_different_conditions_is_allowed():
     )
 
 
-def test_variable_placed_on_two_pages_is_rejected():
+@pytest.mark.parametrize(
+    "when", [None, {"variable": "licensed", "value": True}]
+)
+def test_variable_placed_on_two_pages_is_rejected(when):
     with pytest.raises(ValidationError, match="more than one page"):
         _flow_doc(
             interview=[
-                {"title": "One", "variables": ["full_name"]},
-                {"title": "Two", "variables": ["full_name"]},
+                {
+                    "id": "interview-1",
+                    "title": "One",
+                    "variables": ["full_name"],
+                },
+                {
+                    "id": "interview-2",
+                    "title": "Two",
+                    "variables": ["full_name"],
+                    "when": when,
+                },
             ]
         )
 
@@ -607,7 +632,9 @@ def test_authored_layout_is_kept_as_written():
     flow = _flow_doc(
         sections=[_section("start"), _section("fees")],
         layout=layout,
-        interview=[{"title": "You", "variables": ["age"]}],
+        interview=[
+            {"id": "interview-1", "title": "You", "variables": ["age"]}
+        ],
     )
     assert flow.resolved_layout == layout
 
@@ -641,7 +668,11 @@ def test_layout_rejects_an_unknown_name():
 
 
 _FILLED_BLOCKS = {
-    "interview": {"interview": [{"title": "About you", "variables": ["age"]}]},
+    "interview": {
+        "interview": [
+            {"id": "interview-1", "title": "About you", "variables": ["age"]}
+        ]
+    },
     "packet": {"packet": [{"form": "license"}]},
     "calendar": {
         "deadlines": [
@@ -708,7 +739,11 @@ _GATED_GLOSSARY = {
 
 
 def _page(variables):
-    return {"title": "Page", "variables": variables}
+    return {
+        "id": "questions-" + variables[0],
+        "title": "Page",
+        "variables": variables,
+    }
 
 
 def test_unasked_decision_variables_lists_sources_on_no_page():
@@ -774,6 +809,34 @@ def test_section_id_may_not_be_reserved(section_id):
 def test_descriptive_interview_section_id_is_allowed():
     flow = _flow_doc(sections=[_section("interview-preparation")])
     assert flow.sections[0].id == "interview-preparation"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"id": "start"},
+        {"id": "calendar"},
+        {"legacy_anchor": "interview-2"},
+    ],
+)
+def test_question_ids_and_legacy_aliases_cannot_collide(change):
+    with pytest.raises(ValidationError, match="duplicate|reserved"):
+        _flow_doc(
+            interview=[
+                {
+                    "id": "your-name",
+                    "title": "Name",
+                    "variables": ["full_name"],
+                    **change,
+                },
+                {
+                    "id": "your-dates",
+                    "title": "Dates",
+                    "legacy_anchor": "interview-2",
+                    "variables": ["adopted_on"],
+                },
+            ]
+        )
 
 
 # Handoff: the docassemble interview a flow's packet opens
@@ -1049,11 +1112,12 @@ def test_page_condition_cannot_depend_on_its_own_or_a_later_page(gate_page):
     variables[gate_page].append("licensed")
     _flow(data)["interview"] = [
         {
+            "id": "interview-1",
             "title": "First",
             "variables": variables[0],
             "when": {"variable": "licensed", "value": True},
         },
-        {"title": "Second", "variables": variables[1]},
+        {"id": "interview-2", "title": "Second", "variables": variables[1]},
     ]
     with pytest.raises(ValidationError, match="must be placed before page"):
         CorpusSchema.model_validate(data)

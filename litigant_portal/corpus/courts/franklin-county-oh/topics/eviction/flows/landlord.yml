@@ -73,7 +73,9 @@ sections:
       If the tenant appeals and obtains a stay with any required bond, the set out pauses until the court orders otherwise. The tenant may also offer to agree on a move-out date, which can save you the cost of the writ.
 
 interview:
-  - title: 'Your notice date'
+  - id: interview-your-notice-date
+    legacy_anchor: interview-1
+    title: 'Your notice date'
     variables:
       - eviction_notice_served_date
 

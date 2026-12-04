@@ -35,6 +35,7 @@ from litigant_portal.state.docassemble import (
 from litigant_portal.state.selectors import (
     flow_next_component,
     flow_state,
+    interview_anchor,
     variable_answer_unreviewed_names,
 )
 from litigant_portal.state.services import (
@@ -65,6 +66,10 @@ def topic_flow(request, court, topic, role):
         if request.method == "POST"
         else request.GET.get("component", "")
     )
+    if request.method == "GET" and selected:
+        for number, page in enumerate(flow.interview_pages.all(), 1):
+            if page.legacy_anchor == selected:
+                return _section_redirect(flow, interview_anchor(page, number))
     view_mode = "section" if selected else "flow"
     if request.method == "POST":
         view_mode = request.POST.get("view_mode", "section")
@@ -366,6 +371,11 @@ def _render_flow_page(
             and q["id"] in drafts
             and q["revealed"]
         )
+    current_anchor = (
+        selected
+        if selected in components
+        else (shown[0].anchor_id if shown else "")
+    )
     return render(
         request,
         "pages/topic_flow.html",
@@ -375,13 +385,19 @@ def _render_flow_page(
             "view_mode": view_mode,
             "confirmed_field": confirmed_field,
             "flow_components": " ".join(
-                c.id for c in current.rules.components
+                [c.id for c in current.rules.components]
+                + [
+                    page.legacy_anchor
+                    for page in flow.interview_pages.all()
+                    if page.legacy_anchor
+                ]
             ),
             "section_links": [
                 {
                     "anchor": section.anchor_id,
                     "heading": section.heading,
                     "complete": components[section.anchor_id].complete,
+                    "current": section.anchor_id == current_anchor,
                     "variables": " ".join(
                         components[section.anchor_id].variables
                     ),

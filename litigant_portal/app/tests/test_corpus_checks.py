@@ -151,7 +151,7 @@ def _flow(*pages):
             "name": "Pets",
             "sections": [{"id": "start", "heading": "Start", "content": "C"}],
             "interview": [
-                {"title": "Page", "variables": variables}
+                {"id": "interview-1", "title": "Page", "variables": variables}
                 for variables in pages
             ],
             "deadlines": [

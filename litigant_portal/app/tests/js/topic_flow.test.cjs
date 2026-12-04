@@ -75,6 +75,32 @@ test('hash changes translate encoded known sections', () => {
 
 // These small form fixtures exercise draft selection and freshness metadata.
 // Actual fetches, DOM replacement, and Alpine behavior are browser smoke checks.
+test('saved answers focus on Show and allow native Hide', () => {
+  const { events } = setup('https://portal.test/t/flow/')
+  let focused = false
+  let prevented = false
+  const details = {
+    open: false,
+    querySelector: () => ({
+      focus: () => {
+        focused = true
+      },
+    }),
+  }
+  const summary = { parentElement: details }
+  const event = {
+    target: { closest: () => summary },
+    preventDefault: () => {
+      prevented = true
+    },
+  }
+  events.click(event)
+  assert.ok(details.open && focused && prevented)
+  prevented = false
+  events.click(event)
+  assert.equal(prevented, false)
+})
+
 function draftForm(component, fields = [], returned = '') {
   const elements = [
     ...fields.map((field) => ({

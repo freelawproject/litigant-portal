@@ -227,7 +227,7 @@ def render_flow(
     }
     gates = gate_names(pages)
     page_by_id = {
-        interview_anchor(n): (n, page, variables)
+        interview_anchor(page, n): (n, page, variables)
         for n, (page, variables) in enumerate(pages, 1)
     }
     form_by_slug = {
@@ -309,12 +309,15 @@ def _apply_errors(rendered, errors):
 
 def _render_page(number, page, variables, answers, gates, cleared):
     return RenderedSection(
-        anchor_id=interview_anchor(number),
+        anchor_id=interview_anchor(page, number),
         heading=page.title,
         template=f"{_TEMPLATE_DIR}/flow_section_fact_gather.html",
         context={
             "description": page.description,
             "questions": page_questions(variables, answers, gates, cleared),
+            "has_optional": any(
+                not variable.required for variable in variables
+            ),
         },
     )
 

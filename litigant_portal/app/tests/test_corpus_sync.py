@@ -132,6 +132,7 @@ def _make_corpus(
             "handoff": alpha_handoff,
             "interview": [
                 {
+                    "id": "interview-1",
                     "title": "About your pet",
                     "variables": ["full_name", "pet_kind", "licensed"],
                 }
@@ -161,7 +162,13 @@ def _make_corpus(
         flows[("beta", "eviction", "tenant")] = {
             "name": "Tenant",
             "sections": [START_SECTION],
-            "interview": [{"title": "About you", "variables": ["full_name"]}],
+            "interview": [
+                {
+                    "id": "interview-1",
+                    "title": "About you",
+                    "variables": ["full_name"],
+                }
+            ],
             "packet": [{"form": "addendum"}],
         }
     return CorpusSchema.model_validate(

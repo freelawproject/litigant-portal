@@ -248,6 +248,7 @@ window.addEventListener('submit', submitTopicFlowSection)
 window.addEventListener('click', (event) => {
   const summary = event.target.closest('[data-saved-answer] > summary')
   if (!summary) return
+  if (summary.parentElement.open) return
   event.preventDefault()
   summary.parentElement.open = true
   summary.parentElement.querySelector('input, select, textarea').focus()

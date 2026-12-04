@@ -283,6 +283,8 @@ class TopicFlowInterviewPage(BaseModel):
         on_delete=models.CASCADE,
         related_name="interview_pages",
     )
+    key = models.SlugField(max_length=64, blank=True, default="")
+    legacy_anchor = models.SlugField(max_length=64, blank=True, default="")
     title = models.CharField(max_length=255, blank=True)
     description = models.TextField(blank=True)
     when = models.JSONField(null=True, blank=True)
@@ -294,6 +296,14 @@ class TopicFlowInterviewPage(BaseModel):
     class Meta:
         app_label = "app"
         ordering = ["order", "created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["flow", field],
+                condition=~models.Q(**{field: ""}),
+                name=f"unique_flow_interview_{field}",
+            )
+            for field in ("key", "legacy_anchor")
+        ]
 
 
 class TopicFlowInterviewVariable(BaseModel):

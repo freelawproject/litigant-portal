@@ -178,11 +178,11 @@ def section_anchor(section: TopicFlowSection, number: int) -> str:
     return section.key or f"section-{number}"
 
 
-def interview_anchor(number: int) -> str:
+def interview_anchor(page: TopicFlowInterviewPage, number: int) -> str:
     """
-    Identify a question group by its authored page position.
+    Use the authored key; unsynced rows retain their positional anchor.
     """
-    return f"interview-{number}"
+    return page.key or f"interview-{number}"
 
 
 def flow_layout(
@@ -244,7 +244,7 @@ def court_rules(
                 placed = [p.variable for p in page.variables.all()]
                 components.append(
                     QuestionsRuleType(
-                        id=interview_anchor(number),
+                        id=interview_anchor(page, number),
                         content=json.dumps(
                             {
                                 "title": page.title,

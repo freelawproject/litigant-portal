@@ -131,7 +131,7 @@ def fixture_root(run: Path, variant: str) -> Path:
 def install_fixture(root: Path, court: str) -> None:
     from litigant_portal.app.services.corpus import corpus_sync
 
-    # The frozen benchmark still carries the retired presentation flag.
+    # Frozen benchmarks predate group IDs and carry a retired presentation flag.
     # Adapt a disposable copy without changing its content or source hashes.
     with TemporaryDirectory(prefix="agent-eval-corpus-") as directory:
         prepared = Path(directory) / "corpus"
@@ -139,9 +139,10 @@ def install_fixture(root: Path, court: str) -> None:
         for path in (prepared / "courts").glob("*/topics/*/flows/*.yml"):
             flow = yaml.safe_load(path.read_text())
             pages = flow.get("interview", [])
-            if any("on_page" in page for page in pages):
-                for page in pages:
+            if any("on_page" in page or "id" not in page for page in pages):
+                for number, page in enumerate(pages, 1):
                     page.pop("on_page", None)
+                    page.setdefault("id", f"interview-{number}")
                 path.write_text(
                     yaml.safe_dump(flow, allow_unicode=True, sort_keys=False)
                 )

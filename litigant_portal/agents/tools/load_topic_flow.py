@@ -108,9 +108,9 @@ def topic_flow_markdown(flow, projection: ProjectionType) -> str:
             lines.append(f"- {cited(source_marker(flow, slug), form.name)}")
 
     pages = [
-        (page, components[interview_anchor(number)])
+        (page, components[interview_anchor(page, number)])
         for number, page in enumerate(flow.interview_pages.all(), 1)
-        if interview_anchor(number) in components
+        if interview_anchor(page, number) in components
     ]
     if pages:
         lines += ["", "## Facts the guided interview collects"]

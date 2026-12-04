@@ -307,7 +307,8 @@ def _sync_flow(
         row = TopicFlowInterviewPage.objects.create(
             flow=flow,
             order=order,
-            **page.model_dump(by_alias=True, exclude={"variables"}),
+            key=page.id,
+            **page.model_dump(by_alias=True, exclude={"id", "variables"}),
         )
         TopicFlowInterviewVariable.objects.bulk_create(
             TopicFlowInterviewVariable(

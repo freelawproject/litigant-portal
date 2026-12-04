@@ -9,12 +9,13 @@
     <c-slot name="control">
       {% if q.saved %}
       <details data-saved-answer {% if q.revealed %}open{% endif %}>
-        <summary aria-label="{{ show_label }}" aria-controls="{{ q.id }}" {% if q.errors %}aria-describedby="{{ q.id }}-error"{% endif %} class="flex items-center gap-2 list-none cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-primary-600">
-          <span class="min-w-0 flex-1 rounded-lg border border-greyscale-300 bg-white px-4 py-3 text-greyscale-900">
+        <summary aria-controls="{{ q.id }}" {% if q.errors %}aria-describedby="{{ q.id }}-error"{% endif %} class="flex items-center gap-2 list-none cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-primary-600">
+          <span data-answer-show class="min-w-0 flex-1 rounded-lg border border-greyscale-300 bg-white px-4 py-3 text-greyscale-900">
             <span aria-hidden="true">••••••</span>
-            <span class="sr-only">{% trans "Hidden for your privacy" %}</span>
+            <span class="sr-only">{{ show_label }}</span>
           </span>
-          <span class="p-2.5 text-greyscale-700"><c-atoms.icon name="eye" class="w-5 h-5" /></span>
+          <span data-answer-show class="p-2.5 text-greyscale-700" aria-hidden="true"><c-atoms.icon name="eye" class="w-5 h-5" /></span>
+          <span data-answer-hide class="ml-auto py-2 text-sm text-greyscale-700">{% trans "Hide" %}<span class="sr-only"> {{ q.label }}</span></span>
         </summary>
       {% endif %}
       <div class="flex items-start gap-2">

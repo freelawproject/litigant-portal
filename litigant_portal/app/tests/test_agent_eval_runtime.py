@@ -136,8 +136,11 @@ def test_frozen_corpus_load_ignores_application_files(
             prepared = (root / relative).read_bytes()
             if relative.match("*/flows/*.yml"):
                 expected = yaml.safe_load(content)
-                for page in expected.get("interview", []):
+                for number, page in enumerate(
+                    expected.get("interview", []), 1
+                ):
                     page.pop("on_page", None)
+                    page.setdefault("id", f"interview-{number}")
                 assert yaml.safe_load(prepared) == expected
             else:
                 assert prepared == content

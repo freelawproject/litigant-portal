@@ -11,7 +11,7 @@
   <input type="hidden" name="action" value="save">
   <input type="hidden" name="view_mode" value="{{ ctx.view_mode }}">
   {# Enter saves the section instead of activating the first field's check. #}
-  <button type="submit" hidden>{% trans "Save and continue" %}</button>
+  <c-atoms.button type="submit" hidden>{% trans "Save and continue" %}</c-atoms.button>
   {% for component in ctx.visible_components %}
   <input type="hidden" name="visible_components" value="{{ component }}">
   {% endfor %}

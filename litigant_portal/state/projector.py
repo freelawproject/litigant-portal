@@ -63,7 +63,9 @@ def _content_signature(
             for name, rule in variables.items()
         ],
         "forms": forms,
-        "deadlines": [d.model_dump(mode="json") for d in deadlines],
+        "deadlines": [
+            d.model_dump(mode="json", exclude={"is_past"}) for d in deadlines
+        ],
         "interview_available": (
             isinstance(component, PacketRuleType)
             and component.interview_available

@@ -12,6 +12,32 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.AddField(
+            model_name="topicflowinterviewpage",
+            name="key",
+            field=models.SlugField(blank=True, default="", max_length=64),
+        ),
+        migrations.AddField(
+            model_name="topicflowinterviewpage",
+            name="legacy_anchor",
+            field=models.SlugField(blank=True, default="", max_length=64),
+        ),
+        migrations.AddConstraint(
+            model_name="topicflowinterviewpage",
+            constraint=models.UniqueConstraint(
+                fields=("flow", "key"),
+                condition=~models.Q(key=""),
+                name="unique_flow_interview_key",
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="topicflowinterviewpage",
+            constraint=models.UniqueConstraint(
+                fields=("flow", "legacy_anchor"),
+                condition=~models.Q(legacy_anchor=""),
+                name="unique_flow_interview_legacy_anchor",
+            ),
+        ),
+        migrations.AddField(
             model_name="site",
             name="chat_projection_limit",
             field=models.PositiveIntegerField(

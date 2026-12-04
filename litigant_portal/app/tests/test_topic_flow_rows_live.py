@@ -76,7 +76,10 @@ def test_every_live_flow_can_revisit_each_applicable_component(
         },
     )
     assert response.status_code == 302
-    assert response["Location"] == f"{url}?component=interview-7#interview-7"
+    assert (
+        response["Location"]
+        == f"{url}?component=interview-your-publication-date#interview-your-publication-date"
+    )
     stored = dict(
         VariableAnswer.objects.filter(reviewed=True).values_list(
             "variable__name", "value"
