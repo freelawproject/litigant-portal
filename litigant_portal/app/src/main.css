@@ -969,3 +969,22 @@ body:has(#a11y-compare:checked) .a11y-demo-pane > :last-child > * {
     top: 0;
   }
 }
+
+/* Disclosure and success states override the shared control utilities. */
+[data-saved-answer]:not([open]) [data-answer-hide],
+[data-saved-answer][open] [data-answer-show] {
+  display: none;
+}
+
+[data-saved-answer] > summary::-webkit-details-marker {
+  display: none;
+}
+
+[data-answer-confirm][data-confirmed] {
+  color: var(--color-green-600);
+}
+
+/* The button atom uses flex; the implicit submit must stay hidden. */
+[data-flow-action] button[hidden] {
+  display: none;
+}

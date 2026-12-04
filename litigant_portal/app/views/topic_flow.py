@@ -1,210 +1,277 @@
 import logging
 
 from django.contrib import messages
-from django.http import Http404, HttpResponse, JsonResponse
+from django.http import (
+    Http404,
+    HttpResponse,
+    HttpResponseBadRequest,
+    JsonResponse,
+)
 from django.shortcuts import redirect, render
 from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.utils.translation import gettext as _
 from django.views.csrf import csrf_failure as _django_csrf_failure
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 
-from litigant_portal.app.selectors.site import contact_list, resource_list
-from litigant_portal.app.selectors.topic_flow import (
-    variable_answer_groups,
-    variable_answer_unreviewed_names,
-)
-from litigant_portal.app.services.docassemble import (
-    DocassembleError,
-    docassemble_session_create,
-    interview_launch_url,
-)
-from litigant_portal.app.services.topic_flow import (
-    variable_answer_confirm,
-    variable_answer_set_many,
-)
+from litigant_portal.app.selectors.site import contact_list, site_get
+from litigant_portal.app.selectors.topic_flow import topic_flow_url_kwargs
 from litigant_portal.app.topic_flow import rows
 from litigant_portal.app.topic_flow.contacts import contact_dicts
 from litigant_portal.app.topic_flow.downloads import ics_artifact, vcf_artifact
-from litigant_portal.app.topic_flow.prefill import (
+from litigant_portal.app.views.utils import (
+    briefcase_answers,
+    has_identity,
+    topic_flow_row_get,
+)
+from litigant_portal.state.docassemble import (
+    DocassembleError,
+    docassemble_session_create,
     flow_interview_target,
+    interview_launch_url,
     prefill_variables,
 )
-from litigant_portal.app.views.utils import (
-    has_identity,
-    topic_flow_reviewed_answers,
-    topic_flow_row_answers,
-    topic_flow_row_cleared_names,
-    topic_flow_row_get,
+from litigant_portal.state.selectors import (
+    flow_next_component,
+    flow_state,
+    interview_anchor,
+    variable_answer_unreviewed_names,
+)
+from litigant_portal.state.services import (
+    topic_flow_submit,
+    variable_answer_confirm,
 )
 
 logger = logging.getLogger(__name__)
 
 
+@require_http_methods(["GET", "POST"])
 def topic_flow(request, court, topic, role):
-    """The guided page at /t/{court}/{topic}/{role}/, built from the TopicFlow
-    rows ``sync_corpus`` writes (404 on miss).
-
-    GET renders the flow's layout with the visitor's stored answers, so the
-    interview fields prefill. POST persists the submitted answers as
-    VariableAnswer rows and redirects (PRG) so a reload re-GETs rather than
-    re-submits; the whole flow works with JS off. The view stays thin: the
-    row-to-section work lives in rows.py, deadline math in deadlines.py.
-
-    Saving marks answers ``reviewed=True``: this page is where a human
-    confirms what the assistant guessed, and only reviewed answers may
-    reach the docassemble prefill.
+    """
+    Show projected guidance and accept human saves or Continue actions.
     """
     flow = topic_flow_row_get(court, topic, role)
-    sections = list(flow.sections.all())
-    pages = rows.flow_pages(flow)
-    form_conditions = list(flow.form_conditions.all())
-    deadlines = list(flow.deadlines.all())
-    names = rows.flow_variable_names(pages, form_conditions, deadlines)
-    answers = topic_flow_row_answers(request, names)
-    cleared = topic_flow_row_cleared_names(request, names)
-    # The output blocks' rows (the URL's court's whole contact and resource
-    # lists, not a per-flow pick) and the URL parts their links need.
-    block_rows = {
-        "form_conditions": form_conditions,
-        "deadlines": deadlines,
-        "contacts": contact_list(court=court),
-        "resources": resource_list(court=court),
-        "court": court,
-        "topic": topic,
-        "role": role,
-    }
-
+    identity = (
+        request.identity
+        if request.method == "POST" or has_identity(request)
+        else None
+    )
+    as_of = timezone.now()
+    current = flow_state(
+        identity=identity, flow=flow, limit=site_get().guided_projection_limit
+    )
+    selected = (
+        request.POST.get("component", "")
+        if request.method == "POST"
+        else request.GET.get("component", "")
+    )
+    if request.method == "GET" and selected:
+        for number, page in enumerate(flow.interview_pages.all(), 1):
+            if page.legacy_anchor == selected:
+                return _section_redirect(flow, interview_anchor(page, number))
+    view_mode = "section" if selected else "flow"
     if request.method == "POST":
-        # Only currently asked variables are read, so a gated field whose
-        # gate is unmet is ignored even if posted. A stored private field
-        # renders blank, so a blank there is "keep", not "missing".
-        variables = {v.name: v for _page, placed in pages for v in placed}
-        asked = rows.asked_names(pages, answers)
-        private = rows.private_names(pages)
-        keep = {n for n in asked if n in private and n in answers}
-        submitted, errors, valid = _accepted_answers(
-            request.POST,
-            asked,
-            lambda s: rows.validate_answers(variables.values(), s, keep),
-            lambda name, raw: rows.coerce_value(variables[name], raw),
-            private,
+        view_mode = request.POST.get("view_mode", "section")
+    if view_mode not in {"flow", "section"}:
+        return HttpResponseBadRequest(_("Choose a guide view."))
+    component = next(
+        (c for c in current.projection.components if c.id == selected), None
+    )
+    if request.method == "GET" and selected and component is None:
+        if not any(c.id == selected for c in current.rules.components):
+            raise Http404("Unknown section.")
+        messages.info(
+            request, _("This section no longer applies to your answers.")
         )
-        # An untouched field retains its stored value, not the form's
-        # narrower string of it (a datetime's zone, a float's type).
-        valid = rows.restore_unchanged(variables, submitted, answers, valid)
-        # A gated answer whose gate stops matching is cleared with the save,
-        # so the briefcase and the prefill agree with the page.
-        for name in rows.stale_gated_names(pages, answers, valid):
-            valid[name] = None
-        revealed = []
-        if valid:
-            variable_answer_set_many(
-                identity=request.identity, values=valid, reviewed=True
-            )
-            # Re-read: a gate just saved decides which fields show next,
-            # and the ones it uncovered get the toast and the anchor.
-            answers = topic_flow_row_answers(request, names)
-            cleared = topic_flow_row_cleared_names(request, names)
-            asked_after = rows.asked_names(pages, answers)
-            revealed = [name for name in asked_after if name not in asked]
-            # A gate flipped by this save hides its dependents, so an error
-            # on one has no field to land on: drop it rather than re-render
-            # a page that shows no message.
-            errors = {
-                name: found
-                for name, found in errors.items()
-                if name in asked_after
+        return _section_redirect(flow, flow_next_component(current))
+    errors = {}
+    drafts = {}
+    retained = []
+    confirmed_field = ""
+    revealed_fields = set()
+    if request.method == "POST":
+        field_name = request.POST.get("confirm_field", "")
+        action = (
+            "confirm_field" if field_name else request.POST.get("action", "")
+        )
+        if action == "confirm_field":
+            retained = request.POST.getlist("visible_components")
+        valid = {}
+        submitted = {}
+        private = set()
+        shown_at = None
+        field_as_of = {}
+        variables = (
+            {
+                name: current.variables[name]
+                for name in component.variables
+                if not field_name or name == field_name
             }
-        if errors:
-            # Soft-gate: re-render in place (no PRG) with inline errors so the
-            # litigant can fix and resubmit. Render from the stored answers
-            # (not the raw submission), so a rejected value can't leak into
-            # the page while the form flags it.
-            return _render_flow_page(
+            if component is not None
+            else {}
+        )
+        if action in {"save", "confirm_field"}:
+            timestamps = {"": request.POST.get("as_of", "")}
+            timestamps.update(
+                {
+                    name: request.POST[f"as_of__{name}"]
+                    for name in variables
+                    if f"as_of__{name}" in request.POST
+                }
+            )
+            for name, raw in timestamps.items():
+                try:
+                    stamp = parse_datetime(raw)
+                except ValueError:
+                    stamp = None
+                if (
+                    stamp is None
+                    or timezone.is_naive(stamp)
+                    or stamp > timezone.now()
+                ):
+                    return HttpResponseBadRequest(
+                        _(
+                            "This form is out of date. Reload the section before saving."
+                        )
+                    )
+                if name:
+                    field_as_of[name] = stamp
+                else:
+                    shown_at = stamp
+            answers = current.values
+            private = {n for n, v in variables.items() if v.is_private}
+            submitted, errors, valid = _accepted_answers(
+                request.POST, variables, private & answers.keys()
+            )
+            valid = rows.restore_unchanged(
+                variables, submitted, answers, valid
+            )
+        result = topic_flow_submit(
+            identity=request.identity,
+            flow=flow,
+            component_id=selected,
+            signature=request.POST.get("signature", ""),
+            action=action,
+            as_of=shown_at,
+            values=valid,
+            invalid_names=errors.keys(),
+            limit=current.projection_limit,
+            field_name=field_name,
+            field_as_of=field_as_of,
+        )
+        current = result.current
+        as_of = result.as_of
+        if result.status == "unavailable":
+            raise Http404("This section is not currently applicable.")
+        if result.status == "invalid":
+            return HttpResponseBadRequest(_("Choose a section action."))
+        if result.status == "blocked":
+            messages.info(
                 request,
-                flow.name,
-                rows.render_flow(
-                    flow,
-                    sections,
-                    pages,
-                    answers,
-                    errors,
-                    cleared,
-                    **block_rows,
+                _(
+                    "Answer and confirm the required questions before continuing."
                 ),
             )
-        if valid:
-            _flash_saved(request, valid, private, revealed)
-        # PRG back to the place just saved so the litigant keeps their place
-        # and sees the recomputed deadlines, instead of the browser jumping
-        # to the top of the page on the redirected GET.
-        url = reverse(
-            "pages:topic_flow",
-            kwargs={"court": court, "topic": topic, "role": role},
-        )
-        # Field ids are variable names, so landing on the first revealed
-        # question puts focus in it; otherwise back to the section saved.
-        anchor = (
-            revealed[0]
-            if revealed
-            else rows.submitted_section_anchor(pages, submitted)
-        )
-        if anchor:
-            url = f"{url}#{anchor}"
-        return redirect(url)
-
+        if result.status == "stale":
+            messages.info(
+                request,
+                _(
+                    "This section has changed. Nothing was saved. Review the current "
+                    "questions and your entries before saving again. Questions that "
+                    "no longer apply are not shown."
+                )
+                if action != "continue"
+                else _(
+                    "This section has changed. Please review it before continuing."
+                ),
+            )
+        if result.conflicted_names:
+            if action == "confirm_field":
+                revealed_fields = result.conflicted_names
+            labels = [
+                current.variables[name].label or name
+                for name in sorted(result.conflicted_names)
+            ]
+            messages.info(
+                request,
+                _(
+                    "Kept newer saved answers for: %(fields)s. Please review them "
+                    "before continuing."
+                )
+                % {"fields": ", ".join(labels)},
+            )
+        if result.saved_names and action != "confirm_field":
+            _flash_saved(
+                request,
+                {name: valid[name] for name in result.saved_names},
+                private,
+                result.revealed_names,
+            )
+        if result.status == "accepted" and action == "confirm_field":
+            confirmed_field = field_name
+            messages.success(request, _("Saved"), extra_tags="status")
+        elif result.status == "accepted":
+            return _section_redirect(
+                flow,
+                result.next_component_id if view_mode == "section" else None,
+            )
+        errors = {name: errors[name] for name in result.invalid_names}
+        drafts = {
+            name: value
+            for name, value in submitted.items()
+            if name not in result.saved_names | result.conflicted_names
+        }
     return _render_flow_page(
         request,
-        flow.name,
-        rows.render_flow(
-            flow, sections, pages, answers, cleared=cleared, **block_rows
-        ),
+        flow,
+        current,
+        selected,
+        errors,
+        as_of,
+        drafts,
+        view_mode,
+        retained,
+        confirmed_field,
+        revealed_fields,
     )
 
 
-def _accepted_answers(post, names, validate, coerce, protected):
-    """``(submitted, errors, valid)`` for a fact form POST.
+def _section_redirect(flow, component=None):
+    return redirect(
+        reverse(
+            "pages:topic_flow",
+            kwargs=topic_flow_url_kwargs(flow),
+            query={"component": component} if component else None,
+            fragment=component,
+        )
+    )
 
-    ``submitted`` is the posted strings for ``names``; ``errors`` is
-    ``{name: [message]}``; ``valid`` is the typed values to store.
-    ``protected`` names the fields that render blank even when stored (the
-    glossary's private flag): a blank one is skipped unless its clear
-    checkbox was posted (a blank there means "not shown", not "erase").
+
+def _accepted_answers(post, variables, keep):
     """
-    submitted = {name: post[name] for name in names if name in post}
-    errors = validate(submitted)
-    valid = {}
-    for name, raw in submitted.items():
-        if name in errors:
-            continue
-        value = coerce(name, raw)
-        if (
-            value is None
-            and name in protected
-            and f"{name}__clear" not in post
-        ):
-            continue
-        valid[name] = value
-    return submitted, errors, valid
+    Parse submitted fields; an emptied saved answer is an explicit clear.
+    """
+    submitted = {name: post[name] for name in variables if name in post}
+    parsed, errors = rows.parse_answers(variables.values(), submitted, keep)
+    return submitted, errors, parsed
 
 
 def _flash_saved(request, valid, protected, revealed=()):
     """The header's save status, or a toast when there is more to read. A
-    ``protected`` field re-renders blank even after a successful save, so
-    without the longer message the save looks like it failed (#803).
+    ``protected`` field is masked again after a successful save, so
+    the longer message explains where the saved value went.
     ``revealed`` names the questions the save uncovered, so a screen reader
     hears that the page is not done (WCAG 4.1.3); a gate can reveal a
     question on an earlier page, so the toast does not say where."""
     private = any(valid.get(name) for name in protected)
     if revealed and private:
         text = _(
-            "Saved. More questions appeared on this page. For your privacy, "
+            "Saved. More questions are available in this guide. For your privacy, "
             "your answers are not shown here."
         )
     elif revealed:
-        text = _("Saved. More questions appeared on this page.")
+        text = _("Saved. More questions are available in this guide.")
     elif private:
         text = _(
             "Saved. For your privacy, your answers are not shown on this page."
@@ -215,24 +282,79 @@ def _flash_saved(request, valid, protected, revealed=()):
     messages.success(request, text)
 
 
-def _render_flow_page(request, page_title, rendered_sections, **extra):
-    """Render ``pages/topic_flow.html`` from an ordered ``RenderedSection``
-    list."""
-    # The help text is part of answering, so it does not wait for sign-in.
-    answer_groups = (
-        variable_answer_groups(identity=request.identity)
-        if has_identity(request)
-        else []
-    )
-    evidence_by_name = {
-        answer.variable.name: answer.evidence
-        for group in answer_groups
-        for answer in group["answers"]
-        if not answer.reviewed and not answer.variable.is_private
+def _render_flow_page(
+    request,
+    flow,
+    current,
+    selected,
+    errors,
+    as_of,
+    drafts,
+    view_mode,
+    retained,
+    confirmed_field,
+    revealed_fields,
+):
+    """
+    Render the selected section, or the next unfinished group, with navigation
+    to every applicable section.
+    """
+    projection = current.projection
+    rendered = rows.render_flow(flow, current, errors)
+    components = {c.id: c for c in projection.components}
+    for section in rendered:
+        component = components[section.anchor_id]
+        section.context.update(
+            signature=component.signature,
+            can_continue=component.can_continue,
+            as_of=as_of.isoformat(),
+            view_mode=view_mode,
+        )
+    visible = [c.component_id for c in projection.candidates]
+    if retained and view_mode == "flow":
+        visible = list(
+            dict.fromkeys(
+                name for name in [*retained, *visible] if name in components
+            )
+        )
+    if selected in components:
+        visible = (
+            [selected]
+            if view_mode == "section"
+            else [selected, *(name for name in visible if name != selected)][
+                : current.projection_limit
+            ]
+        )
+    shown = [section for section in rendered if section.anchor_id in visible]
+    briefcase_groups = briefcase_answers(request, flow=flow, current=current)
+    unreviewed = {
+        answer.variable.name: answer
+        for answer in current.applicable_answers
+        if not answer.reviewed
     }
-    for section in rendered_sections:
+    for section in shown:
+        section.context["visible_components"] = [s.anchor_id for s in shown]
         for question in section.context.get("questions", ()):
-            evidence = evidence_by_name.get(question["id"])
+            name = question["id"]
+            question["revealed"] = name in revealed_fields
+            if section.anchor_id == selected and name in drafts:
+                question["revealed"] |= (
+                    not question["saved"] or drafts[name] != question["value"]
+                )
+                question["value"] = drafts[name]
+            if (
+                question["type"] in {"choice", "boolean"}
+                and question["value"]
+                and not any(
+                    c["value"] == question["value"]
+                    for c in question["choices"]
+                )
+            ):
+                question["unavailable_choice"] = question["value"]
+            answer = unreviewed.get(question["id"])
+            if answer is None or answer.variable.is_private:
+                continue
+            evidence = answer.evidence
             if evidence and evidence.get("quote"):
                 prefix = (
                     _("From your document:")
@@ -242,25 +364,50 @@ def _render_flow_page(request, page_title, rendered_sections, **extra):
                 question["help_text"] = (
                     f"{question['help_text']} {prefix} {evidence['quote']}"
                 ).strip()
-    section_links = [
-        {"anchor": section.anchor_id, "heading": section.heading}
-        for section in rendered_sections
-        if section.heading
-    ]
+        section.context["draft_names"] = " ".join(
+            q["id"]
+            for q in section.context.get("questions", ())
+            if section.anchor_id == selected
+            and q["id"] in drafts
+            and q["revealed"]
+        )
+    current_anchor = (
+        selected
+        if selected in components
+        else (shown[0].anchor_id if shown else "")
+    )
     return render(
         request,
         "pages/topic_flow.html",
         {
-            "page_title": page_title,
-            "rendered_sections": rendered_sections,
-            "section_links": section_links,
+            "page_title": flow.name,
+            "rendered_sections": shown,
+            "view_mode": view_mode,
+            "confirmed_field": confirmed_field,
+            "flow_components": " ".join(
+                [c.id for c in current.rules.components]
+                + [
+                    page.legacy_anchor
+                    for page in flow.interview_pages.all()
+                    if page.legacy_anchor
+                ]
+            ),
+            "section_links": [
+                {
+                    "anchor": section.anchor_id,
+                    "heading": section.heading,
+                    "complete": components[section.anchor_id].complete,
+                    "current": section.anchor_id == current_anchor,
+                    "variables": " ".join(
+                        components[section.anchor_id].variables
+                    ),
+                }
+                for section in rendered
+            ],
             "frame_left_label": _("Sections"),
             "frame_left_icon": "list-bullet",
-            # The briefcase does wait.
-            "briefcase_groups": (
-                answer_groups if request.user.is_authenticated else []
-            ),
-            **extra,
+            "briefcase_groups": briefcase_groups,
+            "flow_complete": not projection.candidates,
         },
     )
 
@@ -286,15 +433,17 @@ def _row_download(request, court, topic, role, output_id):
     the visitor's stored answers, or the ``contacts`` block as a ``.vcf``
     from the URL's court's Contact rows. Any other id is 404. The UID
     segment is the block name."""
-    flow = topic_flow_row_get(court, topic, role, graph=False)
+    flow = topic_flow_row_get(court, topic, role)
     uid_prefix = f"{court}-{topic}-{role}-{output_id}"
     if output_id == "calendar":
-        deadlines = list(flow.deadlines.select_related("offset_from"))
-        names = rows.flow_variable_names([], deadlines=deadlines)
+        current = flow_state(
+            identity=request.identity if has_identity(request) else None,
+            flow=flow,
+        )
+        if not any(c.id == "calendar" for c in current.projection.components):
+            raise Http404("This calendar is not currently applicable.")
         return ics_artifact(
-            rows.flow_deadlines(
-                deadlines, topic_flow_row_answers(request, names)
-            ),
+            rows.projected_deadlines(flow.deadlines.all(), current.projection),
             uid_prefix=uid_prefix,
             filename="calendar.ics",
         )
@@ -321,10 +470,11 @@ def topic_flow_interview(request, court, topic, role):
     Any failure redirects to the plain interview link instead. Unprefilled is a
     worse handoff than prefilled, but a dead button is worse than both.
     """
-    target = _interview_target(court, topic, role)
+    flow = topic_flow_row_get(court, topic, role)
+    target = flow_interview_target(flow)
     if target is None:
         raise Http404(f"No interview handoff for {court}/{topic}/{role}")
-    return _interview_redirect(request, court, topic, role, target)
+    return _interview_redirect(request, court, topic, role, target, flow)
 
 
 def _interview_target(court, topic, role):
@@ -335,7 +485,7 @@ def _interview_target(court, topic, role):
     )
 
 
-def _interview_redirect(request, court, topic, role, target):
+def _interview_redirect(request, court, topic, role, target, flow):
     interview, mapping = target
     launch_url = interview_launch_url(interview)
     if launch_url is None:
@@ -345,10 +495,15 @@ def _interview_redirect(request, court, topic, role, target):
     if not request.user.is_authenticated:
         return redirect(launch_url)
 
-    variables = prefill_variables(
-        mapping=mapping,
-        answers=topic_flow_reviewed_answers(request, list(mapping)),
-    )
+    answers = {}
+    if has_identity(request):
+        current = flow_state(identity=request.identity, flow=flow)
+        answers = {
+            answer.variable.name: answer.value
+            for answer in current.applicable_answers
+            if answer.reviewed
+        }
+    variables = prefill_variables(mapping=mapping, answers=answers)
     if not variables:
         # Nothing to prefill: a session would cost three API calls and an
         # unencrypted multi_user session holding nothing, for the same
@@ -373,7 +528,8 @@ def _interview_redirect(request, court, topic, role, target):
 
 @require_POST
 def topic_flow_confirm(request):
-    """Mark the visitor's stored answers as reviewed by the visitor.
+    """
+    Mark the visitor's stored answers as reviewed by the visitor.
 
     Deliberately NOT an agent tool and not under ``/api/agents/``: only a
     human action may set ``reviewed=True``, because reviewed answers
@@ -382,7 +538,8 @@ def topic_flow_confirm(request):
     cannot reach.
 
     Form-encoded only, with a repeated ``names`` field, an aware ISO
-    ``as_of`` (when the card read the answers it shows) and the token in
+    ``as_of`` (when the card read the answers it shows), the card's
+    ``court``/``topic``/``role``, and the token in
     the body: the ``X-CSRFToken`` header does not survive the QA proxy
     (#940). Responds ``{"confirmed": n, "pending": [names]}``: ``pending``
     lists the named answers still unconfirmed afterwards, so the card can
@@ -391,23 +548,63 @@ def topic_flow_confirm(request):
     """
     if not has_identity(request):
         return JsonResponse({"error": _("Forbidden")}, status=403)
+    view_mode = request.POST.get("view_mode", "section")
+    if view_mode not in {"flow", "section"}:
+        return JsonResponse({"error": _("Choose a guide view.")}, status=400)
     names = [name for name in request.POST.getlist("names") if name]
     if not names:
         return JsonResponse(
             {"error": _("Send a list of fact names.")}, status=400
         )
-    as_of = parse_datetime(request.POST.get("as_of", ""))
-    if as_of is None or timezone.is_naive(as_of):
+    try:
+        as_of = parse_datetime(request.POST.get("as_of", ""))
+    except ValueError:
+        as_of = None
+    if as_of is None or timezone.is_naive(as_of) or as_of > timezone.now():
         return JsonResponse(
             {"error": _("Send when the answers were shown, as_of.")},
             status=400,
         )
+    court = request.POST.get("court", "")
+    topic = request.POST.get("topic", "")
+    role = request.POST.get("role", "")
+    flow = None
+    if court and topic and role:
+        try:
+            flow = topic_flow_row_get(court, topic, role)
+        except Http404:
+            pass
+    if flow is None:
+        return JsonResponse(
+            {
+                "error": _(
+                    "This review is out of date. Ask to review your answers again."
+                )
+            },
+            status=409,
+        )
     confirmed = variable_answer_confirm(
-        identity=request.identity, names=names, as_of=as_of
+        identity=request.identity, flow=flow, names=names, as_of=as_of
     )
     pending = variable_answer_unreviewed_names(
         identity=request.identity, names=names
     )
+    if component := request.POST.get("component"):
+        message = (
+            _(
+                "This answer changed. Review the current value before confirming."
+            )
+            if pending
+            else _("Answer confirmed.")
+        )
+        messages.info(request, message)
+        if view_mode == "flow":
+            return _section_redirect(flow)
+        current = flow_state(identity=request.identity, flow=flow)
+        available = {section.id for section in current.projection.components}
+        return _section_redirect(
+            flow, component if component in available else None
+        )
     return JsonResponse({"confirmed": confirmed, "pending": pending})
 
 

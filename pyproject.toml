@@ -73,6 +73,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "django-stubs>=6.1.2",
     "djlint>=1.36.4",
     "mypy>=1.19.1",
     "pre-commit>=4.5.0",

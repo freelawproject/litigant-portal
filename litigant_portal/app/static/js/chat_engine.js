@@ -634,6 +634,9 @@ document.addEventListener('alpine:init', () => {
     // True while openThread() is fetching, so a send can't race the load
     // and land in the wrong thread.
     loadingThread: false,
+    loadingThreadId: null,
+    navigationId: 0,
+    pendingOpening: null,
     sendDisabled: true,
     menuOpen: false,
     confirmingDelete: false,
@@ -678,35 +681,16 @@ document.addEventListener('alpine:init', () => {
       this.briefcaseUrl = this.$root.dataset.briefcaseUrl
       setCitationChips(this.$root.dataset.citationChips === 'true')
       this.loadThreads()
-      this.consumeQueryThread()
-      this.consumeQueryMessage()
+      this.openInitialConversation()
     },
 
-    // Landing with "?thread=..." opens that thread (the home page's static
-    // Activity list links here). The param is stripped like "?q=" below, so
-    // a refresh or share of the page won't re-pin the thread. Only a UUID is
-    // accepted: anything else is URL input that must not reach the fetch.
-    consumeQueryThread() {
+    // A supplied question starts its own turn, without a separate greeting.
+    // Consume both parameters together so initialization starts only one turn.
+    openInitialConversation() {
       const params = new URLSearchParams(window.location.search)
-      if (!params.has('thread')) return
       const threadId = (params.get('thread') || '').trim()
-      params.delete('thread')
-      const query = params.toString()
-      const url =
-        window.location.pathname +
-        (query ? '?' + query : '') +
-        window.location.hash
-      window.history.replaceState(null, '', url)
-      if (UUID_RE.test(threadId)) this.openThread(threadId)
-    },
-
-    // Landing with "?q=..." fires that message as the start of a fresh chat.
-    // The param is stripped from the URL (replaceState) before sending, so a
-    // refresh or share of the page won't fire it again.
-    consumeQueryMessage() {
-      const params = new URLSearchParams(window.location.search)
-      if (!params.has('q')) return
       const message = (params.get('q') || '').trim()
+      params.delete('thread')
       params.delete('q')
       const query = params.toString()
       const url =
@@ -715,6 +699,9 @@ document.addEventListener('alpine:init', () => {
         window.location.hash
       window.history.replaceState(null, '', url)
       if (message) this.sendMessage(message, null)
+      else if (threadId) {
+        if (UUID_RE.test(threadId)) this.openThread(threadId)
+      } else this.newChat()
     },
 
     // --- History ---
@@ -774,6 +761,16 @@ document.addEventListener('alpine:init', () => {
     // --- Conversation ---
 
     newChat() {
+      if (
+        this.threadId === null &&
+        (this.pendingOpening ||
+          (this.activeStream && this.attached(this.activeStream)))
+      )
+        return
+      this.navigationId += 1
+      this.loadingThread = false
+      this.loadingThreadId = null
+      this.pendingOpening = null
       this.closeDrawers()
       this.threadId = null
       this.threadTitle = ''
@@ -782,10 +779,29 @@ document.addEventListener('alpine:init', () => {
       this.messages = []
       this.conversationEmpty = true
       this.setState({})
+      this.refreshBriefcase()
       this.clearInput()
       this.clearAttachments()
       this.markActive()
       this.updateThinking()
+      this.queueOpening()
+    },
+
+    queueOpening() {
+      this.pendingOpening = {
+        navigationId: this.navigationId,
+        threadId: this.threadId,
+      }
+      this.startPendingOpening()
+    },
+
+    startPendingOpening() {
+      if (this.streaming || this.loadingThread) return
+      const opening = this.pendingOpening
+      this.pendingOpening = null
+      if (opening && opening.navigationId === this.navigationId) {
+        this.sendMessage('', opening.threadId, 'open')
+      }
     },
 
     toggleMenu() {
@@ -852,6 +868,14 @@ document.addEventListener('alpine:init', () => {
     // Load a thread's messages into the center conversation. If a stream
     // is running for that thread, re-attach to its live buffer instead.
     async openThread(threadId) {
+      if (
+        this.loadingThreadId === threadId ||
+        (!this.loadingThread && this.threadId === threadId)
+      )
+        return
+      const navigationId = ++this.navigationId
+      this.pendingOpening = null
+      this.loadingThreadId = threadId
       // Viewing the thread acknowledges a background-finished stream; an
       // in-progress stream keeps its yellow dot.
       if (this.threadStatus[threadId] === 'unseen') {
@@ -860,8 +884,11 @@ document.addEventListener('alpine:init', () => {
 
       const live = this.activeStream
       if (live && live.threadId === threadId) {
+        this.loadingThread = false
+        this.loadingThreadId = null
         const row = this.threads.find((t) => t.id === threadId)
         this.threadId = threadId
+        this.refreshBriefcase()
         this.threadTitle = (row && row.title) || NEW_CHAT_TITLE
         this.messages = live.messages
         this.conversationEmpty = false
@@ -876,6 +903,7 @@ document.addEventListener('alpine:init', () => {
       this.loadingThread = true
       this.clearInput()
       this.clearAttachments()
+      let loaded = false
       try {
         const res = await fetch(
           this.base + 'threads/' + encodeURIComponent(threadId) + '/',
@@ -883,7 +911,9 @@ document.addEventListener('alpine:init', () => {
         )
         if (!res.ok) throw new Error('Request failed: ' + res.status)
         const data = await res.json()
+        if (navigationId !== this.navigationId) return
         this.threadId = data.id
+        this.refreshBriefcase()
         this.threadTitle = data.description || NEW_CHAT_TITLE
         this.messages = placeCardsAfterReply((data.items || []).map(buildItem))
         this.setState(data.state)
@@ -891,11 +921,25 @@ document.addEventListener('alpine:init', () => {
         this.markActive()
         this.updateThinking()
         this.scrollToBottom()
+        loaded = true
       } catch (e) {
-        console.error('Failed to load thread:', e)
+        if (navigationId === this.navigationId) {
+          console.error('Failed to load thread:', e)
+          this.messages.push(
+            makeErrorMessage({
+              message:
+                'Unable to load this conversation. Please try opening it again.',
+            })
+          )
+          this.conversationEmpty = false
+        }
       } finally {
-        this.loadingThread = false
-        this.refreshSendState()
+        if (navigationId === this.navigationId) {
+          this.loadingThread = false
+          this.loadingThreadId = null
+          if (loaded) this.queueOpening()
+          this.refreshSendState()
+        }
       }
     },
 
@@ -948,10 +992,12 @@ document.addEventListener('alpine:init', () => {
 
     // Send a message (optionally continuing a thread) and stream the reply
     // into the stream's own buffer — the view shows it only while attached.
-    async sendMessage(message, threadId) {
+    async sendMessage(message, threadId, intent = 'message') {
+      if (this.streaming || this.loadingThread) return
+      const opening = intent === 'open'
       // Attachments ride on this message; the composer chips clear.
-      const attachments = this.attachments
-      this.clearAttachments()
+      const attachments = opening ? [] : this.attachments
+      if (!opening) this.clearAttachments()
 
       const stream = {
         threadId: threadId || null,
@@ -967,7 +1013,8 @@ document.addEventListener('alpine:init', () => {
         controller: new AbortController(),
       }
       this.activeStream = stream
-      stream.messages.push(makeMessage('user', message, attachments))
+      if (!opening)
+        stream.messages.push(makeMessage('user', message, attachments))
       this.conversationEmpty = false
       this.streaming = true
       this.setThreadStatus(stream.threadId, 'streaming')
@@ -983,7 +1030,8 @@ document.addEventListener('alpine:init', () => {
       let reader
       try {
         const body = new FormData()
-        body.append('message', message)
+        body.append('intent', intent)
+        if (!opening) body.append('message', message)
         body.append('csrfmiddlewaretoken', this.csrfToken())
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
         if (timeZone) body.append('client_timezone', timeZone)
@@ -1055,6 +1103,7 @@ document.addEventListener('alpine:init', () => {
           this.attached(stream) ? null : 'unseen'
         )
         this.activeStream = null
+        this.startPendingOpening()
         this.updateThinking()
         this.refreshSendState()
         this.loadThreads()
@@ -1081,13 +1130,22 @@ document.addEventListener('alpine:init', () => {
     async refreshBriefcase() {
       if (!this.briefcaseUrl) return
       const fetchId = ++this.briefcaseFetches
+      const threadId = this.threadId
       try {
-        const res = await fetch(this.briefcaseUrl)
+        const url = threadId
+          ? this.briefcaseUrl + '?thread_id=' + encodeURIComponent(threadId)
+          : this.briefcaseUrl
+        const res = await fetch(url)
         if (!res.ok) throw new Error('Request failed: ' + res.status)
         const fresh = new DOMParser()
           .parseFromString(await res.text(), 'text/html')
           .querySelector('[data-briefcase-facts]')
-        if (!fresh || fetchId !== this.briefcaseFetches) return
+        if (
+          !fresh ||
+          fetchId !== this.briefcaseFetches ||
+          threadId !== this.threadId
+        )
+          return
         this.$root.querySelectorAll('[data-briefcase-facts]').forEach((el) => {
           el.replaceWith(fresh.cloneNode(true))
         })
@@ -1164,7 +1222,7 @@ document.addEventListener('alpine:init', () => {
       } else if (event.type === 'state') {
         if (this.attached(stream)) this.setState(event.state)
       } else if (event.type === 'briefcase_changed') {
-        // Session-scoped, not thread-scoped: refresh even for a detached stream.
+        // Facts are shared, but applicability follows the thread being viewed.
         this.refreshBriefcase()
       } else if (event.type === 'error') {
         this.failStream(stream, event)
@@ -1656,8 +1714,15 @@ document.addEventListener('alpine:init', () => {
         const body = new FormData()
         body.append('csrfmiddlewaretoken', this.csrfToken())
         body.append('as_of', this.asOf)
+        for (const key of ['court', 'topic', 'role']) {
+          body.append(key, this.$root.dataset[key] || '')
+        }
         for (const name of this.names) body.append('names', name)
         const res = await fetch(this.confirmUrl, { method: 'POST', body })
+        if (res.status === 409) {
+          this.showNote('stale-note', true)
+          return
+        }
         if (!res.ok) throw new Error('confirm failed: ' + res.status)
         const { pending } = await res.json()
         if (Array.isArray(pending) && pending.length > 0) {

@@ -25,8 +25,16 @@ from django.contrib.auth import get_user_model
 from django.shortcuts import resolve_url
 from django.urls import reverse
 
-from litigant_portal.app.models import UserIdentity, Variable, VariableAnswer
-from litigant_portal.app.models.choices import VariableDataType
+from litigant_portal.app.models import (
+    ChatThread,
+    FlowViewState,
+    Topic,
+    TopicFlow,
+    TopicFlowSection,
+    UserIdentity,
+    Variable,
+    VariableAnswer,
+)
 from litigant_portal.app.permissions import Tier
 from litigant_portal.app.services.user import user_create
 from litigant_portal.app.session import (
@@ -34,6 +42,8 @@ from litigant_portal.app.session import (
     ANONYMOUS_SESSION_KEY,
     LAST_ACTIVITY_KEY,
 )
+from litigant_portal.state.models import VariableDataType
+from litigant_portal.state.selectors import flow_state
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
 
@@ -75,6 +85,61 @@ def test_an_idle_anonymous_session_is_gone_on_the_next_request(client):
     client.get(HOME)
     assert "answer" not in client.session
     assert client.session.session_key != old_key
+
+
+def test_timeout_isolates_guided_state_and_chat_without_deleting_them(client):
+    threads_url = "/api/agents/assistant/threads/"
+    client.get(threads_url)
+    old_key = client.session.session_key
+    identity = UserIdentity.objects.get(session_key=old_key)
+    flow = TopicFlow.objects.create(
+        topic=Topic.objects.create(court="test", slug="test", title="Test"),
+        slug="standard",
+        name="Test guide",
+        enabled=True,
+        layout=["overview"],
+    )
+    TopicFlowSection.objects.create(
+        flow=flow, key="overview", heading="Overview", content="Read this."
+    )
+    answer = VariableAnswer.objects.create(
+        identity=identity,
+        variable=Variable.objects.create(name="county", is_private=True),
+        value="Cass",
+        reviewed=True,
+    )
+    current = flow_state(identity=identity, flow=flow)
+    viewed = {"overview": current.projection.components[0].signature}
+    view = FlowViewState.objects.create(
+        identity=identity, flow=flow, viewed=viewed
+    )
+    thread = ChatThread.objects.create(identity=identity)
+    guide_url = "/t/test/test/standard/"
+    assert client.get(guide_url).context["section_links"][0]["complete"]
+    assert client.get(threads_url).json()["threads"][0]["id"] == str(thread.pk)
+
+    _session(client, TIMEOUT + 1)
+    response = client.get(guide_url)
+
+    assert response.status_code == 200
+    assert not response.context["section_links"][0]["complete"]
+    assert client.get(threads_url).json()["threads"] == []
+    assert client.get(f"{threads_url}{thread.pk}/").status_code == 404
+    new_identity = UserIdentity.objects.get(
+        session_key=client.session.session_key
+    )
+    assert new_identity.pk != identity.pk
+    fresh = flow_state(identity=new_identity, flow=flow)
+    assert fresh.state.facts == {}
+    assert fresh.state.viewed == {}
+    answer.refresh_from_db()
+    view.refresh_from_db()
+    thread.refresh_from_db()
+    assert {answer.identity_id, view.identity_id, thread.identity_id} == {
+        identity.pk
+    }
+    assert answer.value == "Cass"
+    assert view.viewed == viewed
 
 
 def test_a_request_inside_the_limit_moves_the_time_forward(client):

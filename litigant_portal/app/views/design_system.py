@@ -11,13 +11,14 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 
 from litigant_portal.app.features import features
 from litigant_portal.app.models import Variable, VariableAnswer
-from litigant_portal.app.models.choices import VariableDataType
 from litigant_portal.app.theme import (
     contrast_level,
     contrast_ratio,
     theme_colors,
 )
+from litigant_portal.app.topic_flow.rows import page_questions
 from litigant_portal.app.views.utils import topic_flow_cards
+from litigant_portal.state.models import VariableDataType
 
 
 def _style_guide_required(view):
@@ -43,9 +44,40 @@ def style_guide(request):
         {
             "topic_cards": topic_flow_cards(),
             "briefcase_groups": _briefcase_sample(),
+            "flow_answers": _flow_answer_samples(),
             "internal_section": "style_guide",
         },
     )
+
+
+def _flow_answer_samples():
+    """
+    Demonstrate empty, masked, and invalid saved answers using real controls.
+    """
+    questions = page_questions(
+        [
+            Variable(name="demo_flow_name", label="First name", required=True),
+            Variable(
+                name="demo_flow_saved",
+                label="Saved first name",
+                is_private=True,
+            ),
+            Variable(
+                name="demo_flow_choice",
+                label="Saved choice",
+                is_private=True,
+                data_type="choice",
+                choices=[{"value": "current", "label": "Current option"}],
+            ),
+        ],
+        {"demo_flow_saved": "Alex", "demo_flow_choice": "retired"},
+    )
+    questions[-1].update(
+        revealed=True,
+        unavailable_choice="retired",
+        errors=[_("Choose one of the listed options.")],
+    )
+    return questions
 
 
 # Stages the Atomic Design summary page frames, smallest first. The fifth

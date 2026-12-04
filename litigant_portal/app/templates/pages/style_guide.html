@@ -63,6 +63,7 @@
           <li><c-atoms.link href="#contact-card" variant="unstyled">Contact Card</c-atoms.link></li>
           <li><c-atoms.link href="#form-errors" variant="unstyled">Form Errors</c-atoms.link></li>
           <li><c-atoms.link href="#form-field" variant="unstyled">Form Field</c-atoms.link></li>
+          <li><c-atoms.link href="#flow-answer" variant="unstyled">Guided Answer</c-atoms.link></li>
           <li><c-atoms.link href="#form-field-select" variant="unstyled">Form Field Select</c-atoms.link></li>
           <li><c-atoms.link href="#auth-status" variant="unstyled">Auth Status</c-atoms.link></li>
           <li><c-atoms.link href="#toast-container" variant="unstyled">Toast Container</c-atoms.link></li>
@@ -853,8 +854,8 @@
             One stored fact as a label over its value, for the briefcase
             panel. Pass a <code>VariableAnswer</code> via the
             <code>:answer</code> prop. The label falls back to the
-            variable's name, and the value comes from
-            <code>display_value</code>, so lists and booleans read as words
+            variable's name. The component formats the value so lists and
+            booleans read as words
             rather than Python literals. A private fact (the variable's
             <code>is_private</code> flag) renders masked, with a reveal
             button that shows the value on request. Without JavaScript the
@@ -896,11 +897,32 @@
             Label + input + error message wrapper. Use for all text inputs in
             forms.
           </p>
+          <p class="text-greyscale-600 mb-6">
+            Guided questions compose <code>form-field</code> through its
+            <code>control</code> slot, keeping labels, help, and errors shared.
+            Saved private answers start behind dots and an
+            eye icon. Revealing makes the field editable; the check button
+            saves only that answer and turns green for two seconds before
+            masking it again. Erasing the revealed value clears it on save.
+            The section's Save and continue button saves all its answers,
+            including masked ones. Without JavaScript, the native disclosure
+            and form submissions remain usable without timed feedback.
+          </p>
           <div class="space-y-4 max-w-md mb-6">
             <c-molecules.form-field label="Email address" type="email" name="email" id="demo_email" placeholder="you@example.com" help_text="We'll never share your email" />
             <c-molecules.form-field label="With error" type="text" name="error_demo" id="demo_error" value="Bad value" :errors="['This field is required']" />
             <c-molecules.form-field label="Number, any step" type="number" name="number_demo" id="demo_number" value="2.5" step="any" help_text="step=&quot;any&quot; lets the browser accept decimals" />
             <c-molecules.form-field label="Sign-in code" type="text" name="code_demo" id="demo_code" inputmode="numeric" autocomplete="one-time-code" help_text="inputmode=&quot;numeric&quot; opens the number keyboard on a phone" />
+            {% with control_id="demo_custom" %}
+            <c-molecules.form-field label="Custom control" id="{{ control_id }}" help_text="The field owns this help text and the label above.">
+              <c-slot name="control">
+                <c-atoms.select name="custom_demo" id="{{ control_id }}" aria_describedby="{{ control_id }}-help">
+                  <option value="">Select an option</option>
+                  <option value="example">Example</option>
+                </c-atoms.select>
+              </c-slot>
+            </c-molecules.form-field>
+            {% endwith %}
           </div>
           <h4 class="mt-8">Props</h4>
           <div class="bg-greyscale-100 rounded-xl p-4 my-3">
@@ -920,12 +942,30 @@
               <span class="p-2.5 md:w-48 md:min-w-48 font-medium"><code>help_text</code></span>
               <span class="p-2.5">Optional helper text below input</span>
             </div>
-            <div class="flex flex-col md:flex-row">
+            <div class="flex flex-col md:flex-row border-b border-greyscale-200">
               <span class="p-2.5 md:w-48 md:min-w-48 font-medium"><code>:errors</code></span>
               <span class="p-2.5">Error list (shows first error)</span>
             </div>
+            <div class="flex flex-col md:flex-row border-b border-greyscale-200">
+              <span class="p-2.5 md:w-48 md:min-w-48 font-medium"><code>control</code> slot</span>
+              <span class="p-2.5">Optional replacement for the input. Use input/select atoms with the field's ID, error state, and help/error references (<code>id-help</code> and <code>id-error</code>).</span>
+            </div>
+            <div class="flex flex-col md:flex-row">
+              <span class="p-2.5 md:w-48 md:min-w-48 font-medium">Input attributes</span>
+              <span class="p-2.5">Extra attributes, including min/max constraints and Alpine bindings, pass to the default input. With a custom control slot, put them on that control.</span>
+            </div>
           </div>
         </section>
+        <section id="flow-answer" class="mb-12" aria-labelledby="flow-answer-heading">
+          <h3 id="flow-answer-heading" class="mb-4">Guided Answer</h3>
+          <p class="mb-4">The <code>flow-answer</code> molecule composes <code>form-field</code> with saved-answer disclosure and confirmation controls. Show and Hide preserve the entry; confirmation requires a human action.</p>
+          <div class="max-w-lg space-y-4">
+            {% for question in flow_answers %}
+            <c-molecules.flow-answer :question="question" />
+            {% endfor %}
+          </div>
+        </section>
+
         <section id="form-field-select"
                  class="mb-12"
                  aria-labelledby="form-field-select-heading">

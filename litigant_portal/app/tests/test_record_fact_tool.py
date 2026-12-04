@@ -15,9 +15,15 @@ from litigant_portal.app.models import (
     Variable,
     VariableAnswer,
 )
-from litigant_portal.app.models.choices import VariableDataType
-from litigant_portal.app.selectors.topic_flow import variable_answer_list
-from litigant_portal.app.services.topic_flow import (
+from litigant_portal.state.models import (
+    Topic,
+    TopicFlow,
+    TopicFlowInterviewPage,
+    TopicFlowInterviewVariable,
+    VariableDataType,
+)
+from litigant_portal.state.selectors import variable_answer_list
+from litigant_portal.state.services import (
     variable_answer_confirm,
     variable_answer_set,
 )
@@ -82,8 +88,8 @@ def test_hallucinated_reviewed_arg_is_ignored_and_save_stays_unconfirmed(
     thread, county
 ):
     # extra="allow" keeps the stray argument as an instance attribute; the
-    # save stays unconfirmed because __call__ passes a literal
-    # reviewed=False and never reads self.reviewed.
+    # batch service always uses assistant authority and never reads
+    # self.reviewed.
     output = RecordFact(facts={"county": "burleigh"}, reviewed=True)(
         thread_id=thread.id
     )
@@ -148,6 +154,12 @@ def test_restated_unconfirmed_answer_is_not_rewritten(thread, county):
 def test_restated_fact_adds_evidence_and_can_still_be_confirmed(
     thread, county
 ):
+    topic = Topic.objects.create(slug="name-change", title="Name change")
+    flow = TopicFlow.objects.create(
+        topic=topic, slug="standard", name="Standard"
+    )
+    page = TopicFlowInterviewPage.objects.create(flow=flow, title="County")
+    TopicFlowInterviewVariable.objects.create(page=page, variable=county)
     RecordFact(facts={"county": "cass"})(thread_id=thread.id)
     before = VariableAnswer.objects.get(
         identity=thread.identity, variable=county
@@ -174,7 +186,10 @@ def test_restated_fact_adds_evidence_and_can_still_be_confirmed(
     assert output.refresh_system_prompt is False
     assert (
         variable_answer_confirm(
-            identity=thread.identity, names=["county"], as_of=shown_at
+            identity=thread.identity,
+            flow=flow,
+            names=["county"],
+            as_of=shown_at,
         )
         == 1
     )

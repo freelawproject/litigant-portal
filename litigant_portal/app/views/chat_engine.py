@@ -31,8 +31,13 @@ def stream(
     message = request.POST.get("message", "").strip()
     thread_id = request.POST.get("thread_id") or None
     attachment_ids = request.POST.getlist("attachment_ids")
+    intent = request.POST.get("intent", "message")
 
-    if not message and not attachment_ids:
+    if intent not in {"message", "open"} or (
+        intent == "open" and (message or attachment_ids)
+    ):
+        return JsonResponse({"error": _("Invalid chat request")}, status=400)
+    if intent == "message" and not message and not attachment_ids:
         return JsonResponse({"error": _("Message is required")}, status=400)
 
     client_timezone = None
@@ -62,6 +67,7 @@ def stream(
         return chat_stream(
             identity=request.identity,
             message=message,
+            intent=intent,
             thread_id=thread_id,
             attachment_ids=attachment_ids or None,
             client_timezone=client_timezone,

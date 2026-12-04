@@ -1,6 +1,10 @@
 {% extends "frame_base.html" %}
 
-{% load i18n %}
+{% load i18n static %}
+
+{% block extra_js %}
+  <script defer src="{% static 'js/topic_flow.js' %}"></script>
+{% endblock extra_js %}
 
 {% block title %}
   {{ page_title }} - {% trans "Litigant Portal" %}
@@ -14,7 +18,9 @@
     <ul class="list-none pl-0 py-2">
       {% for item in section_links %}
         <li>
-          <c-atoms.link href="#{{ item.anchor }}" variant="unstyled" class="block px-4 py-2 text-sm text-greyscale-700 hover:bg-greyscale-100">{{ item.heading }}</c-atoms.link>
+          <c-atoms.link href="?component={{ item.anchor }}#{{ item.anchor }}" data-flow-component="{{ item.anchor }}" data-flow-variables="{{ item.variables }}" aria-current="{{ item.current|yesno:'step,false' }}" variant="unstyled" class="block px-4 py-2 text-sm text-greyscale-700 hover:bg-greyscale-100">
+            {{ item.heading }}{% if item.complete %}<c-atoms.icon name="check" class="inline w-4 h-4 text-green-700" /><span class="sr-only"> ({% trans "Complete" %})</span>{% endif %}
+          </c-atoms.link>
         </li>
       {% endfor %}
     </ul>
@@ -28,18 +34,37 @@
 {% endblock frame_left %}
 
 {% block content %}
+<div data-topic-flow="{{ request.path }}" data-flow-components="{{ flow_components }}" data-view-mode="{{ view_mode }}" data-confirmed-field="{{ confirmed_field }}">
 <div class="border-b border-greyscale-100 bg-primary-50 px-4 py-4">
   <h1 class="text-xl font-bold text-greyscale-900">{{ page_title }}</h1>
 </div>
 
 <div class="mx-auto max-w-3xl px-4 py-8">
+  <p data-flow-error tabindex="-1" hidden></p>
+  <p data-flow-status class="sr-only" role="status"></p>
   {% for section in rendered_sections %}
   <section id="{{ section.anchor_id }}" class="mb-8">
     {% if section.heading %}
     <h2 id="{{ section.anchor_id }}-heading" class="mb-3 text-lg font-semibold text-greyscale-900">{{ section.heading }}</h2>
     {% endif %}
     {% include section.template with ctx=section.context anchor_id=section.anchor_id heading=section.heading %}
+    {% if section.context.can_continue %}
+    <form method="post" class="mt-4" data-flow-action="continue">
+      {% csrf_token %}
+      <input type="hidden" name="component" value="{{ section.anchor_id }}">
+      <input type="hidden" name="signature" value="{{ section.context.signature }}">
+      <input type="hidden" name="view_mode" value="{{ view_mode }}">
+      <c-atoms.button type="submit" name="action" value="continue" variant="outline">
+        {% if section.context.has_optional %}{% trans "Skip optional questions" %}{% else %}{% trans "Continue" %}{% endif %}
+      </c-atoms.button>
+    </form>
+    {% endif %}
   </section>
+  {% empty %}
+    {% if flow_complete %}
+    <p role="status">{% trans "You have finished reviewing this guide. You can revisit any section using the navigation." %}</p>
+    {% endif %}
   {% endfor %}
+</div>
 </div>
 {% endblock content %}
