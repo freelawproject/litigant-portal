@@ -39,7 +39,7 @@ code block, not a bare `multi_user: True` key, which throws `DASourceError`
 
 Prereq: local docassemble is up. See [`docs/docassemble.md`](../../docs/docassemble.md).
 
-- Start local docassemble: `make docassemble-up`
+- Start local docassemble: `make docassemble`
 - Open `http://localhost:8100` and log in with the `DA_ADMIN_EMAIL` / `DA_ADMIN_PASSWORD` seeded on its first boot (see [`docs/docassemble.md`](../../docs/docassemble.md)).
   The seed only applies to an empty database: a docassemble volume that predates these
   vars keeps its old credentials, and the login fails — `docker compose down -v`

@@ -28,7 +28,9 @@ layout:
   - contacts
   - resources
 
-# Warm handoff to the docassemble interview that fills the Answer (#610).
+# Warm handoff to the docassemble interview that fills the Answer (#610),
+# or the Answer and Counterclaims when the tenant says the landlord owes
+# them money (#1212).
 # Which docassemble it is sent to comes from the environment (#879). Only
 # reviewed answers are sent.
 handoff:
@@ -58,6 +60,21 @@ handoff:
     eviction_defense_no_damage: defense_no_damage
     eviction_defense_other: defense_other
     eviction_defense_other_reasons: other_reasons
+    eviction_counterclaim: counterclaim
+    eviction_counterclaim_deposit: counterclaim_deposit
+    eviction_counterclaim_repairs: counterclaim_repairs
+    eviction_counterclaim_repairs_description: counterclaim_repairs_description
+    eviction_counterclaim_repairs_amount: counterclaim_repairs_amount
+    eviction_counterclaim_conditions: counterclaim_conditions
+    eviction_counterclaim_condition_1: counterclaim_condition_1
+    eviction_counterclaim_condition_2: counterclaim_condition_2
+    eviction_counterclaim_condition_3: counterclaim_condition_3
+    eviction_counterclaim_condition_4: counterclaim_condition_4
+    eviction_counterclaim_rent_difference: counterclaim_rent_difference
+    eviction_counterclaim_rent_difference_amount: counterclaim_rent_difference_amount
+    eviction_counterclaim_injury: counterclaim_injury
+    eviction_counterclaim_injury_explanation: counterclaim_injury_explanation
+    eviction_counterclaim_total: counterclaim_total
     eviction_landlord_has_attorney: landlord_has_attorney
     eviction_landlord_attorney_name: attorney_name
     eviction_landlord_attorney_street: attorney_street
@@ -130,7 +147,7 @@ sections:
 
       If the case includes a money claim and your landlord owes you money too, you can file an Answer and Counterclaim within the same 28 days, and the court can hear all of it at once. Common counterclaims are a security deposit the landlord kept without a reason (you may be owed double the amount wrongly kept), repairs you paid for, rent you overpaid, unfair late charges, and injuries caused by the landlord.
 
-      Filing an Answer costs nothing. A counterclaim can carry a filing fee, and if you cannot afford it, the court has a fee waiver affidavit you can file instead. After you file, the court usually schedules a pretrial hearing for the money claim, and it may set mediation before a final hearing.
+      Filing an Answer costs nothing. A counterclaim can carry a filing fee, and if you cannot afford it, the court has a fee waiver affidavit you can file instead. It is listed in the resources at the end of this page. After you file, the court usually schedules a pretrial hearing for the money claim, and it may set mediation before a final hearing.
 
   - id: help_before_the_hearing
     heading: 'Free help before and at your hearing'
@@ -236,6 +253,36 @@ interview:
       - eviction_defense_no_damage
       - eviction_defense_other
       - eviction_defense_other_reasons
+  # Counterclaims (#1212). The guided page asks only the gate, because the
+  # answer swaps the packet's Answer for the Answer and Counterclaims; the
+  # details are asked in the interview.
+  - title: 'Money your landlord owes you'
+    on_page: true
+    variables:
+      - eviction_counterclaim
+  - title: 'Your counterclaims'
+    description: 'Check every one that is true for you.'
+    variables:
+      - eviction_counterclaim_deposit
+      - eviction_counterclaim_repairs
+      - eviction_counterclaim_repairs_description
+      - eviction_counterclaim_repairs_amount
+  - title: 'Problems the landlord would not fix'
+    description: 'Check every one that is true for you. You can check none.'
+    variables:
+      - eviction_counterclaim_conditions
+      - eviction_counterclaim_condition_1
+      - eviction_counterclaim_condition_2
+      - eviction_counterclaim_condition_3
+      - eviction_counterclaim_condition_4
+      - eviction_counterclaim_rent_difference
+      - eviction_counterclaim_rent_difference_amount
+  - title: 'Injuries, damaged belongings, and the total you ask for'
+    description: 'Check it if it is true for you, then add up what you ask the court to award.'
+    variables:
+      - eviction_counterclaim_injury
+      - eviction_counterclaim_injury_explanation
+      - eviction_counterclaim_total
   - title: 'Who gets a copy'
     description: 'You must mail a copy of your Answer to your landlord, or to their attorney if they have one.'
     variables:
@@ -251,9 +298,19 @@ interview:
       - eviction_landlord_zip
       - eviction_answer_mailed_date
 
-# The filing packet.
+# The filing packet: the Answer, or the Answer and Counterclaims when the
+# landlord owes the tenant money. The tenant files one, never both. The
+# Answer uses not_equals so it still shows before the question is answered.
 packet:
   - form: fc-eviction-answer
+    when:
+      variable: eviction_counterclaim
+      operator: not_equals
+      value: true
+  - form: fc-eviction-answer-counterclaims
+    when:
+      variable: eviction_counterclaim
+      value: true
 
 deadlines:
   - id: answer_due

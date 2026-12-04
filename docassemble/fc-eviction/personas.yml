@@ -1,7 +1,8 @@
 # Test personas for `make interview-fill FOLDER=fc-eviction`.
 # Each persona answers every screen of its interview; the
 # names under `answers` are the interview's own variables. Between them the
-# two personas fill every field on the Answer at least once.
+# personas fill every field on the Answer, and taylor every field on the
+# Answer and Counterclaims, at least once.
 #
 # A yes/no checkbox needs an explicit false: an unset one is a question
 # docassemble still has to ask.
@@ -34,6 +35,7 @@ personas:
       defense_late_charges: false
       defense_no_damage: false
       defense_other: false
+      counterclaim: false
       landlord_has_attorney: true
       attorney_name: 'Jane Roe'
       attorney_street: '456 Broad St'
@@ -70,9 +72,59 @@ personas:
       defense_no_damage: true
       defense_other: true
       other_reasons: 'Landlord refused my rent on the 3rd.'
+      counterclaim: false
       landlord_has_attorney: false
       landlord_street: '10 Oak St'
       landlord_city: 'Columbus'
       landlord_state: 'OH'
       landlord_zip: '43215'
       mailed_date: '2026-11-17'
+
+  # A unit with problems the landlord wouldn't fix (the Taylor and Jordan
+  # habitability story): every counterclaim, so the interview fills the Answer
+  # and Counterclaims instead of the Answer. No attorney, not yet mailed.
+  taylor:
+    interview: answer.yml
+    answers:
+      case_number: '2026 CVG 067890'
+      landlord_name: 'Hilltop Rentals LLC'
+      judge: ''
+      tenant_first: 'Taylor'
+      tenant_middle: ''
+      tenant_last: 'Brooks'
+      tenant_street: '42 Cedar St Unit B'
+      tenant_city: 'Columbus'
+      tenant_state: 'OH'
+      tenant_zip: '43207'
+      tenant_phone: '614-555-0142'
+      defense_paid_in_full: false
+      defense_paid_in_part: false
+      defense_work_for_rent: false
+      defense_repairs: false
+      defense_deposit_not_credited: false
+      defense_deposit_withheld: false
+      security_deposit_amount: 700
+      defense_late_charges: false
+      defense_no_damage: true
+      defense_other: false
+      counterclaim: true
+      counterclaim_deposit: true
+      counterclaim_repairs: true
+      counterclaim_repairs_description: 'Replaced the broken kitchen faucet and patched the bathroom ceiling.'
+      counterclaim_repairs_amount: 250
+      counterclaim_conditions: true
+      counterclaim_condition_1: 'No heat since October'
+      counterclaim_condition_2: 'Roof leak over the bedroom'
+      counterclaim_condition_3: 'Mold in the bathroom'
+      counterclaim_condition_4: 'Back door lock broken'
+      counterclaim_rent_difference: true
+      counterclaim_rent_difference_amount: 1200
+      counterclaim_injury: true
+      counterclaim_injury_explanation: 'Water from the roof leak ruined a mattress and a dresser.'
+      counterclaim_total: 3250
+      landlord_has_attorney: false
+      landlord_street: '7 Summit Ave'
+      landlord_city: 'Columbus'
+      landlord_state: 'OH'
+      landlord_zip: '43201'
+      mailed_date: ''
