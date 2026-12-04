@@ -150,6 +150,7 @@ MIDDLEWARE = [
     "litigant_portal.app.middleware.AnonymousSessionKeyMiddleware",
     "litigant_portal.app.middleware.IdentityMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "litigant_portal.app.middleware.AnonymousSessionTimeoutMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "django_ratelimit.middleware.RatelimitMiddleware",
@@ -505,6 +506,12 @@ if not DEBUG:
 # and site config. Unset imports every court's topics, flows, contacts,
 # and resources (dev) and leaves the site's court fields alone.
 CORPUS_COURT = os.environ.get("CORPUS_COURT") or None
+
+# An anonymous session with no request for this many seconds is ended, so
+# the next person on a shared device does not see it. 0 turns it off.
+ANONYMOUS_SESSION_TIMEOUT_SECONDS = int(
+    os.environ.get("ANONYMOUS_SESSION_TIMEOUT_SECONDS", "").strip() or 300
+)
 
 # Audit window: cleanup_sessions keeps chat activity this many days.
 AUDIT_RETENTION_DAYS = int(os.environ.get("AUDIT_RETENTION_DAYS", "90"))

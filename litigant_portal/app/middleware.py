@@ -1,20 +1,28 @@
 import secrets
+import time
 
 from allauth.account.authentication import get_authentication_records
 from allauth.mfa.models import Authenticator
 from allauth.mfa.utils import is_mfa_enabled
 from django.conf import settings
+from django.contrib import messages
 from django.http import Http404, HttpRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
 from django.utils.http import urlencode
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop
 from django_ratelimit.core import is_ratelimited
 
 from litigant_portal.app.models import UserIdentity
 from litigant_portal.app.services.user import user_identity_ensure
-from litigant_portal.app.session import ANONYMOUS_SESSION_KEY
+from litigant_portal.app.session import (
+    ANONYMOUS_SESSION_KEY,
+    anonymous_session_timeout,
+    session_is_expired,
+    session_touch,
+)
 from litigant_portal.app.views.utils import needs_two_factor
 
 
@@ -30,9 +38,13 @@ class SitePasswordMiddleware:
     """Temporary password gate on pages (not /api/), active only when
     SITE_PASSWORD is set — it keeps visitors from mistaking the dev site
     for a live service. To remove: delete this class, its MIDDLEWARE entry,
-    the SITE_PASSWORD setting, and templates/site_password.html."""
+    the SITE_PASSWORD setting, and templates/site_password.html.
 
-    SESSION_KEY = "site_password_ok"
+    An open gate is a signed cookie, not session data, so a visitor who
+    only reads pages has no session, and a session timeout leaves the gate
+    open."""
+
+    COOKIE = "site_password_ok"
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -41,7 +53,7 @@ class SitePasswordMiddleware:
         password = settings.SITE_PASSWORD
         if (
             not password
-            or request.session.get(self.SESSION_KEY)
+            or request.get_signed_cookie(self.COOKIE, default=None)
             or request.path.startswith(_gate_exempt_paths())
         ):
             return self.get_response(request)
@@ -63,8 +75,16 @@ class SitePasswordMiddleware:
             if secrets.compare_digest(
                 request.POST["site_password"].encode(), password.encode()
             ):
-                request.session[self.SESSION_KEY] = True
-                return redirect(request.get_full_path())
+                response = redirect(request.get_full_path())
+                response.set_signed_cookie(
+                    self.COOKIE,
+                    "1",
+                    max_age=settings.SESSION_COOKIE_AGE,
+                    secure=settings.SESSION_COOKIE_SECURE,
+                    httponly=True,
+                    samesite="Lax",
+                )
+                return response
             return render(request, "site_password.html", {"error": True})
         return render(request, "site_password.html")
 
@@ -185,6 +205,47 @@ class StaffTwoFactorMiddleware:
             )
         query = urlencode({"next": request.get_full_path()})
         return redirect(f"{reverse('mfa_reauthenticate')}?{query}")
+
+
+class AnonymousSessionTimeoutMiddleware:
+    """End an anonymous session after ANONYMOUS_SESSION_TIMEOUT_SECONDS
+    with no request, so the next person on a shared device does not see
+    the answers and chats.
+
+    The ended session is replaced by an empty one, and a message tells
+    the visitor why. Logged-in users are not touched. A visitor without a
+    session does not get one from here.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if not anonymous_session_timeout():
+            return self.get_response(request)
+        session = request.session
+        now = int(time.time())
+        if not request.user.is_authenticated and session_is_expired(
+            session, now
+        ):
+            session.flush()
+            request.session_ended = True
+            # Stored untranslated: this request may not have the language
+            # of the page that shows it.
+            messages.info(
+                request,
+                gettext_noop(
+                    "Your session ended because this page was not used for "
+                    "a while. Your answers and chat are no longer shown "
+                    "here. This protects your privacy on a shared phone or "
+                    "computer."
+                ),
+                extra_tags="sticky translate",
+            )
+        response = self.get_response(request)
+        if not getattr(request, "not_activity", False):
+            session_touch(request, now)
+        return response
 
 
 def resolve_identity(request) -> UserIdentity:

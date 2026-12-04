@@ -4,11 +4,13 @@ from django.http import HttpRequest, HttpResponse
 from django.views.decorators.http import require_POST
 from django_ratelimit.decorators import ratelimit
 
+from litigant_portal.app.session import not_activity
 from litigant_portal.lp_logger import EVENTS, TARGETS, lp_logger
 
 MAX_MESSAGE_LENGTH = 1024
 
 
+@not_activity
 @require_POST
 @ratelimit(key="ip", rate="20/m", method="POST", block=True)
 def browser_log(request: HttpRequest) -> HttpResponse:

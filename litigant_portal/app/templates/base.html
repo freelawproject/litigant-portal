@@ -39,6 +39,20 @@
       </main>
     {% endblock main %}
 
+    {# Warns an anonymous visitor before their idle session ends. Asks the server first, so a visitor with no session never sees it. #}
+    {% if anonymous_session_timeout and not user.is_authenticated %}
+      {% trans "Are you still there?" as session_timeout_title %}
+      <div x-data="sessionTimeout" data-url="{% url 'session_status' %}" data-csrf-token="{{ csrf_token }}" data-timeout="{{ anonymous_session_timeout }}">
+        <c-molecules.dialog id="session-timeout" title="{{ session_timeout_title }}" x-ref="dialog" x-on:cancel="stillHere">
+          <p class="text-greyscale-700">{% trans "No one has used this page for a while. To protect your privacy, the session will end soon, and your answers and chat will no longer be shown here." %}</p>
+          <p class="mt-3 font-semibold text-greyscale-900">{% trans "Time left:" %} <span x-text="countdown"></span></p>
+          <div class="mt-4 flex justify-end">
+            <c-atoms.button x-on:click="stillHere">{% trans "I'm still here" %}</c-atoms.button>
+          </div>
+        </c-molecules.dialog>
+      </div>
+    {% endif %}
+
     {# Django JS i18n catalog - must load before components #}
     <script src="{% url 'javascript-catalog' %}"></script>
     {# Theme store - must load before Alpine #}

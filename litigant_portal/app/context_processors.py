@@ -3,6 +3,7 @@ from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.templatetags.static import static
 from django.urls import reverse
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from litigant_portal.app.cache import COURT_SWITCHER_CHOICES_CACHE_KEY
@@ -10,6 +11,7 @@ from litigant_portal.app.features import features
 from litigant_portal.app.selectors.corpus import corpus_load_courts
 from litigant_portal.app.selectors.site import site_get
 from litigant_portal.app.selectors.topic_flow import topic_flow_url_kwargs
+from litigant_portal.app.session import anonymous_session_timeout
 from litigant_portal.app.views.utils import (
     ALL_COURTS,
     BRANDING_FIELDS,
@@ -117,6 +119,7 @@ def app_meta(request):
         # Every new-password field states the same rules (#1135).
         "password_rules": password_rule(),
         "email_enabled": settings.EMAIL_ENABLED,
+        "anonymous_session_timeout": anonymous_session_timeout(),
         "app_build_time": settings.APP_BUILD_TIME,
         "app_git_sha": settings.GIT_SHA,
         "app_git_branch": settings.GIT_BRANCH,
@@ -154,7 +157,8 @@ def toast_messages(request):
     Django's 'error' tag maps to 'danger' variant. Only a problem gets
     ``role="alert"``; a confirmation is a polite ``role="status"``. A
     message with the ``status`` extra tag skips the toast for the header's
-    save status (#1006).
+    save status (#1006). One with the ``sticky`` extra tag stays until
+    closed. One with the ``translate`` extra tag is translated here.
     """
     tag_to_variant = {
         "error": "danger",
@@ -163,7 +167,8 @@ def toast_messages(request):
     toasts = []
     statuses = []
     for message in get_messages(request):
-        if "status" in (message.extra_tags or "").split():
+        tags = (message.extra_tags or "").split()
+        if "status" in tags:
             statuses.append(str(message))
             continue
         variant = (
@@ -171,11 +176,14 @@ def toast_messages(request):
         )
         toasts.append(
             {
-                "text": str(message),
+                "text": gettext(str(message))
+                if "translate" in tags
+                else str(message),
                 "variant": variant,
                 "role": "alert"
                 if variant in ("danger", "warning")
                 else "status",
+                "sticky": "sticky" in tags,
             }
         )
 
