@@ -392,7 +392,7 @@ def test_mantle_failure_retains_a_partial_native_catalog(
     catalog, discovery_clients
 ):
     _, models, _ = discovery_clients
-    models.side_effect = APIConnectionError(request=Mock())
+    models.side_effect = APIConnectionError(request=Mock(headers={}))
     snapshot = bedrock.discover_catalog(BedrockPolicy("us-east-1"), "test-key")
     assert not snapshot.complete
     assert snapshot.native == catalog.native
