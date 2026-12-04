@@ -193,6 +193,10 @@ document.addEventListener('alpine:init', () => {
   // ===========================================================================
 
   Alpine.data('sessionTimeout', () => ({
+    // Declared here so init() does not write them on a parent component.
+    url: '',
+    csrfToken: '',
+    warnAt: 0,
     secondsLeft: 0,
     hadSession: false,
     session: null,

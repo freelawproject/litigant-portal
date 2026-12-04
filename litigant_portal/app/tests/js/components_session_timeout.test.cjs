@@ -417,3 +417,13 @@ test('activity not reported yet is sent instead of opening the modal', async () 
   assert.equal(page.dialog.open, false)
   assert.equal(page.requests[2].method, 'POST')
 })
+
+// On /chat/ the component sits inside chatApp. Alpine writes a property the
+// component did not declare on the parent, over the parent's own.
+test('init sets no property the component did not declare', async () => {
+  const page = mount({ answers: [250] })
+  const declared = Object.keys(page.component)
+  await start(page)
+
+  assert.deepEqual(Object.keys(page.component), declared)
+})
