@@ -1,4 +1,6 @@
-<c-vars checked="false" />
+{# Boolean default: a string "false" is truthy in template if-tests. #}
+{# name/id/label/class are declared so {{ attrs }} does not duplicate them. #}
+<c-vars :checked="False" :disabled="False" :required="False" name="" id="" label="" class="" />
 <div class="flex items-center gap-2 {{ class }}">
   <input type="checkbox"
          {% if name %}name="{{ name }}"{% endif %}
