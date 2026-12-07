@@ -1,6 +1,7 @@
 import base64
 import io
 import logging
+import zipfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,27 @@ ALLOWED_UPLOAD_TYPES = {
 }
 
 MAX_UPLOAD_SIZE = 20 * 1024 * 1024  # 20 MB
+
+OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+JPEG_SIGNATURE = b"\xff\xd8\xff"
+
+# Leading bytes each binary type must start with.
+CONTENT_SIGNATURES = {
+    ".pdf": (b"%PDF-",),
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".jpg": (JPEG_SIGNATURE,),
+    ".jpeg": (JPEG_SIGNATURE,),
+    ".gif": (b"GIF87a", b"GIF89a"),
+    ".doc": (OLE_SIGNATURE,),
+    ".xls": (OLE_SIGNATURE,),
+    ".rtf": (b"{\\rtf",),
+}
+
+# The part every Office Open XML file of the type must contain.
+ZIP_MEMBERS = {
+    ".docx": "word/document.xml",
+    ".xlsx": "xl/workbook.xml",
+}
 
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 TEXT_TYPES = {"text/plain", "text/markdown", "text/csv"}
@@ -98,7 +120,19 @@ def user_upload_create(
     if file.size > MAX_UPLOAD_SIZE:
         raise UploadValidationError(_("File is too large (max 20 MB)."))
 
-    pages, text_chars = _content_metadata(content_type, file)
+    file.seek(0)
+    data = file.read()
+    file.seek(0)
+    if not _content_matches(extension, data):
+        raise UploadValidationError(
+            _(
+                "This file's content doesn't match its type (%(ext)s). "
+                "Check the file and try again."
+            )
+            % {"ext": extension}
+        )
+
+    pages, text_chars = _content_metadata(content_type, data)
     return UserUpload.objects.create(
         identity=identity,
         file=file,
@@ -118,14 +152,26 @@ def user_upload_delete(*, identity: UserIdentity, upload_id) -> None:
     upload.delete()
 
 
+def _content_matches(extension: str, data: bytes) -> bool:
+    """Whether the file's leading bytes fit its extension."""
+    if extension in CONTENT_SIGNATURES:
+        return data.startswith(CONTENT_SIGNATURES[extension])
+    if extension == ".webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    if extension in ZIP_MEMBERS:
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                return ZIP_MEMBERS[extension] in archive.namelist()
+        except zipfile.BadZipFile:
+            return False
+    return True
+
+
 def _content_metadata(
-    content_type: str, file: UploadedFile
+    content_type: str, data: bytes
 ) -> tuple[int | None, int | None]:
     """(pages, text_chars) computed once at upload — the size signals that
     classify a file as small (inline) or large (query_document)."""
-    file.seek(0)
-    data = file.read()
-    file.seek(0)
     kind = _file_kind(content_type)
     if kind == "pdf":
         return _pdf_page_count(data), None
