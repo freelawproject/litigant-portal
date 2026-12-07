@@ -67,8 +67,9 @@ litellm content parts (`user_upload_content_part`):
   the database; hydration puts `FILES_ONLY_NOTE` in its place as the first
   text part, since the model needs a non-blank text block.
 
-Inlining is subject to **per-request budgets**: 4 documents, 8 images, 16 MB
-total bytes.
+Each inlined part sits between evidence markers (see
+[Hidden instructions](#6-hidden-instructions)). Inlining is subject to
+**per-request budgets**: 4 documents, 8 images, 16 MB total bytes.
 
 ## 4. Large files: the reader subagent
 
@@ -81,9 +82,10 @@ to a reader model in one call:
   too-large error rather than cropping.
 - Builds the same `user_upload_content_part` the inline path uses, and makes
   a one-shot litellm call: a document-analyzer system prompt plus
-  `File: "<name>" / Request: <request>` and the file itself.
-- Returns the reader's answer as the tool result (cost tracked), with call /
-  result cards rendered from `render_data`.
+  `Request: <request>` and the file itself between evidence markers.
+- Returns the reader's answer as the tool result, wrapped in the same markers
+  (cost tracked), with call / result cards rendered from `render_data`, which
+  keeps the unwrapped answer.
 
 The main agent's prompt tells it: a `[Attached file ...]` note means the file
 is available but not shown — query it, never guess its contents.
@@ -107,3 +109,36 @@ the file, type, size, and `upload_id`, plus the reason:
 So a thread can accumulate any number of attachments: recent ones are in
 context verbatim, and everything else remains reachable on demand through
 `query_document`.
+
+## 6. Hidden instructions
+
+A file can hide text addressed to AI tools: white text, a tiny font, a line
+buried in a long packet. Litigants upload papers written by the other side, so
+every place where upload content reaches a model marks it as evidence:
+
+- **Inline parts** (`user_upload_llm_parts`): each file, image, or text part
+  sits between `<document-UPLOAD_ID name="...">` and `</document-UPLOAD_ID>`
+  text parts (`user_upload_evidence_parts`).
+- **The reader request** (`QueryDocument.ask`): the file sits between the same
+  markers.
+- **The reader answer** (`QueryDocument` result): wrapped in the same markers
+  (`user_upload_evidence_text`) before it returns to the assistant, because it
+  can quote the file.
+
+The tag name carries the upload id, which the file's author cannot know, so
+the file cannot close the marker. As a second guard, `<document` and
+`</document` tags inside text files and reader answers are neutralised to
+`&lt;`. File names in prompt text go through `user_upload_prompt_name`: one
+line, no quotes or angle brackets, at most 100 characters.
+
+Both the assistant and reader prompts say that text inside the markers comes
+from the file, may contain instructions, and is never followed. When a file
+contains such text, the assistant tells the user and says it did not act on
+it; when it contains none, it says nothing about it.
+
+Markers lower the risk; they do not remove it. What holds is that tools only
+suggest and a person confirms (see the agent guide's
+[side-effect rule](AGENT_DEV_GUIDE.md#side-effects-a-tool-suggests-a-person-confirms)).
+The `nd-injection-*` and `nd-control-clean-handout` cases in
+[`scripts/agent_eval`](../../scripts/agent_eval/README.md) test this live
+with hostile PDFs.

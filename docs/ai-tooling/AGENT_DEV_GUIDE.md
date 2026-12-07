@@ -236,6 +236,30 @@ return ToolOutput(
 )
 ```
 
+#### Side effects: a tool suggests, a person confirms
+
+The model can call a tool because of text it read in an upload, a document
+reader answer, or any other tool result, not only because the user asked.
+Prompt rules lower that risk; they do not remove it. So every tool must be
+safe when the model was fooled:
+
+- **A tool may save a suggestion; only a person confirms it.**
+  [`RecordFact`](../../litigant_portal/agents/tools/record_fact.py) saves at
+  once, without asking, but always as unreviewed. Only the user sets a fact
+  reviewed, on the `facts/confirm/` page endpoint, and only reviewed facts
+  prefill the docassemble interview.
+- **Anything that leaves the thread stops at a suggestion.** A new tool that
+  would send, file, share, delete, pay, or confirm must leave the final step
+  to a person on a page endpoint. Enforce it in code, never in the prompt.
+- **Mark upload content in tool results.** A tool that returns text taken
+  from an upload wraps it with `user_upload_evidence_text` (or
+  `user_upload_evidence_parts` for content parts), as `QueryDocument` does.
+  See [Hidden instructions](UPLOAD_SYSTEM.md#6-hidden-instructions).
+
+[`test_assistant_tools_cannot_confirm.py`](../../litigant_portal/app/tests/test_assistant_tools_cannot_confirm.py)
+fails if any assistant tool can mark a fact reviewed. Extend it when a new
+tool gets a side effect.
+
 ### 5. Tool rendering — default box, custom template, or nothing
 
 A tool call or result shows in the conversation only when its tool gives it a
