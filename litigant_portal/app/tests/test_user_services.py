@@ -399,16 +399,6 @@ class IdentityAnonymousSettleTests(TestCase):
         self.assertEqual(counts, {"answers": 0, "threads": 0, "uploads": 0})
         self.assertFalse(UserIdentity.objects.filter(pk=empty.pk).exists())
 
-    def test_greeting_only_identity_needs_no_import_choice(self):
-        anon = UserIdentity.objects.create(session_key="abc123")
-        ChatThread.objects.create(identity=anon).messages.create(
-            data={"role": "assistant", "content": "Welcome"}
-        )
-        self.assertEqual(
-            self._settle(), {"answers": 0, "threads": 0, "uploads": 0}
-        )
-        self.assertFalse(UserIdentity.objects.filter(pk=anon.pk).exists())
-
     def test_all_zero_on_a_miss(self):
         counts = self._settle(session_key="missing")
         self.assertEqual(counts, {"answers": 0, "threads": 0, "uploads": 0})

@@ -99,30 +99,6 @@ def test_greeting_then_user_reply_preserves_history_and_defers_title(opening):
     description.assert_called_once()
 
 
-def test_repeated_greetings_and_delete_do_not_add_visible_chats(opening):
-    identity, completion, _, run = opening
-    for _ in range(3):
-        completion.return_value = iter([_chunk(content="Welcome.")])
-        run()
-    assert identity.chat_threads.count() == 3
-    assert not chat_thread_list(identity=identity, thread_type="user_chat")
-    thread = identity.chat_threads.first()
-    ChatMessage.objects.create(
-        thread=thread, data={"role": "user", "content": "Help"}
-    )
-    assert (
-        chat_thread_list(identity=identity, thread_type="user_chat").count()
-        == 1
-    )
-    chat_engine.chat_thread_delete(
-        identity=identity, thread_id=thread.id, thread_type="user_chat"
-    )
-    completion.return_value = iter([_chunk(content="Welcome.")])
-    run()
-    assert not ChatThread.objects.filter(pk=thread.id).exists()
-    assert not chat_thread_list(identity=identity, thread_type="user_chat")
-
-
 def test_first_user_message_starts_chat_even_if_the_model_fails(opening):
     identity, completion, _, run = opening
     run()

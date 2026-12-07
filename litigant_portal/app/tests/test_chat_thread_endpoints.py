@@ -117,18 +117,10 @@ def test_thread_list_snippet_is_truncated_to_500_chars():
     assert len(threads[0]["snippet"]) == 500
 
 
-def test_empty_thread_is_not_listed_or_counted():
-    client, identity = _client_identity()
-    thread = _thread(identity)
-
-    assert client.get(ASSISTANT_BASE + "threads/").json()["threads"] == []
-    assert user_identity_counts(identity=identity)["threads"] == 0
-    assert ChatThread.objects.filter(pk=thread.pk).exists()
-
-
 @pytest.mark.parametrize(
     ("data", "hidden", "meta", "started"),
     [
+        (None, False, False, False),
         ({"role": "assistant", "content": "Welcome"}, False, False, False),
         ({"role": "user", "content": "Internal"}, True, False, False),
         ({"role": "user", "content": "Internal"}, False, True, False),
@@ -146,13 +138,15 @@ def test_only_user_started_chats_are_listed_and_counted(
 ):
     client, identity = _client_identity()
     thread = _thread(identity)
-    ChatMessage.objects.create(
-        thread=thread, data=data, hidden=hidden, meta=meta
-    )
+    if data is not None:
+        ChatMessage.objects.create(
+            thread=thread, data=data, hidden=hidden, meta=meta
+        )
     threads = client.get(ASSISTANT_BASE + "threads/").json()["threads"]
     assert [t["id"] for t in threads] == ([str(thread.id)] if started else [])
     assert user_identity_counts(identity=identity)["threads"] == int(started)
-    assert thread.messages.count() == 1
+    assert ChatThread.objects.filter(pk=thread.pk).exists()
+    assert thread.messages.count() == int(data is not None)
 
 
 # message_list
