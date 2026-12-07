@@ -51,10 +51,13 @@ CONTENT_SIGNATURES = {
     ".rtf": (b"{\\rtf",),
 }
 
-# The part every Office Open XML file of the type must contain.
-ZIP_MEMBERS = {
-    ".docx": "word/document.xml",
-    ".xlsx": "xl/workbook.xml",
+# The parts every Office Open XML file must contain.
+OOXML_PACKAGE_PARTS = {"[Content_Types].xml", "_rels/.rels"}
+
+# The folder that holds the main part of each Office Open XML type.
+OOXML_FOLDERS = {
+    ".docx": "word/",
+    ".xlsx": "xl/",
 }
 
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
@@ -165,12 +168,15 @@ def _content_matches(extension: str, data: bytes) -> bool:
         return data.startswith(CONTENT_SIGNATURES[extension])
     if extension == ".webp":
         return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
-    if extension in ZIP_MEMBERS:
+    if extension in OOXML_FOLDERS:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                return ZIP_MEMBERS[extension] in archive.namelist()
+                names = archive.namelist()
         except zipfile.BadZipFile:
             return False
+        return OOXML_PACKAGE_PARTS.issubset(names) and any(
+            name.startswith(OOXML_FOLDERS[extension]) for name in names
+        )
     if ALLOWED_UPLOAD_TYPES.get(extension) in TEXT_TYPES:
         if b"\x00" in data:
             return False

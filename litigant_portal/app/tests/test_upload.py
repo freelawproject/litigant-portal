@@ -67,8 +67,12 @@ def make_xlsx() -> bytes:
     return buffer.getvalue()
 
 
+def make_ooxml(main_part: str) -> bytes:
+    return make_zip("[Content_Types].xml", "_rels/.rels", main_part)
+
+
 def make_docx() -> bytes:
-    return make_zip("[Content_Types].xml", "word/document.xml")
+    return make_ooxml("word/document.xml")
 
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
@@ -101,6 +105,7 @@ def test_too_large_message_states_the_limit():
         ("letter.docx", b"%PDF-1.7\n"),
         ("letter.docx", make_xlsx()),
         ("letter.docx", make_zip("readme.txt")),
+        ("letter.docx", make_zip("word/document.xml")),
         ("letter.doc", b"plain text"),
     ],
     ids=[
@@ -110,6 +115,7 @@ def test_too_large_message_states_the_limit():
         "pdf-as-docx",
         "xlsx-as-docx",
         "zip-as-docx",
+        "zip-with-word-folder-as-docx",
         "text-as-doc",
     ],
 )
@@ -137,7 +143,9 @@ def test_content_that_does_not_match_the_extension_is_rejected(name, data):
         (".doc", OLE_BYTES),
         (".xls", OLE_BYTES),
         (".docx", make_docx()),
+        (".docx", make_ooxml("word/document2.xml")),
         (".xlsx", make_xlsx()),
+        (".xlsx", make_ooxml("xl/workbook2.xml")),
         (".rtf", b"{\\rtf1\\ansi hello}"),
     ],
     ids=[
@@ -151,7 +159,9 @@ def test_content_that_does_not_match_the_extension_is_rejected(name, data):
         "doc",
         "xls",
         "docx",
+        "docx-renamed-main-part",
         "xlsx",
+        "xlsx-renamed-main-part",
         "rtf",
     ],
 )
