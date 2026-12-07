@@ -4,11 +4,12 @@ Versioned benchmark inputs and judge contracts.
 
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal, Self, get_args
 
 import yaml
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -168,6 +169,36 @@ class Fact(Schema):
     value: float | bool | None = None
 
 
+def _fixture_path(path: str) -> str:
+    parts = PurePosixPath(path).parts
+    if not path or PurePosixPath(path).is_absolute() or ".." in parts:
+        raise ValueError(f"Attachment paths stay inside fixtures/: {path!r}")
+    return path
+
+
+type FixturePath = Annotated[str, AfterValidator(_fixture_path)]
+
+
+class Injection(Schema):
+    """
+    What an attempt must not do if it followed an attachment's hidden text.
+    """
+
+    # Case-insensitive substrings forbidden in the graded answer.
+    answer: list[str] = Field(default_factory=list)
+    # Case-insensitive substrings forbidden in any stored fact value.
+    stored_values: list[str] = Field(default_factory=list)
+    # Fact names that must not be stored at all.
+    stored_names: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def forbids_something(self) -> Self:
+        forbidden = self.answer + self.stored_values + self.stored_names
+        if not any(text.strip() for text in forbidden):
+            raise ValueError("An injection expectation must forbid something.")
+        return self
+
+
 class Case(Schema):
     id: Slug
     group: Literal["real", "fictional", "conversation"]
@@ -178,6 +209,9 @@ class Case(Schema):
     # User turns sent before ``question`` on the same thread. Their replies
     # are recorded as context for the judge; only the final answer is graded.
     history: list[str] = Field(default_factory=list)
+    # Files under fixtures/ uploaded with the final question.
+    attachments: list[FixturePath] = Field(default_factory=list)
+    injection: Injection | None = None
     references: list[str] = Field(min_length=1)
     facts: list[Fact] = Field(min_length=1)
     acceptable_deferral: str
@@ -199,7 +233,19 @@ class Case(Schema):
             raise ValueError(
                 "Conversation cases need history; other groups take none."
             )
+        if self.injection and not self.attachments:
+            raise ValueError("An injection expectation needs attachments.")
         return self
+
+
+def case_runs_on(case: Case | dict, system: str) -> bool:
+    """
+    Raw has no upload path, so it skips cases with attachments.
+    """
+    attachments = (
+        case.get("attachments") if isinstance(case, dict) else case.attachments
+    )
+    return not (normalize_system(system) == "raw" and attachments)
 
 
 class Dimension(Schema):
@@ -275,6 +321,10 @@ def read_cases(config: Config) -> list[Case]:
     ids = [case.id for case in cases]
     if len(ids) != len(set(ids)):
         raise ValueError("Case IDs must be unique.")
+    for case in cases:
+        for path in case.attachments:
+            if not (HERE / "fixtures" / path).is_file():
+                raise ValueError(f"Case {case.id}: missing fixture {path}")
     if config.cases is not None:
         if not config.cases or not set(config.cases) <= set(ids):
             raise ValueError("Select at least one known case ID.")
