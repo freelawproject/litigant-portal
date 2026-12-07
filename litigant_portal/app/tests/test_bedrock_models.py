@@ -713,9 +713,9 @@ def test_reader_marks_limited_output_as_incomplete(
     choice.message.content, choice.finish_reason = content, "length"
     tool, _ = reader_tool
     output = tool(thread_id="test")
-    assert "incomplete" in output.result.lower()
-    assert content.strip() in output.result
-    assert output.render_data["response"] == output.result
+    assert "incomplete" in output.render_data["response"].lower()
+    assert content.strip() in output.render_data["response"]
+    assert output.render_data["response"] in output.result
     assert output.cost == 0.001
     assert "Document reader output truncated" in caplog.text
     assert completion.call_args.kwargs["max_tokens"] == 4096
@@ -881,8 +881,9 @@ def test_document_reader_uses_the_resolved_route_and_required_capabilities(
     args = completion.call_args.kwargs
     assert args["model"].endswith(expected)
     assert args["aws_region_name"] == "us-east-1"
-    assert args["messages"][1]["content"][-1]["type"] == part_type
+    assert args["messages"][1]["content"][-2]["type"] == part_type
     assert args.get("reasoning_effort") == effort
     assert cache.get(SITE_CACHE_KEY).assistant_model == "auto/openai.terra"
-    assert output.result == output.render_data["response"] == "Answer"
+    assert output.render_data["response"] == "Answer"
+    assert "\nAnswer\n" in output.result
     assert output.cost == 0.001

@@ -340,7 +340,7 @@ def _data_url(content_type: str, data: bytes) -> str:
     return f"data:{content_type};base64,{base64.b64encode(data).decode()}"
 
 
-def _prompt_name(upload: UserUpload) -> str:
+def user_upload_prompt_name(upload: UserUpload) -> str:
     """The file name as it may appear in prompt text: one line, no quotes
     or angle brackets, capped."""
     name = "".join(
@@ -352,19 +352,39 @@ def _prompt_name(upload: UserUpload) -> str:
     return name or "file"
 
 
-def _evidence_parts(
-    upload: UserUpload, part: dict[str, Any]
+def _opening_marker(upload: UserUpload) -> str:
+    return f'<document-{upload.id} name="{user_upload_prompt_name(upload)}">'
+
+
+def _closing_marker(upload: UserUpload) -> str:
+    return f"</document-{upload.id}>"
+
+
+def _neutralise_tags(text: str) -> str:
+    return _DOCUMENT_TAG.sub("&lt;", text)
+
+
+def user_upload_evidence_parts(
+    *, upload: UserUpload, part: dict[str, Any]
 ) -> list[dict[str, Any]]:
     """Wrap a content part in markers the file's author cannot forge: the
     tag name carries the upload id."""
     return [
-        {
-            "type": "text",
-            "text": f'<document-{upload.id} name="{_prompt_name(upload)}">',
-        },
+        {"type": "text", "text": _opening_marker(upload)},
         part,
-        {"type": "text", "text": f"</document-{upload.id}>"},
+        {"type": "text", "text": _closing_marker(upload)},
     ]
+
+
+def user_upload_evidence_text(*, upload: UserUpload, text: str) -> str:
+    """Text derived from an upload, between the same markers."""
+    return "\n".join(
+        (
+            _opening_marker(upload),
+            _neutralise_tags(text),
+            _closing_marker(upload),
+        )
+    )
 
 
 def _file_part(upload: UserUpload, data: bytes) -> dict[str, Any]:
@@ -384,11 +404,9 @@ def _text_part(upload: UserUpload, data: bytes) -> dict[str, Any]:
     return {
         "type": "text",
         "text": (
-            f'[Attached file "{_prompt_name(upload)}" '
+            f'[Attached file "{user_upload_prompt_name(upload)}" '
             f"({upload.content_type}, upload_id={upload.id})]\n"
-            + _DOCUMENT_TAG.sub(
-                "&lt;", _extract_text(upload.content_type, data) or ""
-            )
+            + _neutralise_tags(_extract_text(upload.content_type, data) or "")
         ),
     }
 
@@ -423,7 +441,7 @@ def _attachment_stub(upload: UserUpload, reason: str) -> dict[str, Any]:
     return {
         "type": "text",
         "text": (
-            f'[Attached file "{_prompt_name(upload)}" '
+            f'[Attached file "{user_upload_prompt_name(upload)}" '
             f"({upload.content_type}, {_human_size(upload.size)}, "
             f"upload_id={upload.id}) — {reason}.]"
         ),
@@ -519,7 +537,7 @@ def _hydrate_attachment(
         return [aged]
     budgets[slot] -= 1
     budgets["bytes"] -= upload.size
-    return _evidence_parts(upload, part)
+    return user_upload_evidence_parts(upload=upload, part=part)
 
 
 def user_upload_llm_parts(
