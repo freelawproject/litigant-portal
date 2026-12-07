@@ -18,7 +18,7 @@ def server_error(request):
             {
                 # One leading slash, so "//host" can't become a link off-site.
                 "retry_url": "/" + request.get_full_path().lstrip("/"),
-                "timeout_minutes": max(1, timeout // 60) if timeout else 0,
+                "timeout_minutes": timeout // 60,
             },
         )
     except Exception:

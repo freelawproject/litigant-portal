@@ -168,25 +168,21 @@ def test_500_text_gives_the_anonymous_session_timeout_in_minutes(
     assert "erased" not in html
 
 
-@pytest.mark.parametrize(
-    ("seconds", "text"),
-    [(150, "after 2 minutes"), (40, "after 1 minute without")],
-    ids=["rounds-down", "never-below-one-minute"],
-)
-def test_500_text_never_gives_more_minutes_than_the_timeout(
-    database_down, crash_client, settings, seconds, text
+def test_500_text_rounds_the_timeout_down_to_whole_minutes(
+    database_down, crash_client, settings
 ):
-    settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = seconds
+    settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = 150
 
     html = _text(crash_client.get(reverse("pages:home")))
 
-    assert f"no longer shown here {text}" in html
+    assert "no longer shown here after 2 minutes" in html
 
 
-def test_500_text_leaves_out_the_timeout_when_it_is_off(
-    database_down, crash_client, settings
+@pytest.mark.parametrize("seconds", [0, 40], ids=["off", "under-a-minute"])
+def test_500_text_leaves_out_the_timeout_when_off_or_under_a_minute(
+    database_down, crash_client, settings, seconds
 ):
-    settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = 0
+    settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = seconds
 
     html = _text(crash_client.get(reverse("pages:home")))
 
