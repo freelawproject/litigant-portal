@@ -71,17 +71,27 @@ def test_home_left_region_lists_the_visitors_threads_as_chat_deep_links():
 
 def test_home_left_region_titles_an_undescribed_thread_new_chat():
     client, identity = _client_identity()
-    _thread(identity, description="")
+    _message(_thread(identity, description=""), "Help")
 
     left = _left_region(client.get(reverse("pages:home")).content.decode())
 
     assert "New chat" in left
 
 
+def test_greeting_drafts_do_not_appear_in_home_activity():
+    client, identity = _client_identity()
+    draft = _thread(identity)
+    _message(draft, "Welcome", role="assistant")
+    left = _left_region(client.get(reverse("pages:home")).content.decode())
+    assert str(draft.id) not in left
+    assert "Your chats will show here." in left
+
+
 def test_home_left_region_excludes_other_identities_threads():
     client, _ = _client_identity()
     stranger = UserIdentity.objects.create(session_key="stranger")
     other = _thread(stranger, description="Not yours")
+    _message(other, "Another person's question")
 
     left = _left_region(client.get(reverse("pages:home")).content.decode())
 

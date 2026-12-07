@@ -14,6 +14,7 @@ from litigant_portal.app.models import (
     UserIdentity,
     Variable,
 )
+from litigant_portal.app.selectors.chat_engine import chat_thread_list
 from litigant_portal.app.services import chat_engine
 from litigant_portal.app.tests.test_prompt_artifacts import _chunk
 from litigant_portal.state.services import variable_answer_set
@@ -73,6 +74,7 @@ def test_greeting_then_user_reply_preserves_history_and_defers_title(opening):
     description.assert_not_called()
 
     thread = ChatThread.objects.get(identity=identity)
+    assert not chat_thread_list(identity=identity, thread_type="user_chat")
     completion.return_value = iter([_chunk(content="How can I help?")])
     response = chat_engine.chat_stream(
         identity=identity,
@@ -89,9 +91,56 @@ def test_greeting_then_user_reply_preserves_history_and_defers_title(opening):
     assert messages[2] == {"role": "assistant", "content": "Welcome."}
     assert messages[-1] == {"role": "user", "content": "Help"}
     assert thread.messages.filter(data__role="user").count() == 1
+    assert list(
+        chat_thread_list(identity=identity, thread_type="user_chat")
+    ) == [thread]
     assert "Conversation opening" not in messages[0]["content"]
     assert completion.call_args.kwargs["tools"]
     description.assert_called_once()
+
+
+def test_repeated_greetings_and_delete_do_not_add_visible_chats(opening):
+    identity, completion, _, run = opening
+    for _ in range(3):
+        completion.return_value = iter([_chunk(content="Welcome.")])
+        run()
+    assert identity.chat_threads.count() == 3
+    assert not chat_thread_list(identity=identity, thread_type="user_chat")
+    thread = identity.chat_threads.first()
+    ChatMessage.objects.create(
+        thread=thread, data={"role": "user", "content": "Help"}
+    )
+    assert (
+        chat_thread_list(identity=identity, thread_type="user_chat").count()
+        == 1
+    )
+    chat_engine.chat_thread_delete(
+        identity=identity, thread_id=thread.id, thread_type="user_chat"
+    )
+    completion.return_value = iter([_chunk(content="Welcome.")])
+    run()
+    assert not ChatThread.objects.filter(pk=thread.id).exists()
+    assert not chat_thread_list(identity=identity, thread_type="user_chat")
+
+
+def test_first_user_message_starts_chat_even_if_the_model_fails(opening):
+    identity, completion, _, run = opening
+    run()
+    thread = identity.chat_threads.get()
+    completion.side_effect = RuntimeError("Unavailable")
+    response = chat_engine.chat_stream(
+        identity=identity,
+        message="Help",
+        thread_id=str(thread.id),
+        agent_class=LitigantAssistant,
+        thread_type="user_chat",
+        model="test-model",
+    )
+    events = list(response.streaming_content)
+    assert any(b'"type": "error"' in event for event in events)
+    assert list(
+        chat_thread_list(identity=identity, thread_type="user_chat")
+    ) == [thread]
 
 
 def test_resume_timing_uses_last_visible_message_not_internal_records(

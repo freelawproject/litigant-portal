@@ -414,3 +414,88 @@ test('individual confirmation validates its own native control before submitting
   })
   assert.equal(validations, 1)
 })
+
+// Exercise redirect validation through the submit handler. The small response
+// fixture represents a section that disappeared while its form was open.
+test('section confirmation accepts same-guide recovery redirects only', async () => {
+  for (const [url, redirected, accepted] of [
+    ['https://portal.test/t/flow/', true, true],
+    ['https://portal.test/t/flow/', false, false],
+    ['https://portal.test/accounts/login/', true, false],
+    ['https://other.test/t/flow/', true, false],
+  ]) {
+    const { context, events } = setup(
+      'https://portal.test/t/flow/?component=old'
+    )
+    context.window.location.origin = 'https://portal.test'
+    const field = {
+      name: 'private',
+      reportValidity: () => true,
+      isConnected: true,
+    }
+    const form = draftForm('old', [field])
+    form.dataset.flowAction = 'save'
+    form.getAttribute = () => null
+    const root = {
+      dataset: { viewMode: 'section', topicFlow: '/t/flow/' },
+      querySelectorAll: () => [],
+      setAttribute() {},
+      removeAttribute() {},
+    }
+    form.closest = () => root
+    let focused = false
+    const heading = {
+      tagName: 'H2',
+      closest: () => null,
+      focus: () => {
+        focused = true
+      },
+    }
+    const nextRoot = {
+      dataset: { viewMode: 'flow', topicFlow: '/t/flow/' },
+      querySelector: (selector) => (selector === 'h2' ? heading : null),
+    }
+    const error = { hidden: true, setAttribute() {}, focus() {} }
+    const replaced = []
+    context.document = {
+      activeElement: null,
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      querySelector: (selector) =>
+        selector === '[data-flow-error]'
+          ? error
+          : {
+              replaceWith() {
+                replaced.push(selector)
+              },
+            },
+    }
+    context.FormData = class {
+      append() {}
+      delete() {}
+    }
+    context.DOMParser = class {
+      parseFromString() {
+        return {
+          querySelector: (selector) =>
+            selector === '[data-topic-flow]' ? nextRoot : {},
+          querySelectorAll: () => [],
+        }
+      }
+    }
+    context.fetch = async () => ({
+      ok: true,
+      url,
+      redirected,
+      text: async () => '',
+    })
+    await events.submit({
+      target: form,
+      submitter: { name: 'confirm_field', value: 'private' },
+      preventDefault() {},
+    })
+    assert.equal(error.hidden, accepted)
+    assert.equal(replaced.length, accepted ? 3 : 0)
+    assert.equal(focused, accepted)
+  }
+})

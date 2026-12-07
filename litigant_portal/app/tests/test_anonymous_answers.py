@@ -93,7 +93,9 @@ def pending(variable):
     VariableAnswer.objects.create(
         identity=identity, variable=variable, value="Cass"
     )
-    ChatThread.objects.create(identity=identity)
+    ChatThread.objects.create(identity=identity).messages.create(
+        data={"role": "user", "content": "Help"}
+    )
     _upload(identity, "notes.txt")
     return identity
 
@@ -106,7 +108,9 @@ def storage_delete():
 
 
 def test_the_page_lists_the_counts_and_both_choices(signed_in, pending):
-    ChatThread.objects.create(identity=pending)
+    ChatThread.objects.create(identity=pending).messages.create(
+        data={"role": "user", "content": "Another question"}
+    )
     response = signed_in.get(URL)
     assert response.status_code == 200
     assert response.context["counts"] == {
@@ -123,6 +127,17 @@ def test_nothing_pending_returns_to_next(signed_in):
     response = signed_in.get(URL, {"next": "/t/a/b/c/"})
     assert response.status_code == 302
     assert response["Location"] == "/t/a/b/c/"
+
+
+def test_greeting_only_chat_does_not_prompt_to_import(signed_in):
+    identity = UserIdentity.objects.create(session_key=SESSION_KEY)
+    ChatThread.objects.create(identity=identity).messages.create(
+        data={"role": "assistant", "content": "Welcome"}
+    )
+    response = signed_in.get(URL, {"next": "/"})
+    assert response.status_code == 302
+    assert response["Location"] == "/"
+    assert not UserIdentity.objects.filter(pk=identity.pk).exists()
 
 
 def test_no_pending_key_leaves_identities_without_one_alone(

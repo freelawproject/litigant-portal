@@ -163,7 +163,21 @@ def topic_flow(request, court, topic, role):
         current = result.current
         as_of = result.as_of
         if result.status == "unavailable":
-            raise Http404("This section is not currently applicable.")
+            if not any(c.id == selected for c in current.rules.components):
+                raise Http404("Unknown section.")
+            messages.info(
+                request,
+                _(
+                    "This section no longer applies to your answers. "
+                    "Nothing was saved."
+                ),
+            )
+            return _section_redirect(
+                flow,
+                flow_next_component(current)
+                if view_mode == "section"
+                else None,
+            )
         if result.status == "invalid":
             return HttpResponseBadRequest(_("Choose a section action."))
         if result.status == "blocked":
@@ -258,24 +272,23 @@ def _accepted_answers(post, variables, keep):
 
 
 def _flash_saved(request, valid, protected, revealed=()):
-    """The header's save status, or a toast when there is more to read. A
-    ``protected`` field is masked again after a successful save, so
-    the longer message explains where the saved value went.
+    """
+    Show the save status and explain how to review a masked saved answer.
+
     ``revealed`` names the questions the save uncovered, so a screen reader
     hears that the page is not done (WCAG 4.1.3); a gate can reveal a
-    question on an earlier page, so the toast does not say where."""
+    question on an earlier page, so the toast does not say where.
+    """
     private = any(valid.get(name) for name in protected)
     if revealed and private:
         text = _(
-            "Saved. More questions are available in this guide. For your privacy, "
-            "your answers are not shown here."
+            "Saved. More questions are available in this guide. "
+            "Use Show to review or change a saved answer."
         )
     elif revealed:
         text = _("Saved. More questions are available in this guide.")
     elif private:
-        text = _(
-            "Saved. For your privacy, your answers are not shown on this page."
-        )
+        text = _("Saved. Use Show to review or change a saved answer.")
     else:
         messages.success(request, _("Saved"), extra_tags="status")
         return

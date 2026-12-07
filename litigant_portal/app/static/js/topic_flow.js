@@ -178,7 +178,8 @@ async function submitTopicFlowSection(event) {
       url.origin !== window.location.origin ||
       url.pathname !== root.dataset.topicFlow ||
       nextRoot?.dataset.topicFlow !== root.dataset.topicFlow ||
-      nextRoot.dataset.viewMode !== root.dataset.viewMode ||
+      (nextRoot.dataset.viewMode !== root.dataset.viewMode &&
+        !response.redirected) ||
       selectors.some(
         (selector) =>
           !next.querySelector(selector) || !document.querySelector(selector)

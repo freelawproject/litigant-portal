@@ -114,6 +114,7 @@ def test_timeout_isolates_guided_state_and_chat_without_deleting_them(client):
         identity=identity, flow=flow, viewed=viewed
     )
     thread = ChatThread.objects.create(identity=identity)
+    thread.messages.create(data={"role": "user", "content": "My question"})
     guide_url = "/t/test/test/standard/"
     assert client.get(guide_url).context["section_links"][0]["complete"]
     assert client.get(threads_url).json()["threads"][0]["id"] == str(thread.pk)

@@ -1,32 +1,34 @@
 import json
 import re
 
-from django.db.models import OuterRef, QuerySet, Subquery, Sum
+from django.db.models import Exists, OuterRef, QuerySet, Subquery, Sum
 from django.db.models.fields.json import KT
 
 from litigant_portal.app.models import ChatMessage, ChatThread, UserIdentity
+from litigant_portal.app.models.chat_engine import USER_CHAT_THREAD_TYPE
 
 
 def chat_thread_list(
     *, identity: UserIdentity, thread_type: str
 ) -> QuerySet[ChatThread]:
-    """An identity's threads for a given thread type."""
+    """
+    An identity's threads, excluding assistant drafts with no user message.
+    """
     visible = ChatMessage.objects.filter(
         thread=OuterRef("pk"), hidden=False, meta=False
     ).order_by("-created_at")
     snippet_source = visible.filter(
         data__role__in=["user", "assistant"]
     ).exclude(data__content="")
-    return (
-        ChatThread.objects.filter(identity=identity, thread_type=thread_type)
-        .annotate(
-            last_message_at=Subquery(visible.values("created_at")[:1]),
-            snippet=Subquery(
-                snippet_source.values(text=KT("data__content"))[:1]
-            ),
-        )
-        .order_by("-updated_at")
+    threads = ChatThread.objects.filter(
+        identity=identity, thread_type=thread_type
     )
+    if thread_type == USER_CHAT_THREAD_TYPE:
+        threads = threads.filter(Exists(visible.filter(data__role="user")))
+    return threads.annotate(
+        last_message_at=Subquery(visible.values("created_at")[:1]),
+        snippet=Subquery(snippet_source.values(text=KT("data__content"))[:1]),
+    ).order_by("-updated_at")
 
 
 def chat_thread_get(

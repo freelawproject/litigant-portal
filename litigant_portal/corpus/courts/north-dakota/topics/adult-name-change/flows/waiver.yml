@@ -84,11 +84,11 @@ sections:
       File in the district court for the county where you have lived for the past 6 months. Your driver's license, lease, or a utility bill usually shows this. The court locator link in the contacts at the end of this page can also help.
 
   - id: your_information_privacy
-    heading: 'The question this page asks'
+    heading: 'Questions in this guide'
     content: |
-      One question below shapes your packet: whether you need the filing fee waived. Your answer decides which forms are in your packet.
+      This guide asks about your name change and uses your answers to show the sections and forms that apply. Whether you need the filing fee waived affects the forms in your packet.
 
-      The rest of your details are asked when you fill out your forms from the packet section.
+      You can review or change saved answers in the guide. Use Show to reveal a hidden answer and Hide to mask it again. Review your answers before using them to fill out forms from the packet section.
 
   - id: publication_waiver
     heading: 'About the publication waiver'

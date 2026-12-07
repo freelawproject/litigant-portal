@@ -1,9 +1,10 @@
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
 from django.contrib.auth.models import Group, User
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 
-from litigant_portal.app.models import UserIdentity
+from litigant_portal.app.models import ChatMessage, UserIdentity
+from litigant_portal.app.models.chat_engine import USER_CHAT_THREAD_TYPE
 from litigant_portal.app.permissions import (
     COURT_ADMINS_GROUP,
     FLP_STAFF_GROUP,
@@ -119,9 +120,12 @@ def user_identity_find(*, user: User) -> UserIdentity | None:
 def user_identity_counts(
     *, identity: UserIdentity, target_identity: UserIdentity | None = None
 ) -> dict[str, int]:
-    """How many answers, chat threads and uploads ``identity`` owns. With
+    """
+    Count answers, started chat threads and uploads for an identity. With
     ``target_identity``, answers to questions it already answered are left
-    out: a merge keeps the target's answer and drops these."""
+    out: a merge keeps the target's answer and drops these. Assistant drafts
+    with no visible user message do not require an import choice.
+    """
     answers = identity.variable_answers.all()
     if target_identity is not None:
         answers = answers.exclude(
@@ -129,8 +133,14 @@ def user_identity_counts(
                 "variable_id"
             )
         )
+    user_messages = ChatMessage.objects.filter(
+        thread=OuterRef("pk"), data__role="user", hidden=False, meta=False
+    )
+    threads = identity.chat_threads.filter(
+        ~Q(thread_type=USER_CHAT_THREAD_TYPE) | Exists(user_messages)
+    )
     return {
         "answers": answers.count(),
-        "threads": identity.chat_threads.count(),
+        "threads": threads.count(),
         "uploads": identity.uploads.count(),
     }

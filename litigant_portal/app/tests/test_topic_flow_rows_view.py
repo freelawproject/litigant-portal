@@ -1077,8 +1077,9 @@ def test_changed_applicability_keeps_drafts_and_uses_current_questions(
 
 
 @pytest.mark.postgres
+@pytest.mark.parametrize("method", ["get", "post"])
 def test_hidden_link_in_a_finished_guide_does_not_redirect_forever(
-    client, synced
+    client, synced, method
 ):
     for name, value in {
         "first_name": "Jane",
@@ -1098,7 +1099,9 @@ def test_hidden_link_in_a_finished_guide_does_not_redirect_forever(
         viewed={c.id: c.signature for c in current.projection.components},
     )
     assert not flow_state(identity=identity, flow=flow).projection.candidates
-    response = client.get(URL, {"component": "interview-3"}, follow=True)
+    response = getattr(client, method)(
+        URL, {"component": "interview-3", "action": "continue"}, follow=True
+    )
     assert response.redirect_chain == [(URL, 302)]
     assert response.context["flow_complete"]
     assert not response.context["rendered_sections"]
@@ -1124,8 +1127,10 @@ def test_invalid_actions_leave_facts_and_views_unchanged(
 
 
 @pytest.mark.postgres
+@pytest.mark.parametrize("action", ["save", "continue", "confirm_field"])
+@pytest.mark.parametrize("view_mode", ["section", "flow"])
 def test_a_hidden_question_group_retains_answers_and_rejects_old_forms(
-    client, synced, signed_in
+    client, synced, signed_in, action, view_mode
 ):
     TopicFlow.objects.get(slug=ROLE).interview_pages.filter(
         title="Your vet"
@@ -1137,16 +1142,69 @@ def test_a_hidden_question_group_retains_answers_and_rejects_old_forms(
     hidden = client.get(URL, {"component": "interview-3"}, follow=True)
     assert hidden.redirect_chain == [(f"{URL}?component=fees#fees", 302)]
     assert _section_ids(hidden.content.decode()) == ["fees"]
-    rejected = client.post(
-        URL, {**old_form, "action": "save", "vet_name": "Changed"}
+    before_views = list(FlowViewState.objects.values("viewed"))
+    before_answers = list(VariableAnswer.objects.order_by("pk").values())
+    recovered = client.post(
+        URL,
+        {
+            **old_form,
+            "action": action,
+            "view_mode": view_mode,
+            "vet_name": "Changed",
+            **(
+                {"confirm_field": "vet_name"}
+                if action == "confirm_field"
+                else {}
+            ),
+        },
+        follow=True,
     )
-    assert rejected.status_code == 404
+    target = f"{URL}?component=fees#fees" if view_mode == "section" else URL
+    assert recovered.redirect_chain == [(target, 302)]
+    assert recovered.context["view_mode"] == view_mode
+    assert (
+        "This section no longer applies to your answers. Nothing was saved."
+        in _flat(recovered)
+    )
+    assert (
+        list(VariableAnswer.objects.order_by("pk").values()) == before_answers
+    )
+    assert list(FlowViewState.objects.values("viewed")) == before_views
     assert _rows()["vet_name"] == ("Dr. Vet", True)
     assert "vet_name" not in _briefcase_names(client)
     _post(client, "interview-2", {"licensed": "true"})
     restored = client.get(URL, {"component": "interview-3"})
     assert 'value="Dr. Vet"' in _field_tag(_flat(restored), "vet_name")
     assert "vet_name" in _briefcase_names(client)
+
+
+@pytest.mark.postgres
+def test_section_hidden_during_submission_recovers_using_locked_projection(
+    client, synced, monkeypatch
+):
+    TopicFlow.objects.get(slug=ROLE).interview_pages.filter(
+        title="Your vet"
+    ).update(when={"variable": "licensed", "value": True})
+    _store(client, "licensed", True)
+    _post(client, "interview-3", {"vet_name": "Dr. Vet"})
+    form = _form_data(client.get(URL, {"component": "interview-3"}))
+    submit = topic_flow_views.topic_flow_submit
+
+    def hide_then_submit(**kwargs):
+        _store(client, "licensed", False)
+        return submit(**kwargs)
+
+    monkeypatch.setattr(
+        topic_flow_views, "topic_flow_submit", hide_then_submit
+    )
+    before_views = list(FlowViewState.objects.values("viewed"))
+    response = client.post(
+        URL, {**form, "action": "save", "vet_name": "Stale"}, follow=True
+    )
+    assert response.redirect_chain == [(f"{URL}?component=fees#fees", 302)]
+    assert "Nothing was saved." in _flat(response)
+    assert _rows()["vet_name"] == ("Dr. Vet", True)
+    assert list(FlowViewState.objects.values("viewed")) == before_views
 
 
 # --- interview pages as forms -----------------------------------------------
@@ -1832,7 +1890,7 @@ def test_calendar_shows_the_hint_until_the_source_date_is_stored(
     block = _calendar(client)
     assert "License renewal due" in block
     assert "One year after licensing." in block
-    assert "Enter your dates above" in block
+    assert "Enter the relevant date in this guide" in block
     assert "<time" not in block
     assert f"{DOWNLOAD_URL}calendar/" not in block
 
@@ -1847,7 +1905,7 @@ def test_calendar_shows_the_computed_date_and_the_download_link_once_stored(
         r'<time datetime="2027-02-01">\s*Monday, February 1, 2027\s*</time>',
         block,
     )
-    assert "Enter your dates above" not in block
+    assert "Enter the relevant date in this guide" not in block
     assert f'href="{DOWNLOAD_URL}calendar/"' in block
     assert "Add to calendar" in block
 
@@ -2457,7 +2515,7 @@ def test_a_plain_save_shows_the_header_status_and_no_toast(client, synced):
 
 
 @pytest.mark.postgres
-def test_post_of_a_protected_answer_explains_the_privacy_blank(client, synced):
+def test_post_of_a_protected_answer_explains_how_to_review_it(client, synced):
     flat = _flat(
         _post(
             client,
@@ -2466,9 +2524,7 @@ def test_post_of_a_protected_answer_explains_the_privacy_blank(client, synced):
             follow=True,
         )
     )
-    assert re.search(
-        r'<div role="status"[^>]*>\s*Saved\. For your privacy', flat
-    )
+    assert re.search(r'<div role="status"[^>]*>\s*Saved\. Use Show', flat)
     assert 'role="alert"' not in flat
     assert not SAVE_STATUS_RE.search(flat)
 

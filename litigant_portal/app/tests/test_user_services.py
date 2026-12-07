@@ -321,7 +321,9 @@ class IdentityDeleteAnonymousTests(TestCase):
             variable=Variable.objects.create(name="city"),
             value="Fargo",
         )
-        ChatThread.objects.create(identity=self.anon)
+        ChatThread.objects.create(identity=self.anon).messages.create(
+            data={"role": "user", "content": "Help"}
+        )
         UserUpload.objects.create(
             identity=self.anon,
             file="uploads/x/notes.txt",
@@ -384,7 +386,9 @@ class IdentityAnonymousSettleTests(TestCase):
 
     def test_returns_what_a_pending_identity_holds_and_keeps_it(self):
         anon = UserIdentity.objects.create(session_key="abc123")
-        ChatThread.objects.create(identity=anon)
+        ChatThread.objects.create(identity=anon).messages.create(
+            data={"role": "user", "content": "Help"}
+        )
         counts = self._settle()
         self.assertEqual(counts, {"answers": 0, "threads": 1, "uploads": 0})
         self.assertTrue(UserIdentity.objects.filter(pk=anon.pk).exists())
@@ -394,6 +398,16 @@ class IdentityAnonymousSettleTests(TestCase):
         counts = self._settle()
         self.assertEqual(counts, {"answers": 0, "threads": 0, "uploads": 0})
         self.assertFalse(UserIdentity.objects.filter(pk=empty.pk).exists())
+
+    def test_greeting_only_identity_needs_no_import_choice(self):
+        anon = UserIdentity.objects.create(session_key="abc123")
+        ChatThread.objects.create(identity=anon).messages.create(
+            data={"role": "assistant", "content": "Welcome"}
+        )
+        self.assertEqual(
+            self._settle(), {"answers": 0, "threads": 0, "uploads": 0}
+        )
+        self.assertFalse(UserIdentity.objects.filter(pk=anon.pk).exists())
 
     def test_all_zero_on_a_miss(self):
         counts = self._settle(session_key="missing")
@@ -426,7 +440,9 @@ class IdentityAnonymousSettleTests(TestCase):
 
         def lock_then_chat(identities):
             pks = _identities_lock(identities)
-            ChatThread.objects.create(identity=empty)
+            ChatThread.objects.create(identity=empty).messages.create(
+                data={"role": "user", "content": "Help"}
+            )
             return pks
 
         with mock.patch(
