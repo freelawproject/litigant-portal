@@ -1,0 +1,49 @@
+{% load static i18n %}
+
+{# Rendered after something already failed, so it stands alone: no base.html, no context processors, no database, no scripts. #}
+{# The court name lives in the database, so the header shows plain text. #}
+{% get_current_language as LANGUAGE_CODE %}
+<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE }}">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% trans "Sorry, there is a problem with this site" %} - {% trans "Litigant Portal" %}</title>
+    <link rel="icon" type="image/svg+xml" href="{% static 'images/logo.svg' %}">
+    <link rel="stylesheet" href="{% static 'css/main.built.css' %}">
+  </head>
+  <body class="min-h-dvh flex flex-col bg-greyscale-25">
+    <a href="#main-content" class="skip-link">{% trans "Skip to main content" %}</a>
+    <header class="mobile-header">
+      <div class="mobile-header-inner">
+        <c-atoms.link href="{% url 'pages:home' %}" variant="unstyled" class="flex-col items-start! gap-0 hover:no-underline!">
+          <span class="text-lg font-semibold text-greyscale-900">{% trans "Litigant Portal" %}</span>
+          <span class="text-xs text-greyscale-600">{% trans "Powered by Free Law Project" %}</span>
+        </c-atoms.link>
+      </div>
+    </header>
+    <main id="main-content" tabindex="-1" class="flex-1 focus:outline-none">
+      {% trans "Sorry, there is a problem with this site" as heading %}
+      <c-molecules.error-page heading="{{ heading }}" code="500">
+        <p>{% trans "Try again later." %}</p>
+        {% if timeout_minutes %}
+          <p>
+            {% blocktrans count minutes=timeout_minutes %}If you have an account, the answers you saved are kept. Without an account, answers are erased after {{ minutes }} minute without activity, so you may need to start again.{% plural %}If you have an account, the answers you saved are kept. Without an account, answers are erased after {{ minutes }} minutes without activity, so you may need to start again.{% endblocktrans %}
+          </p>
+        {% endif %}
+        <c-slot name="actions">
+          <c-atoms.button href="{{ retry_url }}">{% trans "Try again" %}</c-atoms.button>
+          <c-atoms.button href="{% url 'pages:home' %}" variant="outline">{% trans "Go to the home page" %}</c-atoms.button>
+        </c-slot>
+        <c-slot name="note">
+          <p>
+            {% trans "If the problem continues, email us at" %}
+            {# inline-flex drops the space the link atom leaves before the period. #}
+            <span class="inline-flex"><c-atoms.link href="mailto:info@free.law">info@free.law</c-atoms.link>.</span>
+            {% trans "For help with your case now, contact the court clerk's office." %}
+          </p>
+        </c-slot>
+      </c-molecules.error-page>
+    </main>
+  </body>
+</html>

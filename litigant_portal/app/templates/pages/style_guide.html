@@ -1198,10 +1198,11 @@
         <section id="error-page" class="mb-12" aria-labelledby="error-page-heading">
           <h3 id="error-page-heading" class="mb-4">Error Page</h3>
           <p class="text-greyscale-600 mb-6">
-            The body of an error page: the page heading, what went wrong in the default slot, the buttons in the <code>actions</code> slot, then the error code. Props: <code>heading</code> and <code>code</code>. The heading is the page's <code>&lt;h1&gt;</code>, so it is not rendered here; open the preview to see it.
+            The body of an error page: the page heading, what went wrong in the default slot, the buttons in the <code>actions</code> slot, small text in the optional <code>note</code> slot, then the error code. Props: <code>heading</code> and <code>code</code>. The heading is the page's <code>&lt;h1&gt;</code>, so it is not rendered here; open a preview to see it. The 500 page needs no database, so it uses only this molecule and the button and link atoms.
           </p>
-          <p class="text-sm text-greyscale-500 mb-4">
+          <p class="flex gap-4 text-sm text-greyscale-500 mb-4">
             <c-atoms.link href="{% url 'pages:error_404_preview' %}">Preview the 404 page</c-atoms.link>
+            <c-atoms.link href="{% url 'pages:error_500_preview' %}">Preview the 500 page</c-atoms.link>
           </p>
         </section>
       </section>
