@@ -32,8 +32,12 @@
           </p>
         {% endif %}
         <c-slot name="actions">
-          <c-atoms.button href="{{ retry_url }}">{% trans "Try again" %}</c-atoms.button>
-          <c-atoms.button href="{% url 'pages:home' %}" variant="outline">{% trans "Go to the home page" %}</c-atoms.button>
+          {% if retry_url %}
+            <c-atoms.button href="{{ retry_url }}">{% trans "Try again" %}</c-atoms.button>
+            <c-atoms.button href="{% url 'pages:home' %}" variant="outline">{% trans "Go to the home page" %}</c-atoms.button>
+          {% else %}
+            <c-atoms.button href="{% url 'pages:home' %}">{% trans "Go to the home page" %}</c-atoms.button>
+          {% endif %}
         </c-slot>
         <c-slot name="note">
           <p>

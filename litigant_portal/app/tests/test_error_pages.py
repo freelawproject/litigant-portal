@@ -146,6 +146,19 @@ def test_try_again_stays_on_this_site_when_the_path_starts_with_two_slashes(
     )
 
 
+def test_a_crashed_form_post_offers_no_try_again_link(
+    database_down, crash_client
+):
+    html = _text(crash_client.post(reverse("pages:home")))
+
+    assert "Error code: 500" in html
+    assert not re.search(r">\s*Try again\s*</a>", html)
+    home = reverse("pages:home")
+    assert re.search(
+        rf'<a href="{home}"[^>]*>\s*Go to the home page\s*</a>', html
+    )
+
+
 def test_500_tab_title_matches_the_heading(database_down, crash_client):
     html = _text(crash_client.get(reverse("pages:home")))
 

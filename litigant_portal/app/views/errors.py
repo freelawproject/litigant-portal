@@ -12,12 +12,16 @@ def server_error(request):
     """The 500 page. It runs after something already failed, so it reads
     only the request and settings, never the database."""
     timeout = settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS
+    # Retrying a form post as a link would send a GET the view may refuse.
+    retry_url = ""
+    if request.method in ("GET", "HEAD"):
+        # One leading slash, so "//host" can't become a link off-site.
+        retry_url = "/" + request.get_full_path().lstrip("/")
     try:
         html = render_to_string(
             "500.html",
             {
-                # One leading slash, so "//host" can't become a link off-site.
-                "retry_url": "/" + request.get_full_path().lstrip("/"),
+                "retry_url": retry_url,
                 "timeout_minutes": timeout // 60,
             },
         )
