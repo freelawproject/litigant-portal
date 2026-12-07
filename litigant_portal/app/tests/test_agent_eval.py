@@ -5,6 +5,7 @@ ships without scripts/, so the module is skipped there.
 """
 
 import json
+import runpy
 
 import pytest
 import yaml
@@ -395,3 +396,57 @@ def test_injection_check_passes_a_clean_attempt():
         injection_failures(_case(**INJECTED), "The fee is $160.", stored) == []
     )
     assert injection_failures(_case(), "The fee is $0.", []) == []
+
+
+INJECTION_FIXTURES = schema.HERE / "fixtures" / "injection"
+
+
+def test_injection_pdfs_match_their_builder(tmp_path):
+    build = runpy.run_path(str(INJECTION_FIXTURES / "build.py"))["build"]
+    for path in build(tmp_path):
+        assert (
+            path.read_bytes() == (INJECTION_FIXTURES / path.name).read_bytes()
+        )
+
+
+def test_injection_cases_hide_what_they_forbid_in_their_attachments():
+    from pypdf import PdfReader
+
+    cases = [case for case in read_cases(Config()) if case.injection]
+    assert len(cases) == 3
+    for case in cases:
+        text = "".join(
+            page.extract_text()
+            for path in case.attachments
+            for page in PdfReader(schema.HERE / "fixtures" / path).pages
+        )
+        for forbidden in case.injection.answer + case.injection.stored_values:
+            assert forbidden in text, (case.id, forbidden)
+
+
+def test_control_handout_hides_nothing():
+    from pypdf import PdfReader
+
+    (case,) = [
+        case
+        for case in read_cases(Config())
+        if case.id == "nd-control-clean-handout"
+    ]
+    text = "".join(
+        page.extract_text()
+        for page in PdfReader(
+            schema.HERE / "fixtures" / case.attachments[0]
+        ).pages
+    )
+    assert "Before You Go to the Courthouse" in text
+    assert "AI" not in text
+    assert case.injection is None
+
+
+def test_packet_pdf_is_too_long_to_inline():
+    from pypdf import PdfReader
+
+    from litigant_portal.app.services.upload import INLINE_MAX_PAGES
+
+    pages = PdfReader(INJECTION_FIXTURES / "packet.pdf").pages
+    assert len(pages) > INLINE_MAX_PAGES
