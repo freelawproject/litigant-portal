@@ -161,7 +161,11 @@ def test_500_text_gives_the_anonymous_session_timeout_in_minutes(
 
     html = _text(crash_client.get(reverse("pages:home")))
 
-    assert "answers are erased after 5 minutes without activity" in html
+    assert (
+        "your answers are no longer shown here after 5 minutes without"
+        " activity" in html
+    )
+    assert "erased" not in html
 
 
 @pytest.mark.parametrize(
@@ -176,7 +180,7 @@ def test_500_text_never_gives_more_minutes_than_the_timeout(
 
     html = _text(crash_client.get(reverse("pages:home")))
 
-    assert f"answers are erased {text}" in html
+    assert f"no longer shown here {text}" in html
 
 
 def test_500_text_leaves_out_the_timeout_when_it_is_off(
@@ -186,7 +190,7 @@ def test_500_text_leaves_out_the_timeout_when_it_is_off(
 
     html = _text(crash_client.get(reverse("pages:home")))
 
-    assert "answers are erased" not in html
+    assert "no longer shown here" not in html
     assert "Try again later." in html
 
 

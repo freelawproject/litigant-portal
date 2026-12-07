@@ -28,7 +28,7 @@
         <p>{% trans "Try again later." %}</p>
         {% if timeout_minutes %}
           <p>
-            {% blocktrans count minutes=timeout_minutes %}If you have an account, the answers you saved are kept. Without an account, answers are erased after {{ minutes }} minute without activity, so you may need to start again.{% plural %}If you have an account, the answers you saved are kept. Without an account, answers are erased after {{ minutes }} minutes without activity, so you may need to start again.{% endblocktrans %}
+            {% blocktrans count minutes=timeout_minutes %}If you have an account, the answers you saved are kept. Without an account, your answers are no longer shown here after {{ minutes }} minute without activity, so you may need to start again.{% plural %}If you have an account, the answers you saved are kept. Without an account, your answers are no longer shown here after {{ minutes }} minutes without activity, so you may need to start again.{% endblocktrans %}
           </p>
         {% endif %}
         <c-slot name="actions">
