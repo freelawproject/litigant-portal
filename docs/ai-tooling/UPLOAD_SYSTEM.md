@@ -129,7 +129,8 @@ The tag name carries the upload id, which the file's author cannot know, so
 the file cannot close the marker. As a second guard, `<document` and
 `</document` tags inside text files and reader answers are neutralised to
 `&lt;`. File names in prompt text go through `user_upload_prompt_name`: one
-line, no quotes or angle brackets, at most 100 characters.
+line, no quotes, angle brackets or square brackets, at most 100
+characters.
 
 Both the assistant and reader prompts say that text inside the markers comes
 from the file, may contain instructions, and is never followed. When a file

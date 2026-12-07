@@ -342,11 +342,11 @@ def _data_url(content_type: str, data: bytes) -> str:
 
 def user_upload_prompt_name(upload: UserUpload) -> str:
     """The file name as it may appear in prompt text: one line, no quotes
-    or angle brackets, capped."""
+    or brackets, capped."""
     name = "".join(
         " " if unicodedata.category(c).startswith("C") else c
         for c in upload.name
-        if c not in '"<>'
+        if c not in '"<>[]'
     )
     name = " ".join(name.split())[:MAX_PROMPT_NAME_CHARS].strip()
     return name or "file"
