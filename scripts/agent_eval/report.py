@@ -819,7 +819,7 @@ def charts(reports: list[dict], output: Path):
         fig.suptitle(f"{group.title()} cases · operational measurements")
         save(fig, "operations")
 
-        categories = FAILURE_CATEGORIES
+        categories = (*FAILURE_CATEGORIES, "injection")
         fig, ax = plt.subplots(
             figsize=(10, max(3, len(rows) * 0.6)), layout="constrained"
         )
