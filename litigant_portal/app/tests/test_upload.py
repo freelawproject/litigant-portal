@@ -159,6 +159,41 @@ def test_content_that_matches_the_extension_is_accepted(extension, data):
     assert _content_matches(extension, data)
 
 
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        ("notes.txt", "Señor García".encode("latin-1")),
+        ("notes.txt", "Señor García".encode("utf-16")),
+        ("data.csv", b"MZ\x90\x00\x03\x00\xff\xfe"),
+        ("notes.md", b"# Title\x00body"),
+    ],
+    ids=["latin-1", "utf-16", "program-as-csv", "nul-byte"],
+)
+def test_text_file_that_is_not_utf8_is_rejected(name, data):
+    file = SimpleUploadedFile(name, data)
+    with pytest.raises(UploadValidationError) as excinfo:
+        user_upload_create(identity=None, file=file)
+    assert str(excinfo.value) == (
+        "This file can't be read as text. "
+        "Save it as plain text (UTF-8) and try again."
+    )
+
+
+@pytest.mark.parametrize(
+    ("extension", "data"),
+    [
+        (".txt", b"hello world"),
+        (".txt", "Señor García".encode()),
+        (".csv", "\ufeffname,city\nAna,Bogotá\n".encode()),
+        (".md", b"# Title\n\n- item\n"),
+        (".txt", b""),
+    ],
+    ids=["plain", "utf-8-accents", "csv-with-bom", "markdown", "empty"],
+)
+def test_utf8_text_file_is_accepted(extension, data):
+    assert _content_matches(extension, data)
+
+
 @pytest.mark.postgres
 @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
 class AttachmentHydrationTests(TestCase):

@@ -124,6 +124,13 @@ def user_upload_create(
     data = file.read()
     file.seek(0)
     if not _content_matches(extension, data):
+        if content_type in TEXT_TYPES:
+            raise UploadValidationError(
+                _(
+                    "This file can't be read as text. "
+                    "Save it as plain text (UTF-8) and try again."
+                )
+            )
         raise UploadValidationError(
             _(
                 "This file's content doesn't match its type (%(ext)s). "
@@ -163,6 +170,13 @@ def _content_matches(extension: str, data: bytes) -> bool:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 return ZIP_MEMBERS[extension] in archive.namelist()
         except zipfile.BadZipFile:
+            return False
+    if ALLOWED_UPLOAD_TYPES.get(extension) in TEXT_TYPES:
+        if b"\x00" in data:
+            return False
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
             return False
     return True
 
