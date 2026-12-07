@@ -172,7 +172,7 @@ def _content_matches(extension: str, data: bytes) -> bool:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 names = archive.namelist()
-        except zipfile.BadZipFile:
+        except Exception:
             return False
         return OOXML_PACKAGE_PARTS.issubset(names) and any(
             name.startswith(OOXML_FOLDERS[extension]) for name in names

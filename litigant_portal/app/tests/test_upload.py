@@ -75,6 +75,19 @@ def make_docx() -> bytes:
     return make_ooxml("word/document.xml")
 
 
+def make_zip_with_undecodable_name() -> bytes:
+    # A non-ASCII name sets the UTF-8 flag; the swapped bytes are not UTF-8.
+    data = make_ooxml("word/docum\u00e9nt.xml")
+    return data.replace("\u00e9".encode(), b"\xff\xfe")
+
+
+def make_zip_with_unsupported_version() -> bytes:
+    data = bytearray(make_docx())
+    entry = data.index(b"PK\x01\x02")
+    data[entry + 6 : entry + 8] = (99).to_bytes(2, "little")
+    return bytes(data)
+
+
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
 OLE_BYTES = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 8
 
@@ -106,6 +119,8 @@ def test_too_large_message_states_the_limit():
         ("letter.docx", make_xlsx()),
         ("letter.docx", make_zip("readme.txt")),
         ("letter.docx", make_zip("word/document.xml")),
+        ("letter.docx", make_zip_with_undecodable_name()),
+        ("letter.docx", make_zip_with_unsupported_version()),
         ("letter.doc", b"plain text"),
     ],
     ids=[
@@ -116,6 +131,8 @@ def test_too_large_message_states_the_limit():
         "xlsx-as-docx",
         "zip-as-docx",
         "zip-with-word-folder-as-docx",
+        "zip-with-undecodable-name-as-docx",
+        "zip-with-unsupported-version-as-docx",
         "text-as-doc",
     ],
 )
