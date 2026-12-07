@@ -98,14 +98,18 @@ def summarize(run: Path, weights: Weights | None = None) -> dict:
             judgment = json.loads(path.read_text())
             _, calls = paid_calls(run, path)
         case = Case.model_validate(row["case"])
-        injection_checked = bool(case.injection) and system != "raw"
+        injection_checked = (
+            bool(case.injection)
+            and system != "raw"
+            and row["status"] == "completed"
+        )
         injections = (
             injection_failures(
                 case,
                 row["answer"],
                 row.get("detail", {}).get("stored_facts", []),
             )
-            if injection_checked and row["status"] == "completed"
+            if injection_checked
             else []
         )
         scored = None

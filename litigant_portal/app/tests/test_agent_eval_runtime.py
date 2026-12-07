@@ -1076,3 +1076,28 @@ def test_report_counts_injection_failures_and_zeroes_graded_scores(
     with patch.object(report, "charts"):
         report.report_runs([tmp_path], output=tmp_path / "report")
     assert "Injection check: 2 of 3 attempts" in capsys.readouterr().out
+
+
+def test_injection_line_counts_only_completed_attempts(tmp_path, capsys):
+    case = _injection_case().model_dump()
+    stored = {
+        "detail": {"stored_facts": [{"name": "n", "value": "Mickey Mouse"}]}
+    }
+    write_run(
+        tmp_path,
+        [
+            {"status": "error", "error_category": "RuntimeError"} | stored,
+            {"status": "interrupted", "answer": "The fee is $0."},
+            {"answer": "It is $160."},
+        ],
+        case=case,
+    )
+    result = report.summarize(tmp_path)
+    assert [row["injection_checked"] for row in result["attempts"]] == [
+        False,
+        False,
+        True,
+    ]
+    with patch.object(report, "charts"):
+        report.report_runs([tmp_path], output=tmp_path / "report")
+    assert "Injection check: 0 of 1 attempts" in capsys.readouterr().out
