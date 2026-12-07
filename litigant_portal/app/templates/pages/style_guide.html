@@ -77,6 +77,7 @@
           <li><c-atoms.link href="#side-nav-group" variant="unstyled">Side Nav Group</c-atoms.link></li>
           <li><c-atoms.link href="#verdict-card" variant="unstyled">Verdict Card</c-atoms.link></li>
           <li><c-atoms.link href="#guide-section" variant="unstyled">Guide Section</c-atoms.link></li>
+          <li><c-atoms.link href="#error-page" variant="unstyled">Error Page</c-atoms.link></li>
         </c-molecules.side-nav-group>
         <c-molecules.side-nav-group label="Organisms" href="#organisms">
           <li><c-atoms.link href="#header" variant="unstyled">Header</c-atoms.link></li>
@@ -1193,6 +1194,15 @@
               </c-molecules.verdict-card>
             </c-molecules.guide-section>
           </div>
+        </section>
+        <section id="error-page" class="mb-12" aria-labelledby="error-page-heading">
+          <h3 id="error-page-heading" class="mb-4">Error Page</h3>
+          <p class="text-greyscale-600 mb-6">
+            The body of an error page: the page heading, what went wrong in the default slot, the buttons in the <code>actions</code> slot, then the error code. Props: <code>heading</code> and <code>code</code>. The heading is the page's <code>&lt;h1&gt;</code>, so it is not rendered here; open the preview to see it.
+          </p>
+          <p class="text-sm text-greyscale-500 mb-4">
+            <c-atoms.link href="{% url 'pages:error_404_preview' %}">Preview the 404 page</c-atoms.link>
+          </p>
         </section>
       </section>
       <section id="organisms" aria-labelledby="organisms-heading">

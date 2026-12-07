@@ -354,6 +354,13 @@ def a11y_guide(request):
     )
 
 
+@_style_guide_required
+def error_404_preview(request):
+    """The 404 page as a visitor sees it. With DEBUG on, Django shows its
+    own debug page for a real 404, so this is the only way to look at it."""
+    return render(request, "404.html", status=404)
+
+
 @xframe_options_sameorigin
 @_style_guide_required
 def atomic_design_stage(request, stage):

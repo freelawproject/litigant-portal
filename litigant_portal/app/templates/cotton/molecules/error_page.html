@@ -1,0 +1,13 @@
+<c-vars heading="" code="" />
+{% load i18n %}
+{# The body of an error page: the page heading, what went wrong in the default slot, the way out in the actions slot, then the error code. #}
+<div class="max-w-2xl mx-auto px-4 py-8 sm:py-12 {{ class }}" {{ attrs }}>
+  <h1 class="text-3xl font-bold text-greyscale-900">{{ heading }}</h1>
+  <div class="mt-4 space-y-3 text-lg text-greyscale-700">{{ slot }}</div>
+  <div class="mt-8 flex flex-wrap gap-3">{{ actions }}</div>
+  {% if code %}
+    <p class="mt-8 text-sm text-greyscale-500">
+      {% blocktrans %}Error code: {{ code }}{% endblocktrans %}
+    </p>
+  {% endif %}
+</div>

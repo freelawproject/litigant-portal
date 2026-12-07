@@ -83,6 +83,11 @@ app_patterns = [
         name="a11y_guide",
     ),
     path(
+        "style-guide/errors/404/",
+        design_system.error_404_preview,
+        name="error_404_preview",
+    ),
+    path(
         "style-guide/atomic-design/<slug:stage>/",
         design_system.atomic_design_stage,
         name="atomic_design_stage",
