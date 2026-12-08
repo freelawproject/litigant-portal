@@ -15,9 +15,9 @@ from django.urls import reverse
 from django.utils.http import urlencode
 
 from litigant_portal.app.models import UserIdentity, Variable, VariableAnswer
-from litigant_portal.app.models.choices import VariableDataType
 from litigant_portal.app.services.site import site_update
 from litigant_portal.app.services.user import user_create
+from litigant_portal.state.models import VariableDataType
 
 User = get_user_model()
 

@@ -32,6 +32,9 @@ class ThreadTypeScopingTests(TestCase):
         )
 
     def test_thread_list_only_returns_own_type(self):
+        self.user_thread.messages.create(
+            data={"role": "user", "content": "My question"}
+        )
         data = json.loads(self.client.get(BASE + "threads/").content)
         ids = {t["id"] for t in data["threads"]}
         self.assertIn(str(self.user_thread.id), ids)

@@ -124,11 +124,11 @@ sections:
       North Dakota law does not say how many times the notice has to run. The statute requires only that 30 days of notice be given before a judge can act. The North Dakota Legal Self Help Center cannot interpret this, so ask the newspaper and the Clerk of Court what your county expects before you pay for publication. Newspapers handle these notices routinely and can tell you what they normally run.
 
   - id: your_information_privacy
-    heading: 'The questions this page asks'
+    heading: 'Questions in this guide'
     content: |
-      Two questions below shape your packet: whether you need the filing fee waived, and the date your notice was published. The fee answer decides which forms are in your packet. The publication date sets your 30-day waiting period and is carried into the forms.
+      This guide asks about your name change and uses your answers to show the sections, forms, and deadlines that apply. Whether you need the filing fee waived affects the forms in your packet. Your publication date sets your 30-day waiting period and can be included when you fill out your forms.
 
-      The rest of your details are asked when you fill out your forms from the packet section. For your privacy on a shared or public computer, your saved publication date is not shown back on this page.
+      You can review or change saved answers in the guide. Use Show to reveal a hidden answer and Hide to mask it again. Review your answers before using them to fill out forms from the packet section.
 
   - id: form_gotchas
     heading: 'Before you sign'
@@ -157,20 +157,24 @@ sections:
 
       Then update your records in this order, because each step verifies against the one before it: Social Security Administration first, then the North Dakota DMV, then your passport, then financial accounts, your employer and health insurance, your home title, and voter registration.
 
-# The chat and the docassemble handoff use every page. The guided page asks
-# only the pages marked `on_page`: the facts the page itself reacts to (#1046).
 interview:
-  - title: 'Your current legal name'
+  - id: interview-your-current-legal-name
+    legacy_anchor: interview-1
+    title: 'Your current legal name'
     variables:
       - first_name
       - middle_name
       - last_name
-  - title: 'The name you want'
+  - id: interview-the-name-you-want
+    legacy_anchor: interview-2
+    title: 'The name you want'
     variables:
       - name_change_requested_first
       - name_change_requested_middle
       - name_change_requested_last
-  - title: 'Where you live'
+  - id: interview-where-you-live
+    legacy_anchor: interview-3
+    title: 'Where you live'
     description: 'The North Dakota county where you have lived for the past 6 months is the county you file in.'
     variables:
       - street_address
@@ -178,28 +182,42 @@ interview:
       - county
       - zip_code
       - name_change_residence_since
-  - title: 'A few details the Petition requires'
+  - id: interview-a-few-details-the-petition-requires
+    legacy_anchor: interview-4
+    title: 'A few details the Petition requires'
     variables:
       - name_change_citizenship
       - name_change_criminal_history
+  - id: interview-details-of-your-conviction
+    title: 'Details of your conviction'
+    when:
+      variable: name_change_criminal_history
+      value: convicted
+    variables:
       - name_change_conviction_charge
       - name_change_conviction_class
       - name_change_conviction_court
       - name_change_conviction_year
-  - title: 'The filing fee'
-    on_page: true
+  - id: interview-the-filing-fee
+    legacy_anchor: interview-5
+    title: 'The filing fee'
     variables:
       - name_change_fee_waiver_needed
-  - title: 'Your publication date'
-    on_page: true
+  - id: interview-your-publication-date
+    legacy_anchor: interview-6
+    title: 'Your publication date'
     variables:
       - name_change_publication_date
-  - title: 'Where your notice ran'
+  - id: interview-where-your-notice-ran
+    legacy_anchor: interview-7
+    title: 'Where your notice ran'
     description: "The standard path publishes a notice in the county's official newspaper."
     variables:
       - name_change_publication_newspaper
       - name_change_publication_county
-  - title: 'A few more details for the rest of your packet'
+  - id: interview-a-few-more-details-for-the-rest-of-your-packet
+    legacy_anchor: interview-8
+    title: 'A few more details for the rest of your packet'
     description: 'These appear on the Order, Declaration, and Confidential Information form, not just the Petition.'
     variables:
       - date_of_birth

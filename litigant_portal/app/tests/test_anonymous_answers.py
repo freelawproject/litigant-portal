@@ -24,8 +24,8 @@ from litigant_portal.app.models import (
     Variable,
     VariableAnswer,
 )
-from litigant_portal.app.models.choices import VariableDataType
 from litigant_portal.app.session import ANONYMOUS_SESSION_KEY
+from litigant_portal.state.models import VariableDataType
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
 
@@ -93,7 +93,9 @@ def pending(variable):
     VariableAnswer.objects.create(
         identity=identity, variable=variable, value="Cass"
     )
-    ChatThread.objects.create(identity=identity)
+    ChatThread.objects.create(identity=identity).messages.create(
+        data={"role": "user", "content": "Help"}
+    )
     _upload(identity, "notes.txt")
     return identity
 
@@ -106,7 +108,9 @@ def storage_delete():
 
 
 def test_the_page_lists_the_counts_and_both_choices(signed_in, pending):
-    ChatThread.objects.create(identity=pending)
+    ChatThread.objects.create(identity=pending).messages.create(
+        data={"role": "user", "content": "Another question"}
+    )
     response = signed_in.get(URL)
     assert response.status_code == 200
     assert response.context["counts"] == {
@@ -119,10 +123,18 @@ def test_the_page_lists_the_counts_and_both_choices(signed_in, pending):
     assert re.search(r'<button[^>]+name="choice"[^>]+value="discard"', html)
 
 
-def test_nothing_pending_returns_to_next(signed_in):
+@pytest.mark.parametrize("greeting_only", [False, True])
+def test_nothing_pending_returns_to_next(signed_in, greeting_only):
+    if greeting_only:
+        identity = UserIdentity.objects.create(session_key=SESSION_KEY)
+        ChatThread.objects.create(identity=identity).messages.create(
+            data={"role": "assistant", "content": "Welcome"}
+        )
     response = signed_in.get(URL, {"next": "/t/a/b/c/"})
     assert response.status_code == 302
     assert response["Location"] == "/t/a/b/c/"
+    if greeting_only:
+        assert not UserIdentity.objects.filter(pk=identity.pk).exists()
 
 
 def test_no_pending_key_leaves_identities_without_one_alone(

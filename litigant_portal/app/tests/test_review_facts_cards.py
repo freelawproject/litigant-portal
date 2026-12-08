@@ -144,6 +144,8 @@ def test_facts_render_with_label_value_and_review_badge(
     ]
     assert 'data-names="first_name,county"' in html
     assert f'data-as-of="{AS_OF}"' in html
+    for key, value in TRACK.items():
+        assert f'data-{key}="{value}"' in html
     assert 'data-all-reviewed="false"' in html
     assert 'data-confirm-url="/facts/confirm/"' in html
     assert CONFIRM in html

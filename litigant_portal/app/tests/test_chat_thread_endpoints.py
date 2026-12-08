@@ -11,6 +11,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client
 
 from litigant_portal.app.models import ChatMessage, ChatThread, UserIdentity
+from litigant_portal.app.selectors.user import user_identity_counts
 from litigant_portal.app.services.chat_engine import chat_message_create
 from litigant_portal.app.services.user import user_identity_ensure
 
@@ -61,8 +62,9 @@ def _message(thread, content, role="user", **kwargs):
 def test_thread_list_excludes_other_identities_threads():
     client, identity = _client_identity()
     mine = _thread(identity)
+    _message(mine, "My question")
     stranger = UserIdentity.objects.create(session_key="stranger")
-    _thread(stranger)
+    _message(_thread(stranger), "Another person's question")
 
     res = client.get(ASSISTANT_BASE + "threads/")
 
@@ -72,7 +74,7 @@ def test_thread_list_excludes_other_identities_threads():
 
 def test_thread_list_excludes_other_thread_types():
     client, identity = _client_identity()
-    _thread(identity, thread_type="other_chat")
+    _message(_thread(identity, thread_type="other_chat"), "Another surface")
 
     assert client.get(ASSISTANT_BASE + "threads/").json()["threads"] == []
 
@@ -80,7 +82,8 @@ def test_thread_list_excludes_other_thread_types():
 def test_thread_list_orders_by_most_recently_updated():
     client, identity = _client_identity()
     first = _thread(identity)
-    _thread(identity)
+    _message(first, "First question")
+    _message(_thread(identity), "Second question")
     first.save()  # bumps updated_at
 
     ids = [
@@ -94,6 +97,7 @@ def test_thread_list_orders_by_most_recently_updated():
 def test_thread_list_snippet_skips_hidden_and_meta_messages():
     client, identity = _client_identity()
     thread = _thread(identity)
+    _message(thread, "My question")
     _message(thread, "visible answer", role="assistant")
     _message(thread, "injected context", hidden=True)
     _message(thread, "bookkeeping", meta=True)
@@ -113,13 +117,36 @@ def test_thread_list_snippet_is_truncated_to_500_chars():
     assert len(threads[0]["snippet"]) == 500
 
 
-def test_thread_list_last_at_falls_back_to_updated_at_when_empty():
+@pytest.mark.parametrize(
+    ("data", "hidden", "meta", "started"),
+    [
+        (None, False, False, False),
+        ({"role": "assistant", "content": "Welcome"}, False, False, False),
+        ({"role": "user", "content": "Internal"}, True, False, False),
+        ({"role": "user", "content": "Internal"}, False, True, False),
+        ({"role": "user", "content": "Help"}, False, False, True),
+        (
+            {"role": "user", "content": "", "attachments": ["upload"]},
+            False,
+            False,
+            True,
+        ),
+    ],
+)
+def test_only_user_started_chats_are_listed_and_counted(
+    data, hidden, meta, started
+):
     client, identity = _client_identity()
     thread = _thread(identity)
-
+    if data is not None:
+        ChatMessage.objects.create(
+            thread=thread, data=data, hidden=hidden, meta=meta
+        )
     threads = client.get(ASSISTANT_BASE + "threads/").json()["threads"]
-
-    assert threads[0]["last_at"] == thread.updated_at.isoformat()
+    assert [t["id"] for t in threads] == ([str(thread.id)] if started else [])
+    assert user_identity_counts(identity=identity)["threads"] == int(started)
+    assert ChatThread.objects.filter(pk=thread.pk).exists()
+    assert thread.messages.count() == int(data is not None)
 
 
 # message_list

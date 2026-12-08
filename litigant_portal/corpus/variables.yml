@@ -16,8 +16,8 @@
 # identical question.
 #
 # A private variable identifies the person (a name, an address, a birth
-# date, a conviction). Its answer is never shown back in a form, so a shared
-# terminal can't replay one litigant's answer to the next.
+# date, a conviction). Its saved answer is masked until the person explicitly
+# reveals it in a guided field or the briefcase.
 #
 # Labels and help text ported from the wip library flow configs, which took
 # them from docassemble/nd-name-change/petition-*.yml and the legacy corpus.

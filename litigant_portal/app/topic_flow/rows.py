@@ -1,25 +1,8 @@
-"""Build the guided page from TopicFlow rows.
+"""
+Render projected components using authored rows and existing templates.
 
-Reads the rows ``sync_corpus`` writes and produces the ``RenderedSection``
-list the page template renders. Pure: callers pass the prefetched rows in,
-and nothing here touches the database or the request.
-
-The flow's ``layout`` orders the page. A section key renders as an info
-section anchored on that key, so chat citations can link to it. The
-``interview`` block renders one fact-gather form per page marked ``on_page``,
-anchored ``interview-1``, ``interview-2``, ... in page order; the chat and the
-docassemble handoff keep using every page. The ``packet`` block
-lists the flow's forms whose condition holds against the stored answers,
-with the docassemble handoff when the flow has one and the environment
-serves it; the ``calendar`` block its deadlines, each computed from the
-stored answer to its source variable; the ``contacts`` and ``resources``
-blocks list the court's whole ``Contact`` and ``Resource`` lists in stored
-order. A block with nothing to show is skipped.
-
-A gated variable (``asked_when``) is asked only while the stored answer to
-its gate matches, the same rule the review-facts tool applies. There is no
-client-side show/hide: the litigant saves the gate, the page reloads, and the
-gated fields appear.
+The projector owns applicability and computed outputs. This module formats
+their content and preserves the guided forms' validation and privacy rules.
 """
 
 import math
@@ -31,17 +14,22 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
-from litigant_portal.app.models.choices import VariableDataType
-from litigant_portal.app.models.topic_flow import condition_holds
-from litigant_portal.app.selectors.corpus import default_layout
-from litigant_portal.app.services.docassemble import interview_launch_url
-from litigant_portal.app.services.topic_flow import variable_value_validate
 from litigant_portal.app.topic_flow.contacts import contact_dicts
-from litigant_portal.app.topic_flow.deadlines import (
-    deadline_date,
-    deadline_display,
-)
+from litigant_portal.app.topic_flow.deadlines import deadline_display
 from litigant_portal.app.topic_flow.resources import resource_dicts
+from litigant_portal.state.docassemble import interview_launch_url
+from litigant_portal.state.models import VariableDataType
+from litigant_portal.state.rules import (
+    condition_names,
+    variable_value_validate,
+)
+from litigant_portal.state.selectors import (
+    FlowStateType,
+    flow_pages,
+    interview_anchor,
+    section_anchor,
+)
+from litigant_portal.state.types import ProjectionType
 
 
 @dataclass(frozen=True)
@@ -98,131 +86,6 @@ GATE_HINT = _(
 )
 
 
-def section_anchor(section, number: int) -> str:
-    """The section's key, or ``section-N`` for a row without one (the schema
-    requires a key, but an older or admin-edited row may lack it)."""
-    return section.key or f"section-{number}"
-
-
-def flow_layout(flow, sections) -> list[str]:
-    """The stored layout, or every section key then the blocks when empty."""
-    return list(flow.layout) or default_layout(
-        section_anchor(section, number)
-        for number, section in enumerate(sections, 1)
-    )
-
-
-def flow_pages(flow) -> list[tuple]:
-    """``[(page, [variable, ...]), ...]`` for the pages marked ``on_page``,
-    in page then placement order, read from the rows ``topic_flow_find``
-    prefetched. The one list every page-side helper reads: anchors,
-    ``asked_names``, ``private_names``, ``gate_names``."""
-    return [
-        (page, [placed.variable for placed in page.variables.all()])
-        for page in flow.interview_pages.all()
-        if page.on_page
-    ]
-
-
-def private_names(pages) -> set[str]:
-    """The placed variables the glossary marks private: the page's protected
-    set, rendered blank whatever is stored."""
-    return {
-        variable.name
-        for _page, variables in pages
-        for variable in variables
-        if variable.is_private
-    }
-
-
-def flow_variable_names(pages, form_conditions=(), deadlines=()) -> list[str]:
-    """Every variable the pages place, plus the gates they depend on, the
-    variables the packet's conditions read and the deadlines' source dates:
-    the names whose answers the page needs to decide what to show. A
-    condition's or a deadline's variable may be asked on no page of this
-    flow and stored by the chat."""
-    names = []
-    for _page, variables in pages:
-        for variable in variables:
-            names.append(variable.name)
-            if variable.asked_when is not None:
-                names.append(variable.asked_when.name)
-    for condition in form_conditions:
-        if condition.variable is not None:
-            names.append(condition.variable.name)
-    names.extend(deadline.offset_from.name for deadline in deadlines)
-    return list(dict.fromkeys(names))
-
-
-def flow_deadlines(deadlines, answers) -> list[dict]:
-    """``{id, label, description, date}`` per TopicFlowDeadline row, in
-    stored order, the shape ``deadline_display`` and ``ics_artifact`` take.
-    ``id`` is the row's ``ref`` (its authored key)."""
-    return [
-        {
-            "id": deadline.ref,
-            "label": deadline.label,
-            "description": deadline.description,
-            "date": deadline_date(
-                deadline.offset_days, deadline.offset_from.name, answers
-            ),
-        }
-        for deadline in deadlines
-    ]
-
-
-def form_condition_holds(condition, answers) -> bool:
-    """Whether a packet entry shows: always without a variable; ``equals``
-    when the stored answer is the value; ``not_equals`` when it is anything
-    else, unanswered included."""
-    if condition.variable is None:
-        return True
-    return condition_holds(
-        answers, condition.variable.name, condition.value, condition.operator
-    )
-
-
-def packet_forms(form_conditions, answers) -> list[dict]:
-    """``{name, url}`` per form whose condition holds, in stored order."""
-    return [
-        {"name": condition.form.name, "url": condition.form.url}
-        for condition in form_conditions
-        if form_condition_holds(condition, answers)
-    ]
-
-
-def asked_names(pages, answers) -> list[str]:
-    """Every variable currently asked, across all pages in order. The POST
-    keys the entry view accepts."""
-    return [
-        variable.name
-        for _page, variables in pages
-        for variable in variables
-        if variable.is_asked(answers)
-    ]
-
-
-def stale_gated_names(pages, answers, valid) -> list[str]:
-    """Gated variables whose gate is written by ``valid`` and will not match
-    afterwards, and that have an answer to clear. A gate this POST does not
-    touch leaves its dependents alone: the assistant may store a dependent
-    before the gate is answered, and an unrelated save must not erase it."""
-    after = {
-        name: value
-        for name, value in {**answers, **valid}.items()
-        if value is not None
-    }
-    return [
-        variable.name
-        for _page, variables in pages
-        for variable in variables
-        if variable.asked_when is not None
-        and variable.asked_when.name in valid
-        and not variable.is_asked(after)
-        and variable.name in after
-    ]
-
-
 def _form_value(variable, value) -> str:
     """A stored (typed) answer as the string the form field shows.
 
@@ -264,16 +127,13 @@ def restore_unchanged(variables, submitted, answers, valid) -> dict:
     the zone and seconds, a number input the float type. Writing the
     posted string back would quietly rewrite an answer the litigant never
     touched, so an unchanged field retains what is stored. Saving still
-    marks it reviewed. A private field renders blank, so a blank there is
-    skipped upstream and a typed value is never "unchanged".
+    marks it reviewed. Masking a private field does not change its value.
     """
     restored = {}
     for name, value in valid.items():
         variable = variables[name]
-        if (
-            name in answers
-            and not variable.is_private
-            and submitted[name].strip() == _form_value(variable, answers[name])
+        if name in answers and submitted[name].strip() == _form_value(
+            variable, answers[name]
         ):
             value = answers[name]
         restored[name] = value
@@ -284,10 +144,10 @@ def gate_names(pages) -> set[str]:
     """The variables that gate another one, across every page: a gate's
     dependents may sit on a later page than the gate itself."""
     return {
-        variable.asked_when.name
+        name
         for _page, variables in pages
         for variable in variables
-        if variable.asked_when is not None
+        for name in condition_names(variable.condition)
     }
 
 
@@ -302,8 +162,6 @@ def page_questions(
     # reloads, so the gate question says so (WCAG 3.3.2).
     questions = []
     for variable in variables:
-        if not variable.is_asked(answers):
-            continue
         name = variable.name
         protected = variable.is_private
         saved = protected and name in answers
@@ -326,8 +184,7 @@ def page_questions(
                     if variable.data_type == VariableDataType.NUMBER
                     else ""
                 ),
-                # A protected field renders blank even when stored, so
-                # ``required`` would block every later save of its page.
+                # Allow an existing private answer to be explicitly cleared.
                 "required": variable.required and not saved,
                 "choices": (
                     BOOLEAN_CHOICES
@@ -335,11 +192,8 @@ def page_questions(
                     else variable.choices
                 ),
                 "help_text": help_text,
-                # The leak guard for a shared terminal, read from the
-                # glossary row so the set can't drift from the corpus: a
-                # private field renders blank and gets the clear checkbox
-                # instead (#638).
-                "value": "" if protected else _form_value(variable, stored),
+                # The template masks saved private values until revealed.
+                "value": _form_value(variable, stored),
                 "saved": saved,
                 "errors": [],
                 "autofocus": False,
@@ -349,65 +203,92 @@ def page_questions(
 
 
 def render_flow(
-    flow,
-    sections,
-    pages,
-    answers,
-    errors=None,
-    cleared=frozenset(),
-    *,
-    form_conditions=(),
-    deadlines=(),
-    contacts=(),
-    resources=(),
-    court="",
-    topic="",
-    role="",
+    flow, current: FlowStateType, errors=None
 ) -> list[RenderedSection]:
-    """One ``RenderedSection`` per layout entry, in layout order; the
-    ``interview`` entry expands to one per page. ``cleared`` is passed to
-    ``page_questions``. ``form_conditions`` and ``deadlines`` are the flow's
-    rows, ``contacts`` and ``resources`` the court's; the URL parts name the
-    flow for the download and interview links."""
+    """
+    Format every applicable component; the view selects which to display.
+
+    The flow's prefetched rows supply the authored content, and ``current``
+    the answers, court rows and projection they are joined to.
+    """
+    projection = current.projection
+    court, topic, role = flow.topic.court, flow.topic.slug, flow.slug
+    answers = current.values
+    # A blanked answer must not fall back to the glossary default.
+    cleared = {
+        name
+        for name, fact in current.state.facts.items()
+        if fact.value is None
+    }
+    pages = flow_pages(flow)
     by_key = {
         section_anchor(section, number): section
-        for number, section in enumerate(sections, 1)
+        for number, section in enumerate(flow.sections.all(), 1)
     }
     gates = gate_names(pages)
+    page_by_id = {
+        interview_anchor(page, n): (n, page, variables)
+        for n, (page, variables) in enumerate(pages, 1)
+    }
+    form_by_slug = {
+        entry.form.slug: entry.form for entry in flow.form_conditions.all()
+    }
     rendered = []
-    for name in flow_layout(flow, sections):
+    for component in projection.components:
+        name = component.id
         if name in by_key:
             rendered.append(_render_info(name, by_key[name]))
-        elif name == "interview":
-            rendered.extend(
-                _render_page(number, page, variables, answers, gates, cleared)
-                for number, (page, variables) in enumerate(pages, 1)
+        elif name in page_by_id:
+            number, page, variables = page_by_id[name]
+            rendered.append(
+                _render_page(
+                    number,
+                    page,
+                    [v for v in variables if v.name in component.variables],
+                    answers,
+                    gates,
+                    cleared,
+                )
             )
         elif name == "packet":
-            forms = packet_forms(form_conditions, answers)
+            forms = [
+                {
+                    "name": form_by_slug[slug].name,
+                    "url": form_by_slug[slug].url,
+                }
+                for slug in projection.forms
+            ]
             # The row's handoff AND a configured docassemble, else a plain
             # form list.
             interview = bool(
                 flow.interview_reference
                 and interview_launch_url(flow.interview_reference)
             )
-            if forms or interview:
-                prefill = interview and bool(flow.interview_prefill)
-                rendered.append(
-                    _render_packet(
-                        forms, interview, prefill, court, topic, role
-                    )
-                )
-        elif name == "calendar" and deadlines:
             rendered.append(
-                _render_calendar(deadlines, answers, court, topic, role)
+                _render_packet(
+                    forms,
+                    interview,
+                    interview and bool(flow.interview_prefill),
+                    court,
+                    topic,
+                    role,
+                )
             )
-        elif name == "contacts" and contacts:
-            rendered.append(_render_contacts(contacts, court, topic, role))
-        elif name == "resources" and resources:
-            rendered.append(_render_resources(resources))
-        # else: a block with no rows, or a name the schema would have
-        # rejected; leave it out
+        elif name == "calendar":
+            rendered.append(
+                _render_calendar(
+                    projected_deadlines(flow.deadlines.all(), projection),
+                    court,
+                    topic,
+                    role,
+                )
+            )
+        elif name == "contacts":
+            rendered.append(
+                _render_contacts(current.contacts, court, topic, role)
+            )
+        elif name == "resources":
+            rendered.append(_render_resources(current.resources))
     if errors:
         _apply_errors(rendered, errors)
     return rendered
@@ -428,12 +309,15 @@ def _apply_errors(rendered, errors):
 
 def _render_page(number, page, variables, answers, gates, cleared):
     return RenderedSection(
-        anchor_id=f"interview-{number}",
+        anchor_id=interview_anchor(page, number),
         heading=page.title,
         template=f"{_TEMPLATE_DIR}/flow_section_fact_gather.html",
         context={
             "description": page.description,
             "questions": page_questions(variables, answers, gates, cleared),
+            "has_optional": any(
+                not variable.required for variable in variables
+            ),
         },
     )
 
@@ -491,11 +375,25 @@ def _render_resources(resources):
     )
 
 
-def _render_calendar(deadlines, answers, court, topic, role):
-    # has_dates gates the download link, since an empty calendar is no use.
-    resolved = [
-        deadline_display(d) for d in flow_deadlines(deadlines, answers)
+def projected_deadlines(deadlines, projection: ProjectionType) -> list[dict]:
+    """
+    Join authored labels to the dates shared by the page and download.
+    """
+    by_id = {deadline.ref: deadline for deadline in deadlines}
+    return [
+        {
+            "id": d.id,
+            "label": by_id[d.id].label,
+            "description": by_id[d.id].description,
+            "date": d.date,
+        }
+        for d in projection.deadlines
     ]
+
+
+def _render_calendar(deadlines, court, topic, role):
+    # has_dates gates the download link, since an empty calendar is no use.
+    resolved = [deadline_display(d) for d in deadlines]
     return RenderedSection(
         anchor_id="calendar",
         heading=BLOCK_HEADINGS["calendar"],
@@ -541,17 +439,12 @@ def coerce_value(variable, raw: str):
     return value
 
 
-def validate_answers(variables, submitted, keep=frozenset()) -> dict:
-    """``{name: [error]}`` for invalid submitted answers, over glossary rows.
-
-    The sibling of ``validation.validate_answers``. Scoped to what was
-    submitted: a page POSTs only its own fields, so a variable absent from
-    ``submitted`` is skipped. ``keep`` names the protected fields with a
-    stored answer: they render blank, so a blank there means "keep what is
-    stored", not a missing required answer. The type check is
-    ``variable_value_validate``, the same rule the answer-writing service
-    applies, so nothing passes here that the store would reject.
+def parse_answers(variables, submitted, keep=frozenset()) -> tuple[dict, dict]:
     """
+    Coerce submitted fields and collect errors. Existing private answers
+    can be erased; required questions then remain incomplete.
+    """
+    values = {}
     errors: dict[str, list] = {}
     for variable in variables:
         name = variable.name
@@ -563,14 +456,14 @@ def validate_answers(variables, submitted, keep=frozenset()) -> dict:
             continue
         try:
             value = coerce_value(variable, submitted[name])
-            variable_value_validate(
+            values[name] = variable_value_validate(
                 data_type=variable.data_type,
                 choices=variable.choices,
                 value=value,
             )
         except (ValueError, ValidationError):
             errors[name] = [_type_error(variable.data_type)]
-    return errors
+    return values, errors
 
 
 def _type_error(data_type):
@@ -579,13 +472,3 @@ def _type_error(data_type):
     if data_type in (VariableDataType.DATE, VariableDataType.DATETIME):
         return INVALID_DATE_ERROR
     return INVALID_CHOICE_ERROR
-
-
-def submitted_section_anchor(pages, submitted_names) -> str | None:
-    """The ``interview-N`` anchor of the page that owns the submitted
-    answers, for the redirect after POST; None when nothing matches."""
-    submitted = set(submitted_names)
-    for number, (_page, variables) in enumerate(pages, 1):
-        if any(variable.name in submitted for variable in variables):
-            return f"interview-{number}"
-    return None

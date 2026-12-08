@@ -1,6 +1,7 @@
 import uuid
 
 from django.core.files.storage import storages
+from django.core.validators import MinValueValidator
 from django.db import models
 
 from litigant_portal.agents.bedrock import model_choices
@@ -55,12 +56,26 @@ class Site(BaseModel):
         null=True,
         choices=model_choices,
     )
+    chat_projection_limit = models.PositiveIntegerField(
+        default=1, validators=[MinValueValidator(1)]
+    )
+    guided_projection_limit = models.PositiveIntegerField(
+        default=1, validators=[MinValueValidator(1)]
+    )
 
     class Meta:
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(id=SITE_ID), name="single_site_row"
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(chat_projection_limit__gte=1),
+                name="site_chat_projection_limit_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(guided_projection_limit__gte=1),
+                name="site_guided_projection_limit_positive",
+            ),
         ]
         permissions = [
             ("manage_site", "Can manage the site"),

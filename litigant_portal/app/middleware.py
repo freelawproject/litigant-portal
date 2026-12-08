@@ -6,7 +6,7 @@ from allauth.mfa.models import Authenticator
 from allauth.mfa.utils import is_mfa_enabled
 from django.conf import settings
 from django.contrib import messages
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
@@ -259,6 +259,10 @@ def resolve_identity(request) -> UserIdentity:
         user=None, session_key=request.session.session_key
     )
     return identity
+
+
+class IdentityRequest(HttpRequest):
+    identity: UserIdentity
 
 
 class IdentityMiddleware:

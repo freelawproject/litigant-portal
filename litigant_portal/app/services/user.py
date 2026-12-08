@@ -19,6 +19,10 @@ from litigant_portal.app.selectors.user import (
     user_identity_counts,
     user_identity_find,
 )
+from litigant_portal.state.services import (
+    identity_state_merge,
+    identity_state_reset,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,42 +116,30 @@ def user_identity_ensure(*, user) -> UserIdentity:
     return identity
 
 
-def _variable_answers_migrate(
-    *, source_identity: UserIdentity, target_identity: UserIdentity
-) -> int:
-    """Move ``source``'s answers to ``target``; returns how many moved.
-
-    ``(identity, variable)`` is unique, so an answer both identities gave
-    can't move. The target's wins: it belongs to the account being logged
-    into, and dropping the anonymous one only re-asks a question, where
-    overwriting a confirmed answer could prefill a court form with the
-    wrong value. The losers stay on ``source`` and die with it via CASCADE.
-    """
-    answered = set(
-        target_identity.variable_answers.values_list("variable_id", flat=True)
-    )
-    return source_identity.variable_answers.exclude(
-        variable_id__in=answered
-    ).update(identity=target_identity)
-
-
 @transaction.atomic
 def user_identity_merge(
     *, source_identity: UserIdentity, target_identity: UserIdentity
 ) -> None:
     """Fold ``source`` into ``target``, then delete ``source``.
 
-    All chat threads and uploads migrate, as do variable answers the target
-    hasn't answered itself. Runs in a single transaction, with ``source``
-    locked so a delete in another request waits or has already won.
+    All chat threads and uploads migrate, as do variable answers and flow
+    views the target does not have. Lock both owners so state writes and
+    deletion cannot race with the transfer.
     """
-    if not _identities_lock(
-        UserIdentity.objects.filter(pk=source_identity.pk)
-    ):
+    locked = _identities_lock(
+        UserIdentity.objects.filter(
+            pk__in=[source_identity.pk, target_identity.pk]
+        )
+    )
+    if source_identity.pk not in locked:
         return
+    if target_identity.pk not in locked:
+        raise UserIdentity.DoesNotExist(
+            "The target identity no longer exists."
+        )
     threads = source_identity.chat_threads.update(identity=target_identity)
     uploads = source_identity.uploads.update(identity=target_identity)
-    answers = _variable_answers_migrate(
+    answers = identity_state_merge(
         source_identity=source_identity, target_identity=target_identity
     )
 
@@ -235,9 +227,11 @@ def user_identity_reset(*, identity: UserIdentity) -> None:
     to no identity, so it stays. The identity row stays too, so the session
     or signed-in user keeps working.
     """
+    if not _identities_lock(UserIdentity.objects.filter(pk=identity.pk)):
+        return
     _uploads_delete(identity.uploads.all())
     identity.chat_threads.all().delete()
-    identity.variable_answers.all().delete()
+    identity_state_reset(identity=identity)
 
 
 @transaction.atomic
@@ -261,7 +255,11 @@ def user_identities_delete(
 def _identities_lock(identities: QuerySet[UserIdentity]) -> list:
     """Lock the identities and their threads, so new uploads, threads and
     messages for them wait on the commit. Returns the identity pks."""
-    pks = list(identities.select_for_update().values_list("pk", flat=True))
+    pks = list(
+        identities.order_by("pk")
+        .select_for_update()
+        .values_list("pk", flat=True)
+    )
     threads = ChatThread.objects.filter(identity__in=pks).select_for_update()
     list(threads.values_list("pk", flat=True))
     return pks

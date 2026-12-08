@@ -52,10 +52,13 @@ def test_home_left_region_lists_the_visitors_threads_as_chat_deep_links():
     client, identity = _client_identity()
     thread = _thread(identity, description="Name change")
     _message(thread, "hi need help with north dakota")
+    draft = _thread(identity)
+    _message(draft, "Welcome", role="assistant")
 
     left = _left_region(client.get(reverse("pages:home")).content.decode())
 
     assert f"?thread={thread.id}" in left
+    assert str(draft.id) not in left
     assert "Name change" in left
     assert "hi need help with north dakota" in left
     assert "Your chats will show here." not in left
@@ -71,7 +74,7 @@ def test_home_left_region_lists_the_visitors_threads_as_chat_deep_links():
 
 def test_home_left_region_titles_an_undescribed_thread_new_chat():
     client, identity = _client_identity()
-    _thread(identity, description="")
+    _message(_thread(identity, description=""), "Help")
 
     left = _left_region(client.get(reverse("pages:home")).content.decode())
 
@@ -82,6 +85,7 @@ def test_home_left_region_excludes_other_identities_threads():
     client, _ = _client_identity()
     stranger = UserIdentity.objects.create(session_key="stranger")
     other = _thread(stranger, description="Not yours")
+    _message(other, "Another person's question")
 
     left = _left_region(client.get(reverse("pages:home")).content.decode())
 

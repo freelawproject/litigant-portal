@@ -84,11 +84,11 @@ sections:
       File in the district court for the county where you have lived for the past 6 months. Your driver's license, lease, or a utility bill usually shows this. The court locator link in the contacts at the end of this page can also help.
 
   - id: your_information_privacy
-    heading: 'The question this page asks'
+    heading: 'Questions in this guide'
     content: |
-      One question below shapes your packet: whether you need the filing fee waived. Your answer decides which forms are in your packet.
+      This guide asks about your name change and uses your answers to show the sections and forms that apply. Whether you need the filing fee waived affects the forms in your packet.
 
-      The rest of your details are asked when you fill out your forms from the packet section.
+      You can review or change saved answers in the guide. Use Show to reveal a hidden answer and Hide to mask it again. Review your answers before using them to fill out forms from the packet section.
 
   - id: publication_waiver
     heading: 'About the publication waiver'
@@ -139,20 +139,24 @@ sections:
 
       Then update your records in this order, because each step verifies against the one before it: Social Security Administration first, then the North Dakota DMV, then your passport, then financial accounts, your employer and health insurance, your home title, and voter registration.
 
-# The chat and the docassemble handoff use every page. The guided page asks
-# only the pages marked `on_page`: the facts the page itself reacts to (#1046).
 interview:
-  - title: 'Your current legal name'
+  - id: interview-your-current-legal-name
+    legacy_anchor: interview-1
+    title: 'Your current legal name'
     variables:
       - first_name
       - middle_name
       - last_name
-  - title: 'The name you want'
+  - id: interview-the-name-you-want
+    legacy_anchor: interview-2
+    title: 'The name you want'
     variables:
       - name_change_requested_first
       - name_change_requested_middle
       - name_change_requested_last
-  - title: 'Where you live'
+  - id: interview-where-you-live
+    legacy_anchor: interview-3
+    title: 'Where you live'
     description: 'The North Dakota county where you have lived for the past 6 months is the county you file in.'
     variables:
       - street_address
@@ -160,24 +164,37 @@ interview:
       - county
       - zip_code
       - name_change_residence_since
-  - title: 'A few details the Petition requires'
+  - id: interview-a-few-details-the-petition-requires
+    legacy_anchor: interview-4
+    title: 'A few details the Petition requires'
     variables:
       - name_change_citizenship
       - name_change_criminal_history
+  - id: interview-details-of-your-conviction
+    title: 'Details of your conviction'
+    when:
+      variable: name_change_criminal_history
+      value: convicted
+    variables:
       - name_change_conviction_charge
       - name_change_conviction_class
       - name_change_conviction_court
       - name_change_conviction_year
-  - title: 'Why you are asking the court to waive publication'
+  - id: interview-why-you-are-asking-the-court-to-waive-publication
+    legacy_anchor: interview-5
+    title: 'Why you are asking the court to waive publication'
     description: 'A judge may waive publishing your notice. Select every reason that applies.'
     variables:
       - name_change_waiver_first_or_middle
       - name_change_waiver_domestic_violence
-  - title: 'The filing fee'
-    on_page: true
+  - id: interview-the-filing-fee
+    legacy_anchor: interview-6
+    title: 'The filing fee'
     variables:
       - name_change_fee_waiver_needed
-  - title: 'A few more details for the rest of your packet'
+  - id: interview-a-few-more-details-for-the-rest-of-your-packet
+    legacy_anchor: interview-7
+    title: 'A few more details for the rest of your packet'
     description: 'These appear on the Order, Declaration, and Confidential Information form.'
     variables:
       - date_of_birth

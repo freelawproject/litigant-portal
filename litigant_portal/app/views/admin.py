@@ -28,7 +28,6 @@ from litigant_portal.app.selectors.bedrock import (
     bedrock_model_choices,
 )
 from litigant_portal.app.selectors.site import site_get
-from litigant_portal.app.selectors.topic_flow import topic_get, topic_list
 from litigant_portal.app.selectors.user import (
     user_assignable_roles,
     user_email_taken,
@@ -38,11 +37,6 @@ from litigant_portal.app.selectors.user import (
     user_tier,
 )
 from litigant_portal.app.services.site import site_update
-from litigant_portal.app.services.topic_flow import (
-    topic_create,
-    topic_delete,
-    topic_update,
-)
 from litigant_portal.app.services.user import (
     user_active_set,
     user_create,
@@ -61,6 +55,12 @@ from litigant_portal.app.views.utils import (
     role_value,
 )
 from litigant_portal.lp_logger import EVENTS, lp_logger
+from litigant_portal.state.selectors import topic_get, topic_list
+from litigant_portal.state.services import (
+    topic_create,
+    topic_delete,
+    topic_update,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +77,8 @@ def _site_payload(site: Site) -> dict:
         "fast_model": site.fast_model or "",
         "assistant_model": site.assistant_model or "",
         "judge_model": site.judge_model or "",
+        "chat_projection_limit": site.chat_projection_limit,
+        "guided_projection_limit": site.guided_projection_limit,
     }
 
 
@@ -117,6 +119,16 @@ def site_update_view(request: HttpRequest) -> JsonResponse:
                 return JsonResponse({"error": _("Invalid URL")}, status=400)
         urls[field] = url
     ai_models = {}
+    projection_limits = {}
+    for field in ("chat_projection_limit", "guided_projection_limit"):
+        if field in request.POST:
+            try:
+                projection_limits[field] = int(request.POST[field])
+            except ValueError:
+                return JsonResponse(
+                    {"error": _("Projection limits must be whole numbers.")},
+                    status=400,
+                )
     site = site_get()
     for field in ("fast_model", "assistant_model", "judge_model"):
         ai_models[field] = (
@@ -150,17 +162,18 @@ def site_update_view(request: HttpRequest) -> JsonResponse:
             return JsonResponse(
                 {"error": _("Selected model is unavailable")}, status=400
             )
-    return JsonResponse(
-        _site_payload(
-            site_update(
-                court_name=court_name,
-                jurisdiction_level=jurisdiction_level,
-                state=state,
-                **urls,
-                **ai_models,
-            )
+    try:
+        site = site_update(
+            court_name=court_name,
+            jurisdiction_level=jurisdiction_level,
+            state=state,
+            **urls,
+            **ai_models,
+            **projection_limits,
         )
-    )
+    except ValidationError as error:
+        return JsonResponse({"error": " ".join(error.messages)}, status=400)
+    return JsonResponse(_site_payload(site))
 
 
 def _topic_payload(topic: Topic) -> dict:
