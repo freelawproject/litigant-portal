@@ -17,6 +17,7 @@ from litigant_portal.app.theme import (
     theme_colors,
 )
 from litigant_portal.app.topic_flow.rows import page_questions
+from litigant_portal.app.views.errors import server_error
 from litigant_portal.app.views.utils import topic_flow_cards
 from litigant_portal.state.models import VariableDataType
 
@@ -384,6 +385,19 @@ def a11y_guide(request):
             "internal_section": "a11y",
         },
     )
+
+
+@_style_guide_required
+def error_404_preview(request):
+    """The 404 page as a visitor sees it. With DEBUG on, Django shows its
+    own debug page for a real 404, so this is the only way to look at it."""
+    return render(request, "404.html", status=404)
+
+
+@_style_guide_required
+def error_500_preview(request):
+    """The 500 page as a visitor sees it, for the same reason."""
+    return server_error(request)
 
 
 @xframe_options_sameorigin

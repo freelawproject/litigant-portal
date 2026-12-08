@@ -5,6 +5,7 @@ Litigant Portal is an open-source access-to-justice project by [Free Law Project
 ## Workflow: issue → branch → PR → review
 
 - **All work starts from an issue.** Check for an existing one first; file new issues through the [templates](.github/ISSUE_TEMPLATE) (blank issues are disabled). Full template and label conventions: [docs/wiki/issue-conventions.md](docs/wiki/issue-conventions.md).
+- **Please ask before you start.** We are glad you want to help. If you are not on the team, leave a comment on the issue asking to take it, and a maintainer will assign it to you. Please wait for that before you begin: a lot is moving at once, and we don't want your work to be wasted or done twice.
 - **One branch per issue**, named `{issue#}-{slug}` (e.g. `220-update-action-plan-tool`).
 - **Open a draft PR early** — a pushed branch with a draft PR is the best place to discuss direction while work is in flight.
 - **Every PR closes its issue** with a closing keyword ("Closes #220"). Keep PRs focused; one logical change per PR.

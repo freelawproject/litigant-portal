@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% trans "Page not found" %} - {% trans "Litigant Portal" %}
+{% endblock title %}
+
+{% block content %}
+  {% trans "Page not found" as heading %}
+  <c-molecules.error-page heading="{{ heading }}" code="404">
+    <p>{% trans "We're sorry, we can't find the page you're looking for." %}</p>
+    <p>{% trans "If you typed the web address, check that it is correct. If you followed a link, the page may have moved." %}</p>
+    <c-slot name="actions">
+      <c-atoms.button href="{% url 'pages:home' %}">{% trans "Go to the home page" %}</c-atoms.button>
+      <c-atoms.button href="{% url 'pages:help' %}" variant="outline">{% trans "Get help" %}</c-atoms.button>
+    </c-slot>
+  </c-molecules.error-page>
+{% endblock content %}

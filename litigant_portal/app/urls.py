@@ -15,6 +15,7 @@ from litigant_portal.app.views import (
     csp,
     design_system,
     django_admin,
+    errors,
     health,
     pages,
     session,
@@ -81,6 +82,16 @@ app_patterns = [
         "style-guide/accessibility/",
         design_system.a11y_guide,
         name="a11y_guide",
+    ),
+    path(
+        "style-guide/errors/404/",
+        design_system.error_404_preview,
+        name="error_404_preview",
+    ),
+    path(
+        "style-guide/errors/500/",
+        design_system.error_500_preview,
+        name="error_500_preview",
     ),
     path(
         "style-guide/atomic-design/<slug:stage>/",
@@ -221,6 +232,8 @@ urlpatterns = [
     path("i18n/", include("django.conf.urls.i18n")),
     path("jsi18n/", JavaScriptCatalog.as_view(), name="javascript-catalog"),
 ]
+
+handler500 = errors.server_error
 
 # Serve uploaded media when USE_S3 is false.
 if not settings.USE_S3:
