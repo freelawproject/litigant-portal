@@ -18,7 +18,7 @@ for **content** too: the pages and the chat both read the rows `sync_corpus` wri
 
 ## Layer 1: source documents
 
-`corpus-sources/` holds what court partners deliver: instruction guides, form PDFs,
+`pilot-sources/` holds what court partners deliver: instruction guides, form PDFs,
 statutes. It is gitignored apart from its README (partner binaries, and the durable
 home is the wiki).
 
@@ -60,7 +60,7 @@ conditions, deadlines and links.
 ## Known gaps
 
 - No contract or tooling between source documents and `corpus/`, and no coverage check.
-- No statute text in `corpus-sources/`, and no separate decision-tree document. Flow selection and authored conditions define the available paths.
+- No statute text in `pilot-sources/`, and no separate decision-tree document. Flow selection and authored conditions define the available paths.
 - No fallback to the guided flow when the AI is unavailable (#950).
 - `docs/wiki/ai-tone-guide.md` is the cross-court tone guide in prose. It is not wired
   into any prompt layer.

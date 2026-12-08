@@ -1,6 +1,6 @@
 # Civil traffic (Arizona, statewide), "know my options" flow. The court
 # that handles a case is the traffic_court fact, never assumed (#1040).
-# Sources and open SME questions: corpus-sources/arizona/SOURCE.md.
+# Sources and open SME questions: pilot-sources/arizona/SOURCE.md.
 # LEGAL REVIEW REQUIRED.
 #
 # Gates are info copy for now: the intro gates (civil vs criminal, court date

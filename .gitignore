@@ -184,14 +184,14 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
-# Court-partner corpus source docs (see corpus-sources/README.md). A court's
+# Court-partner pilot source docs (see pilot-sources/README.md). A court's
 # curated sources are tracked; everything else, and any _local/ folder, stays local.
-/corpus-sources/*
-!/corpus-sources/README.md
-!/corpus-sources/arizona/
-!/corpus-sources/franklin-county-oh/
-!/corpus-sources/portsmouth-va/
-/corpus-sources/*/_local/
+/pilot-sources/*
+!/pilot-sources/README.md
+!/pilot-sources/arizona/
+!/pilot-sources/franklin-county-oh/
+!/pilot-sources/portsmouth-va/
+/pilot-sources/*/_local/
 
 # Before/after captures from scripts/screenshots.mjs
 /.screenshots/

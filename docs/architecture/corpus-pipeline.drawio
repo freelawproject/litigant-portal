@@ -9,7 +9,7 @@
           <mxGeometry x="40" y="20" width="760" height="30" as="geometry" />
         </mxCell>
 
-        <mxCell id="src" value="corpus-sources/&#10;what the court partner delivers: instruction guides,&#10;form PDFs, statutes&#10;gitignored, and nothing reads it" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EAF6EC;strokeColor=#2E7D32;fontColor=#1B5E20;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+        <mxCell id="src" value="pilot-sources/&#10;what the court partner delivers: instruction guides,&#10;form PDFs, statutes&#10;gitignored, and nothing reads it" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EAF6EC;strokeColor=#2E7D32;fontColor=#1B5E20;fontSize=10;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="400" y="70" width="300" height="70" as="geometry" />
         </mxCell>
 
