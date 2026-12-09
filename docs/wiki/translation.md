@@ -89,4 +89,4 @@ next path for everything else.
 
 ## Build Integration
 
-`docker/django/entrypoint.sh` runs `compilemessages` before `collectstatic` on every `web-dev` and `web-prod` start. The `.mo` files are gitignored (binary build artifacts). After editing a `.po` file locally, restart the container to compile it.
+`docker/django/entrypoint.sh` runs `compilemessages` on every `web-dev` and `web-prod` start (on `web-dev`, before `collectstatic`). The `.mo` files are gitignored (binary build artifacts). After editing a `.po` file locally, restart the container to compile it.
