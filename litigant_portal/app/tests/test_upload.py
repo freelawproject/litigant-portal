@@ -8,6 +8,7 @@ import tempfile
 import zipfile
 from unittest.mock import patch
 
+import openpyxl
 import pytest
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -58,8 +59,6 @@ def make_zip(*names: str) -> bytes:
 
 
 def make_xlsx() -> bytes:
-    import openpyxl
-
     workbook = openpyxl.Workbook()
     workbook.active["A1"] = "name"
     buffer = io.BytesIO()
