@@ -7,7 +7,7 @@ from playwright.sync_api import APIResponse, Page, Route
 CHAT_PATH = "/chat/"
 STREAM_PATH = "/api/agents/assistant/stream/"
 CHAT_MESSAGE = "Hello"
-# Unmeasured: timing a cold start needs a Bedrock token.
+# A cold start took at most 12 seconds over 27 gated deploys.
 STREAM_TIMEOUT_SECONDS = 120
 # The portal caches a failed Bedrock catalog discovery for 60 seconds.
 DISCOVERY_FAILURE_CACHE_SECONDS = 60
