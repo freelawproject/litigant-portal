@@ -174,7 +174,7 @@ jobs:
         run: kubectl wait pods -n "$EKS_NAMESPACE" --for condition=Ready --timeout=300s "$TEMP_POD"
 
       - name: Collect static assets
-        run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage collectstatic --noinput --clear
+        run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage collectstatic --noinput
 
       - name: Apply migrations
         run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage migrate --noinput
