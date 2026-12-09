@@ -61,12 +61,9 @@ case "$1" in
         ;;
 
     web-prod)
-        echo "Starting production server ..."
+        # Static files, migrations, corpus sync and the superuser are deploy
+        # steps, so several pods can start at once.
         run_compilemessages
-        run_collectstatic
-        run_migrations
-        run_sync_corpus
-        run_bootstrap_superuser
         run_prod_server
         ;;
 
