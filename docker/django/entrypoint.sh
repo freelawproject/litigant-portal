@@ -9,6 +9,11 @@ run_migrations() {
     manage migrate --noinput
 }
 
+run_check_migrations() {
+    echo "Checking migrations ..."
+    manage migrate --check
+}
+
 run_bootstrap_superuser() {
     echo "Bootstrapping superuser ..."
     manage bootstrap_superuser
@@ -62,8 +67,10 @@ case "$1" in
 
     web-prod)
         # Static files, migrations, corpus sync and the superuser are deploy
-        # steps, so several pods can start at once.
+        # steps, so several pods can start at once. The check is read-only
+        # and stops a pod from serving an unmigrated database.
         run_compilemessages
+        run_check_migrations
         run_prod_server
         ;;
 
