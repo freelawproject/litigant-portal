@@ -179,7 +179,9 @@ jobs:
       - name: Apply migrations
         run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage migrate --noinput
 
+      # The corpus follows the web rollout: old code must not render new rows.
       - name: Sync corpus
+        if: ${{ needs.plan.outputs.skip_web != 'true' }}
         run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage sync_corpus --strict
 
       - name: Bootstrap superuser

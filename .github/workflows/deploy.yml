@@ -217,7 +217,9 @@ jobs:
           echo "It stops running after an hour but is kept around for debugging; the next deploy reaps it."
           exit 1
 
+      # The corpus follows the web rollout: old code must not render new rows.
       - name: Sync Corpus
+        if: ${{ !contains(needs.get-pr-labels.outputs.labels, 'skip-web-deploy') }}
         run: kubectl exec -n ${{ env.EKS_NAMESPACE }} temp-pod-${{ needs.build.outputs.sha_short }} -- manage sync_corpus --strict
 
       - name: Bootstrap Superuser
