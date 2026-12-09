@@ -217,6 +217,12 @@ jobs:
           echo "It stops running after an hour but is kept around for debugging; the next deploy reaps it."
           exit 1
 
+      - name: Sync Corpus
+        run: kubectl exec -n ${{ env.EKS_NAMESPACE }} temp-pod-${{ needs.build.outputs.sha_short }} -- manage sync_corpus --strict
+
+      - name: Bootstrap Superuser
+        run: kubectl exec -n ${{ env.EKS_NAMESPACE }} temp-pod-${{ needs.build.outputs.sha_short }} -- manage bootstrap_superuser
+
       # No `if:` here on purpose: when an earlier step fails this is skipped, so
       # the pod survives for the debugging the handler above points at. The reap
       # step at the top of the next deploy is what cleans it up.
