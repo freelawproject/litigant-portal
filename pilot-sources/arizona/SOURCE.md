@@ -7,6 +7,7 @@
 ## Notes
 
 - `_local/` (not tracked) holds the rest of the delivery: the original zip, the FLP executive briefing and project plan, the user stories (they shape QA scenarios, not the corpus), a duplicate Gavel spreadsheet, and an empty `FAQs.pdf`.
+- `_local/testing-responses/` (not tracked) holds the November 2026 tester round: each tester's workbook and screenshots, from the Arizona team's "Testing Responses" Drive folder (downloaded 2026-12-08). Internal use only; it gets replaced as the Drive folder updates.
 - `FAQs.pdf` arrived empty (0 bytes). Ask for it again.
 - `Defensive driving questions to Gavel.xlsx` logs questions people asked AZ's chatbot (input for #767).
 - Five PDFs are scans with no text layer: `AO200897-1.pdf`, and `How Will My Case Proceed`, `PE Options`, `PE Flowchart`, `Courtroom Etiquette` under `Scottsdale Municipal Information/`.

@@ -1,7 +1,8 @@
-# Corpus source documents (local archive)
+# Pilot source documents (local archive)
 
-Local archive of the **source material** court partners give us — official forms,
-instruction guides, and feedback — that backs the Topic Flow corpus.
+Local archive of everything court partners give us: forms, instruction guides,
+decision trees, project documents, and tester feedback. The curated part backs
+the Topic Flow corpus; the rest stays in each court's `_local/` folder.
 
 **The corpus is `litigant_portal/corpus/`.** It is read by `app/selectors/corpus.py` and
 synced to database rows by `sync_corpus`; the public flow pages and the chat assistant
@@ -18,7 +19,7 @@ court's `_local/` folder, which git ignores.
   local-only, because `.gitignore` re-includes one court at a time.
 - They are the partner's documents, kept exactly as delivered: git stores
   them as binary (`.gitattributes`), the prettier and trailing-whitespace
-  hooks skip `corpus-sources/`, and the large-file hook skips the partner
+  hooks skip `pilot-sources/`, and the large-file hook skips the partner
   file types there.
 - Court partners deliver them by uploading to a shared Google Drive; this
   directory holds our copy of those uploads.
@@ -28,7 +29,7 @@ court's `_local/` folder, which git ignores.
 Mirror the corpus keys — one directory per court, then per topic:
 
 ```
-corpus-sources/
+pilot-sources/
   <court-slug>/            # matches metadata.court, e.g. north-dakota
     <topic-slug>/          # matches the topic, e.g. adult-name-change
       *.docx, *.pdf …      # the files exactly as the partner delivered them
@@ -39,7 +40,7 @@ corpus-sources/
 Example:
 
 ```
-corpus-sources/north-dakota/adult-name-change/
+pilot-sources/north-dakota/adult-name-change/
   Instructions for a name change adult.docx
   Petition name change adult.docx
   …

@@ -2,7 +2,7 @@
 # Built from the decision tree's post-judgment path (Jamie, #720) and its
 # post-judgment cascade, plus the Self Help Center's training guides on
 # magistrate objections, motions, writs and set outs, and eviction record
-# removal (the tree and guides kept in corpus-sources/franklin-county-oh/_local/). The motion
+# removal (the tree and guides kept in pilot-sources/franklin-county-oh/_local/). The motion
 # forms are #1213 and #1214, record removal #1215.
 
 name: 'After an Eviction Judgment (Tenant)'

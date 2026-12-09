@@ -1,7 +1,7 @@
 # Eviction (Franklin County, OH), TENANT role, once a case is filed and
 # before the hearing. The directory locates the court and topic; the file
 # name is the flow slug. Rebuilt (#1210) from the decision tree and the Self
-# Help Center's training guides (kept in corpus-sources/franklin-county-oh/_local/).
+# Help Center's training guides (kept in pilot-sources/franklin-county-oh/_local/).
 # Before filing and after judgment are their own flows. The packet is the
 # Self Help Center's Answer (#610), made fillable by
 # scripts/fc_eviction_fillable.py.

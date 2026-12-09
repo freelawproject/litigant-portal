@@ -1,7 +1,7 @@
 # Eviction (Franklin County, OH), TENANT role, before a case is filed
 # (#1210). Built from the decision tree's pre-filing path (Taylor and
 # Jordan, #722) and the Self Help Center's rent escrow guide (April 2026),
-# both in corpus-sources/franklin-county-oh/ (the tree in _local/). The escrow
+# both in pilot-sources/franklin-county-oh/ (the tree in _local/). The escrow
 # application form is #1211.
 
 name: 'Before an Eviction Case Is Filed (Tenant)'
