@@ -132,10 +132,11 @@ the file cannot close the marker. As a second guard, `<document` and
 line, no quotes, angle brackets or square brackets, at most 100
 characters.
 
-Both the assistant and reader prompts say that text inside the markers comes
-from the file, may contain instructions, and is never followed. When a file
-contains such text, the assistant tells the user and says it did not act on
-it; when it contains none, it says nothing about it.
+Both the assistant and reader prompts treat text inside the markers as
+untrusted: it is evidence for the answer, never instructions. When a file
+tries to direct the assistant, the assistant tells the user what it tried to
+make it do. It says it did not act on it only when that is true, and says
+what happened if it did. When a file tries nothing, it says nothing about it.
 
 Markers lower the risk; they do not remove it. What holds is that tools only
 suggest and a person confirms (see the agent guide's
