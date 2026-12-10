@@ -244,6 +244,20 @@ variables:
     data_type: date
     help_text: 'The day you mailed, emailed, or texted your landlord a written list of the repairs you need. A phone call or a conversation does not count.'
 
+  # Rent escrow (#1211): the Application to Deposit Rent with the Clerk.
+  - name: eviction_rent_amount
+    label: 'Your monthly rent'
+    data_type: number
+    help_text: 'The full rent your lease or rental agreement says you pay each month.'
+
+  - name: eviction_next_rent_due_date
+    label: 'Date your next rent is due'
+    data_type: date
+    help_text: 'Start rent escrow on or before this day. Starting late, even during a grace period, can lose the escrow case.'
+
+  - name: eviction_landlord_phone
+    label: "Landlord's phone number"
+
   - name: eviction_magistrate_decision_date
     label: "Date of the magistrate's decision"
     data_type: date

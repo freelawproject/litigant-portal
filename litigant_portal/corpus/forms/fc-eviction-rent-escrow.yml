@@ -1,0 +1,45 @@
+# Application to Deposit Rent with the Clerk: the Franklin County Municipal
+# Court Rent Escrow Division's form, rev. 2/14/2014 (#1211). Source,
+# delivered flat and kept out of git:
+# pilot-sources/franklin-county-oh/_local/eviction-delivery/Escrow App.pdf.
+# The fillable copy beside this file is built by
+# scripts/fc_eviction_fillable.py, which names every field by its place on
+# the page.
+#
+# Left blank on purpose:
+# - tenant_address_line_2, landlord_address_line_2 and
+#   notice_landlord_address_line_2: city, state and ZIP joined, which the
+#   interview does.
+# - both phone numbers' area code and number: one phone split in two, which
+#   a template can't do. The interview splits them.
+# - rent_due_day and deposit_month: read off the next rent due date by the
+#   interview.
+# - tenant_signature: the tenant signs in front of a notary or the clerk.
+
+name: 'Application to Deposit Rent with the Clerk'
+# No url: the Rent Escrow window hands the form out; the clerk's site has
+# no copy to link.
+url: ''
+
+fields:
+  # The tenant
+  - pdf_field: 'tenant_name'
+    template: '{first_name} {middle_name} {last_name}'
+  - pdf_field: 'tenant_address_line_1'
+    template: '{street_address}'
+
+  # The landlord
+  - pdf_field: 'landlord_name'
+    template: '{eviction_landlord_name}'
+  - pdf_field: 'landlord_address_line_1'
+    template: '{eviction_landlord_street}'
+
+  # The rent
+  - pdf_field: 'rent_amount'
+    template: '{eviction_rent_amount}'
+
+  # Page 2: the clerk's notice, addressed to the landlord
+  - pdf_field: 'notice_landlord_name'
+    template: '{eviction_landlord_name}'
+  - pdf_field: 'notice_landlord_address_line_1'
+    template: '{eviction_landlord_street}'
