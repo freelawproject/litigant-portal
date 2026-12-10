@@ -9,10 +9,12 @@ name: 'After an Eviction Judgment (Tenant)'
 enabled: true
 order: 2
 
-# Warm handoff to the docassemble interview that fills the Objection to the
-# Magistrate's Decision (#1214). Only reviewed answers are sent.
+# Warm handoff to the after-judgment docassemble interview, which fills the
+# right filing for the tenant's situation: today the Objection to the
+# Magistrate's Decision (#1214). Only reviewed answers are sent. A route can
+# be chosen here later by prefilling the interview's `request`.
 handoff:
-  interview_reference: 'docassemble.fceviction:data/questions/objection.yml'
+  interview_reference: 'docassemble.fceviction:data/questions/after-judgment.yml'
   interview_prefill:
     first_name: tenant_first
     middle_name: tenant_middle

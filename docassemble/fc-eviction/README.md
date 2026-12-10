@@ -10,7 +10,7 @@ reproduce the Topic Flow → docassemble handoff fill locally (#610).
 | `answer.pdf`      | Answer of Defendant(s), "Rev. December 2021", made fillable (37 fields)           |
 | `answer.yml`      | Interview that fills it, prefilled from the tenant's confirmed answers            |
 | `objection.pdf`   | Objection to the Magistrate's Decision, the court's own fillable form (#1214)     |
-| `objection.yml`   | Interview that fills it, from the after-judgment page                             |
+| `after-judgment.yml` | The after-judgment page's interview: one route per filing, the Objection today |
 | `lp-branding.css` | Litigant Portal look on docassemble (copy of `../nd-name-change/lp-branding.css`) |
 
 ## Where the fillable PDF comes from

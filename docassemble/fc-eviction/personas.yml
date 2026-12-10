@@ -80,7 +80,7 @@ personas:
   # The magistrate ruled for the landlord on the 3rd; a day whose suffix is
   # "rd" checks the date split across the form's three blanks.
   jamie:
-    interview: objection.yml
+    interview: after-judgment.yml
     answers:
       case_number: '2026 CVG 067890'
       landlord_name: 'Riverside Commons LLC'

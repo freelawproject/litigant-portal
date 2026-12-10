@@ -7,7 +7,8 @@
 #
 # Left blank on purpose:
 # - day, month, year: one date split across three blanks, which a template
-#   can't do. The interview fills them from the decision date.
+#   can't do. The after-judgment interview fills them from the decision
+#   date.
 # - objection: the tenant's reasons, written in the interview.
 # - party, party2: radio groups (plaintiff or defendant) under the two
 #   signature lines. The interview marks defendant in both.

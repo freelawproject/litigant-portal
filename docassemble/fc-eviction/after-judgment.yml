@@ -1,14 +1,20 @@
 ---
-# docassemble interview: Franklin County Municipal Court, Objection to the
-# Magistrate's Decision, for a tenant (#1214).
+# docassemble interview: Franklin County Municipal Court, a tenant's filings
+# after an eviction judgment. One interview for the after-judgment page,
+# with one route per form (#1214). `request` picks the route.
+#
+# The portal can set `request` through the prefill handoff, from answers the
+# tenant gave on the page, so a route can be gated or chosen before the
+# interview opens. Today the Objection is the only route; the motion for
+# relief from judgment (#1213) and record removal (#1215) add theirs here.
 #
 # objection.pdf is the court's own fillable form, copied without its document
-# metadata. The attachment keys below are its field names. The corpus spec
-# of the same mapping is
+# metadata. The Objection attachment keys below are its field names. The
+# corpus spec of the same mapping is
 # litigant_portal/corpus/forms/fc-eviction-objection.yml.
 metadata:
-  title: Franklin County Objection to a Magistrate's Decision
-  short title: FCMC Objection
+  title: Franklin County Filings After an Eviction Judgment
+  short title: FCMC After Judgment
   authors:
     - Litigant Portal
 ---
@@ -20,7 +26,23 @@ initial: True
 code: |
   multi_user = True
 ---
+# The route, unless the portal set it. With a second route, this becomes a
+# question for a tenant the portal could not route.
+code: |
+  request = "objection"
+---
 mandatory: True
+code: |
+  case_number
+  landlord_name
+  tenant_first
+  if request == "objection":
+    decision_date
+    if objection_is_late:
+      late_objection_noted
+    objection_reasons
+    download_objection
+---
 question: |
   Your case
 subquestion: |
@@ -29,18 +51,17 @@ fields:
   - Case number: case_number
   - Your landlord's name, as written after "Plaintiff": landlord_name
 ---
-mandatory: True
 question: |
   Your name
 subquestion: |
-  This goes on your Objection as the person objecting.
+  This goes on your filing.
 fields:
   - First name: tenant_first
   - Middle name(s) (if any): tenant_middle
     required: False
   - Last name: tenant_last
 ---
-mandatory: True
+# Objection to the Magistrate's Decision
 question: |
   The magistrate's decision
 subquestion: |
@@ -50,7 +71,22 @@ fields:
   - Date of the magistrate's decision: decision_date
     datatype: date
 ---
-mandatory: True
+code: |
+  objection_is_late = today() > as_datetime(decision_date).plus(days=14)
+---
+question: |
+  The 14 days may have passed
+subquestion: |
+  An Objection is due within 14 days of the magistrate's decision, and that
+  was ${ format_date(as_datetime(decision_date).plus(days=14)) }. The court
+  may not accept it late.
+
+  If the 14 days have passed, a Motion for Relief from Judgment may still be
+  possible. The Self Help Center can help you decide.
+
+  You can still prepare the Objection.
+continue button field: late_objection_noted
+---
 question: |
   Why you object
 subquestion: |
@@ -94,7 +130,6 @@ attachment:
     - 'party': defendant
     - 'party2': defendant
 ---
-mandatory: True
 event: download_objection
 question: Your Objection is ready
 subquestion: |
