@@ -1,0 +1,112 @@
+---
+# docassemble interview: Franklin County Municipal Court, Objection to the
+# Magistrate's Decision, for a tenant (#1214).
+#
+# objection.pdf is the court's own fillable form, copied without its document
+# metadata. The attachment keys below are its field names. The corpus spec
+# of the same mapping is
+# litigant_portal/corpus/forms/fc-eviction-objection.yml.
+metadata:
+  title: Franklin County Objection to a Magistrate's Decision
+  short title: FCMC Objection
+  authors:
+    - Litigant Portal
+---
+features:
+  css: lp-branding.css
+---
+# Required for the prefill handoff, and only works from an `initial` block.
+initial: True
+code: |
+  multi_user = True
+---
+mandatory: True
+question: |
+  Your case
+subquestion: |
+  These are on the Summons and the Complaint your landlord filed.
+fields:
+  - Case number: case_number
+  - Your landlord's name, as written after "Plaintiff": landlord_name
+---
+mandatory: True
+question: |
+  Your name
+subquestion: |
+  This goes on your Objection as the person objecting.
+fields:
+  - First name: tenant_first
+  - Middle name(s) (if any): tenant_middle
+    required: False
+  - Last name: tenant_last
+---
+mandatory: True
+question: |
+  The magistrate's decision
+subquestion: |
+  The date is on the Magistrate's Decision you received from the court. You
+  have 14 days from that date to file your Objection.
+fields:
+  - Date of the magistrate's decision: decision_date
+    datatype: date
+---
+mandatory: True
+question: |
+  Why you object
+subquestion: |
+  Explain what you believe the magistrate got wrong in deciding your case. Be
+  specific: say which part of the decision you disagree with and why.
+
+  A judge reads this. If the judge agrees with you, the usual result is
+  another hearing.
+fields:
+  - Your reasons: objection_reasons
+    datatype: area
+---
+code: |
+  # "the 3rd day of December, 2026": the form prints "20" before the year.
+  decision = as_datetime(decision_date)
+  decision_day = str(decision.day) + (
+      "th"
+      if 11 <= decision.day % 100 <= 13
+      else {1: "st", 2: "nd", 3: "rd"}.get(decision.day % 10, "th")
+  )
+  decision_month = format_date(decision, format="MMMM")
+  decision_year = format_date(decision, format="yy")
+---
+attachment:
+  name: Objection to the Magistrate's Decision
+  filename: fcmc_objection_to_magistrate_decision
+  variable name: objection_doc
+  pdf template file: objection.pdf
+  fields:
+    # Caption
+    - 'plaintiff': ${ landlord_name }
+    - 'defendant': ${ " ".join(p for p in [tenant_first, tenant_middle, tenant_last] if p) }
+    - 'case number': ${ case_number }
+    # Who objects, and the decision's date
+    - 'objector': ${ " ".join(p for p in [tenant_first, tenant_middle, tenant_last] if p) }
+    - 'day': ${ decision_day }
+    - 'month': ${ decision_month }
+    - 'year': ${ decision_year }
+    - 'objection': ${ objection_reasons }
+    # The tenant is the defendant under both signature lines.
+    - 'party': defendant
+    - 'party2': defendant
+---
+mandatory: True
+event: download_objection
+question: Your Objection is ready
+subquestion: |
+  **[Download your Objection](${ objection_doc.pdf.url_for(attachment=True) })**
+
+  Before you file it:
+
+  - Sign the line above "Plaintiff / Defendant" in both places.
+  - Fill in the Certificate of Service by hand: your name, and the date you
+    mail a copy to your landlord, or to their attorney if they have one.
+  - File it with the Clerk of the Franklin County Municipal Court within 14
+    days of the magistrate's decision, and keep a copy.
+
+  You can still type into the form after you download it, to fix anything
+  before you print.
