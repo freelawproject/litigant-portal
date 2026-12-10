@@ -39,17 +39,10 @@ def _link_works(client, link):
     return not page.context.get("token_fail", False)
 
 
-@pytest.mark.parametrize(
-    ("enabled", "shown"), [(True, True), (False, False)], ids=["on", "off"]
-)
-def test_login_page_links_to_reset_only_when_email_is_on(
-    settings, client, enabled, shown
-):
-    settings.EMAIL_ENABLED = enabled
-
+def test_login_page_links_to_reset(client):
     html = client.get("/accounts/login/").content.decode()
 
-    assert (f'href="{RESET_URL}"' in html) is shown
+    assert f'href="{RESET_URL}"' in html
 
 
 def test_reset_emails_a_link_that_opens_the_set_password_page(

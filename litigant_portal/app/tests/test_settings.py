@@ -133,7 +133,6 @@ def test_debug_without_host_prints_email_to_console():
     assert config["MAILERS"]["default"] == {
         "BACKEND": "django.core.mail.backends.console.EmailBackend"
     }
-    assert config["EMAIL_ENABLED"] is True
 
 
 def test_host_sends_over_smtp_when_debug_on():
@@ -143,7 +142,6 @@ def test_host_sends_over_smtp_when_debug_on():
         config["MAILERS"]["default"]["BACKEND"]
         == "django.core.mail.backends.smtp.EmailBackend"
     )
-    assert config["EMAIL_ENABLED"] is True
 
 
 def test_smtp_options_read_environment():
@@ -163,7 +161,6 @@ def test_smtp_options_read_environment():
             "timeout": 10,
         },
     }
-    assert config["EMAIL_ENABLED"] is True
 
 
 @pytest.mark.parametrize(
@@ -207,14 +204,13 @@ def test_ssl_flag_is_on_only_for_true(value):
 @pytest.mark.parametrize(
     "host", [None, "", "  "], ids=["unset", "empty", "blank"]
 )
-def test_missing_host_drops_mail_and_disables_email(host):
+def test_missing_host_drops_mail(host):
     environ = {} if host is None else {"EMAIL_HOST": host}
     config = _email_config(environ)
 
     assert config["MAILERS"]["default"] == {
         "BACKEND": "django.core.mail.backends.dummy.EmailBackend"
     }
-    assert config["EMAIL_ENABLED"] is False
 
 
 @pytest.mark.parametrize(

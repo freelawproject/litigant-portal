@@ -396,7 +396,6 @@ elif DEBUG:
 else:
     _mailer = {"BACKEND": "django.core.mail.backends.dummy.EmailBackend"}
 MAILERS = {"default": _mailer}
-EMAIL_ENABLED = DEBUG or bool(_email_host)
 # New accounts confirm their address wherever real mail goes out.
 ACCOUNT_EMAIL_VERIFICATION = "mandatory" if _email_host else "none"
 # Sign-in already needs a confirmed address where confirming is possible.

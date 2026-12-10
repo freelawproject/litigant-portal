@@ -598,7 +598,7 @@ def _link(message) -> str:
 
 
 @pytest.mark.postgres
-@override_settings(DEPLOYMENT_ENV="prod", PILOT=True, EMAIL_ENABLED=True)
+@override_settings(DEPLOYMENT_ENV="prod", PILOT=True)
 class InviteTests(TierSetup):
     def create(self, email="new@example.com", **extra):
         return self.client.post(
@@ -685,7 +685,7 @@ class InviteTests(TierSetup):
 
 
 @pytest.mark.postgres
-@override_settings(DEPLOYMENT_ENV="prod", PILOT=True, EMAIL_ENABLED=True)
+@override_settings(DEPLOYMENT_ENV="prod", PILOT=True)
 class PasswordLinkTests(TierSetup):
     def send(self, target, viewer=None):
         client = client_for(viewer) if viewer else self.client
@@ -788,7 +788,6 @@ class PasswordLinkTests(TierSetup):
 def test_password_link_allows_thirty_a_minute_per_ip(ratelimited, settings):
     settings.DEPLOYMENT_ENV = "prod"
     settings.PILOT = True
-    settings.EMAIL_ENABLED = True
     client = client_for(
         join(account("ca", "ca@court.gov"), COURT_ADMINS_GROUP)
     )
