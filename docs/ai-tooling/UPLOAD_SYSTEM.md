@@ -14,7 +14,10 @@ Code: [`services/upload.py`](../../litigant_portal/app/services/upload.py)
 - **Allowed types** (`ALLOWED_UPLOAD_TYPES`): pdf, doc/docx, xls/xlsx, txt,
   md, csv, rtf, png, jpg/jpeg, gif, webp. The **file extension is the source
   of truth** for the stored content type — client-sent MIME types are
-  unreliable. Max size **20 MB**.
+  unreliable. The content must match it (`_content_matches`): binary types
+  by their leading bytes, docx/xlsx by the package parts and the `word/` or
+  `xl/` folder inside the ZIP, and text types must be UTF-8 with no NUL
+  byte. Max size **20 MB**.
 - **Endpoints**: `api/agents/assistant/uploads/` (list / create / delete),
   backed by `user_upload_create` / `user_upload_delete`.
 - **Storage**: a `UserUpload` row owned by a `UserIdentity`, with the file at

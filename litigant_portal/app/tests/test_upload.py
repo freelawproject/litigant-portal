@@ -5,8 +5,10 @@ DB-free."""
 
 import io
 import tempfile
+import zipfile
 from unittest.mock import patch
 
+import openpyxl
 import pytest
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -22,6 +24,7 @@ from litigant_portal.app.services.upload import (
     READER_MAX_PAGES,
     READER_MAX_TEXT_TOKENS,
     UploadValidationError,
+    _content_matches,
     user_upload_create,
     user_upload_llm_parts,
     user_upload_reader_limit_error,
@@ -47,6 +50,47 @@ def make_pdf(pages: int = 1) -> bytes:
     return buffer.getvalue()
 
 
+def make_zip(*names: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name in names:
+            archive.writestr(name, "<x/>")
+    return buffer.getvalue()
+
+
+def make_xlsx() -> bytes:
+    workbook = openpyxl.Workbook()
+    workbook.active["A1"] = "name"
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def make_ooxml(main_part: str) -> bytes:
+    return make_zip("[Content_Types].xml", "_rels/.rels", main_part)
+
+
+def make_docx() -> bytes:
+    return make_ooxml("word/document.xml")
+
+
+def make_zip_with_undecodable_name() -> bytes:
+    # A non-ASCII name sets the UTF-8 flag; the swapped bytes are not UTF-8.
+    data = make_ooxml("word/docum\u00e9nt.xml")
+    return data.replace("\u00e9".encode(), b"\xff\xfe")
+
+
+def make_zip_with_unsupported_version() -> bytes:
+    data = bytearray(make_docx())
+    entry = data.index(b"PK\x01\x02")
+    data[entry + 6 : entry + 8] = (99).to_bytes(2, "little")
+    return bytes(data)
+
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
+OLE_BYTES = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 8
+
+
 def test_wrong_file_type_message_names_the_extension_and_allowed_kinds():
     file = SimpleUploadedFile("report.exe", b"x")
     with pytest.raises(UploadValidationError) as excinfo:
@@ -62,6 +106,118 @@ def test_too_large_message_states_the_limit():
     with pytest.raises(UploadValidationError) as excinfo:
         user_upload_create(identity=None, file=file)
     assert str(excinfo.value) == "File is too large (max 20 MB)."
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        ("page.pdf", b"<!doctype html><html></html>"),
+        ("photo.png", b"MZ\x90\x00\x03\x00"),
+        ("photo.jpg", PNG_BYTES),
+        ("letter.docx", b"%PDF-1.7\n"),
+        ("letter.docx", make_xlsx()),
+        ("letter.docx", make_zip("readme.txt")),
+        ("letter.docx", make_zip("word/document.xml")),
+        ("letter.docx", make_zip_with_undecodable_name()),
+        ("letter.docx", make_zip_with_unsupported_version()),
+        ("letter.doc", b"plain text"),
+    ],
+    ids=[
+        "html-as-pdf",
+        "program-as-png",
+        "png-as-jpg",
+        "pdf-as-docx",
+        "xlsx-as-docx",
+        "zip-as-docx",
+        "zip-with-word-folder-as-docx",
+        "zip-with-undecodable-name-as-docx",
+        "zip-with-unsupported-version-as-docx",
+        "text-as-doc",
+    ],
+)
+def test_content_that_does_not_match_the_extension_is_rejected(name, data):
+    file = SimpleUploadedFile(name, data)
+    with pytest.raises(UploadValidationError) as excinfo:
+        user_upload_create(identity=None, file=file)
+    extension = "." + name.rsplit(".", 1)[1]
+    assert str(excinfo.value) == (
+        f"This file's content doesn't match its type ({extension}). "
+        "Check the file and try again."
+    )
+
+
+@pytest.mark.parametrize(
+    ("extension", "data"),
+    [
+        (".pdf", make_pdf()),
+        (".png", PNG_BYTES),
+        (".jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 8),
+        (".jpeg", b"\xff\xd8\xff\xe1" + b"\x00" * 8),
+        (".gif", b"GIF87a" + b"\x00" * 8),
+        (".gif", b"GIF89a" + b"\x00" * 8),
+        (".webp", b"RIFF\x00\x00\x00\x00WEBPVP8 "),
+        (".doc", OLE_BYTES),
+        (".xls", OLE_BYTES),
+        (".docx", make_docx()),
+        (".docx", make_ooxml("word/document2.xml")),
+        (".xlsx", make_xlsx()),
+        (".xlsx", make_ooxml("xl/workbook2.xml")),
+        (".rtf", b"{\\rtf1\\ansi hello}"),
+    ],
+    ids=[
+        "pdf",
+        "png",
+        "jpg",
+        "jpeg",
+        "gif87a",
+        "gif89a",
+        "webp",
+        "doc",
+        "xls",
+        "docx",
+        "docx-renamed-main-part",
+        "xlsx",
+        "xlsx-renamed-main-part",
+        "rtf",
+    ],
+)
+def test_content_that_matches_the_extension_is_accepted(extension, data):
+    assert _content_matches(extension, data)
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        ("notes.txt", "Señor García".encode("latin-1")),
+        ("notes.txt", "Señor García".encode("utf-16")),
+        ("data.csv", b"MZ\x90\x00\x03\x00\xff\xfe"),
+        ("notes.md", b"# Title\x00body"),
+    ],
+    ids=["latin-1", "utf-16", "program-as-csv", "nul-byte"],
+)
+def test_text_file_that_is_not_utf8_is_rejected(name, data):
+    file = SimpleUploadedFile(name, data)
+    with pytest.raises(UploadValidationError) as excinfo:
+        user_upload_create(identity=None, file=file)
+    assert str(excinfo.value) == (
+        "This file can't be read as text. "
+        "Save it as plain text (UTF-8) and try again."
+    )
+
+
+@pytest.mark.parametrize(
+    ("extension", "data"),
+    [
+        (".txt", b"hello world"),
+        (".txt", "Señor García".encode()),
+        (".csv", "\ufeffname,city\nAna,Bogotá\n".encode()),
+        (".md", b"# Title\n\n- item\n"),
+        (".txt", b""),
+    ],
+    ids=["plain", "utf-8-accents", "csv-with-bom", "markdown", "empty"],
+)
+def test_utf8_text_file_is_accepted(extension, data):
+    assert _content_matches(extension, data)
 
 
 @pytest.mark.postgres
@@ -339,6 +495,14 @@ class UploadMetadataTests(TestCase):
         self.assertEqual(upload.text_chars, 11)
         self.assertIsNone(upload.pages)
 
+    def test_docx_with_matching_content_is_stored(self):
+        upload = user_upload_create(
+            identity=self.identity,
+            file=SimpleUploadedFile("letter.docx", make_docx()),
+        )
+        self.assertEqual(upload.content_type, DOCX_TYPE)
+        self.assertTrue(UserUpload.objects.filter(id=upload.id).exists())
+
     def test_delete_removes_row_and_stored_file(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
 
@@ -548,7 +712,7 @@ class UploadSerializeTests(TestCase):
         )
 
     def test_image_content_type_sets_is_image(self):
-        upload = self._upload("photo.png")
+        upload = self._upload("photo.png", PNG_BYTES)
         self.assertTrue(user_upload_serialize(upload)["is_image"])
 
     def test_render_list_preserves_requested_order(self):
