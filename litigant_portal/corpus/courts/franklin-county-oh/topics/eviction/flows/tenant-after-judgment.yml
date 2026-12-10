@@ -9,6 +9,18 @@ name: 'After an Eviction Judgment (Tenant)'
 enabled: true
 order: 2
 
+# Warm handoff to the docassemble interview that fills the Objection to the
+# Magistrate's Decision (#1214). Only reviewed answers are sent.
+handoff:
+  interview_reference: 'docassemble.fceviction:data/questions/objection.yml'
+  interview_prefill:
+    first_name: tenant_first
+    middle_name: tenant_middle
+    last_name: tenant_last
+    eviction_case_number: case_number
+    eviction_landlord_name: landlord_name
+    eviction_magistrate_decision_date: decision_date
+
 # The page, top to bottom.
 layout:
   - overview
@@ -24,6 +36,7 @@ layout:
   - record_removal
   - credit_reports
   - interview
+  - packet
   - calendar
   - contacts
   - resources
@@ -53,7 +66,7 @@ sections:
     content: |
       Magistrates hear eviction cases in Franklin County. If you believe the magistrate made a legal mistake in deciding your case, you can file an Objection to Magistrate's Decision, and a judge will review it.
 
-      You have 14 days from the magistrate's decision to file an objection. Enter the date of the magistrate's decision below to see that deadline on your calendar. The court has its own form for this.
+      You have 14 days from the magistrate's decision to file an objection. Enter the date of the magistrate's decision below to see that deadline on your calendar. The court has its own form for this, and this page can fill it in for you.
 
       Filing an objection does not stop a set out by itself. If the judge agrees with your objection, the usual result is another hearing where both sides explain their arguments.
 
@@ -161,6 +174,25 @@ interview:
       - eviction_magistrate_decision_date
       - eviction_judgment_date
       - eviction_writ_posted_date
+  # For the Objection (#1214). Answers the tenant already gave on another
+  # Franklin page show here filled in.
+  - id: interview-your-case
+    title: 'Your case'
+    description: 'These are on the Summons and the Complaint your landlord filed.'
+    variables:
+      - eviction_case_number
+      - eviction_landlord_name
+  - id: interview-your-name
+    title: 'Your name'
+    description: 'This goes on your Objection as the person objecting.'
+    variables:
+      - first_name
+      - middle_name
+      - last_name
+
+# The filing packet.
+packet:
+  - form: fc-eviction-objection
 
 deadlines:
   - id: objection_due
