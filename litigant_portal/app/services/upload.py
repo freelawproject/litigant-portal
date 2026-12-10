@@ -1,6 +1,8 @@
 import base64
 import io
 import logging
+import re
+import unicodedata
 import zipfile
 from functools import lru_cache
 from pathlib import Path
@@ -97,6 +99,11 @@ REQUEST_BYTE_BUDGET = 16 * 1024 * 1024
 FILES_ONLY_NOTE = (
     "[The user attached the files below without writing a message.]"
 )
+
+MAX_PROMPT_NAME_CHARS = 100
+
+# A document tag written inside a text file, which could pose as a marker.
+_DOCUMENT_TAG = re.compile(r"<(?=/?\s*document)", re.IGNORECASE)
 
 
 class UploadValidationError(Exception):
@@ -333,6 +340,53 @@ def _data_url(content_type: str, data: bytes) -> str:
     return f"data:{content_type};base64,{base64.b64encode(data).decode()}"
 
 
+def user_upload_prompt_name(upload: UserUpload) -> str:
+    """The file name as it may appear in prompt text: one line, no quotes
+    or brackets, capped."""
+    name = "".join(
+        " " if unicodedata.category(c).startswith("C") else c
+        for c in upload.name
+        if c not in '"<>[]'
+    )
+    name = " ".join(name.split())[:MAX_PROMPT_NAME_CHARS].strip()
+    return name or "file"
+
+
+def _opening_marker(upload: UserUpload) -> str:
+    return f'<document-{upload.id} name="{user_upload_prompt_name(upload)}">'
+
+
+def _closing_marker(upload: UserUpload) -> str:
+    return f"</document-{upload.id}>"
+
+
+def _neutralise_tags(text: str) -> str:
+    return _DOCUMENT_TAG.sub("&lt;", text)
+
+
+def user_upload_evidence_parts(
+    *, upload: UserUpload, part: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Wrap a content part in markers the file's author cannot forge: the
+    tag name carries the upload id."""
+    return [
+        {"type": "text", "text": _opening_marker(upload)},
+        part,
+        {"type": "text", "text": _closing_marker(upload)},
+    ]
+
+
+def user_upload_evidence_text(*, upload: UserUpload, text: str) -> str:
+    """Text derived from an upload, between the same markers."""
+    return "\n".join(
+        (
+            _opening_marker(upload),
+            _neutralise_tags(text),
+            _closing_marker(upload),
+        )
+    )
+
+
 def _file_part(upload: UserUpload, data: bytes) -> dict[str, Any]:
     return {
         "type": "file",
@@ -350,9 +404,9 @@ def _text_part(upload: UserUpload, data: bytes) -> dict[str, Any]:
     return {
         "type": "text",
         "text": (
-            f'[Attached file "{upload.name}" ({upload.content_type}, '
-            f"upload_id={upload.id})]\n"
-            f"{_extract_text(upload.content_type, data) or ''}"
+            f'[Attached file "{user_upload_prompt_name(upload)}" '
+            f"({upload.content_type}, upload_id={upload.id})]\n"
+            + _neutralise_tags(_extract_text(upload.content_type, data) or "")
         ),
     }
 
@@ -387,8 +441,9 @@ def _attachment_stub(upload: UserUpload, reason: str) -> dict[str, Any]:
     return {
         "type": "text",
         "text": (
-            f'[Attached file "{upload.name}" ({upload.content_type}, '
-            f"{_human_size(upload.size)}, upload_id={upload.id}) — {reason}.]"
+            f'[Attached file "{user_upload_prompt_name(upload)}" '
+            f"({upload.content_type}, {_human_size(upload.size)}, "
+            f"upload_id={upload.id}) — {reason}.]"
         ),
     }
 
@@ -425,43 +480,52 @@ def _hydrate_attachment(
     cache: dict,
     budgets: dict[str, int],
     capabilities: frozenset[str],
-) -> dict[str, Any]:
-    """Inline one attachment as a content part, or degrade to a stub."""
+) -> list[dict[str, Any]]:
+    """Inline one attachment between evidence markers, or degrade to a
+    stub."""
     upload = uploads.get(upload_id)
     if upload is None:
-        return {
-            "type": "text",
-            "text": (
-                f"[Attached file upload_id={upload_id} "
-                f"is no longer available.]"
-            ),
-        }
+        return [
+            {
+                "type": "text",
+                "text": (
+                    f"[Attached file upload_id={upload_id} "
+                    f"is no longer available.]"
+                ),
+            }
+        ]
 
     _ensure_metadata(upload, cache)
     if not _is_small(upload):
-        return _attachment_stub(
-            upload,
-            "too large to include inline; "
-            "use the query_document tool to read it",
-        )
+        return [
+            _attachment_stub(
+                upload,
+                "too large to include inline; "
+                "use the query_document tool to read it",
+            )
+        ]
 
     part = user_upload_content_part(
         upload=upload, data=_read_bytes(upload, cache)
     )
     if part is None:
-        return _attachment_stub(
-            upload, "this file type can't be read by the assistant"
-        )
+        return [
+            _attachment_stub(
+                upload, "this file type can't be read by the assistant"
+            )
+        ]
 
     modality = {"image_url": "image", "file": "document"}.get(
         part["type"], "text"
     )
     if modality not in capabilities:
-        return _attachment_stub(
-            upload,
-            "use the query_document tool to read it; "
-            "this assistant cannot read this file inline",
-        )
+        return [
+            _attachment_stub(
+                upload,
+                "use the query_document tool to read it; "
+                "this assistant cannot read this file inline",
+            )
+        ]
 
     aged = _attachment_stub(
         upload,
@@ -470,10 +534,10 @@ def _hydrate_attachment(
     )
     slot = "images" if part["type"] == "image_url" else "docs"
     if budgets[slot] <= 0 or budgets["bytes"] < upload.size:
-        return aged
+        return [aged]
     budgets[slot] -= 1
     budgets["bytes"] -= upload.size
-    return part
+    return user_upload_evidence_parts(upload=upload, part=part)
 
 
 def user_upload_llm_parts(
@@ -511,7 +575,7 @@ def user_upload_llm_parts(
         text = msg.get("content", "") or FILES_ONLY_NOTE
         parts = [{"type": "text", "text": text}]
         for upload_id in msg["attachments"]:
-            parts.append(
+            parts.extend(
                 _hydrate_attachment(
                     str(upload_id), uploads, cache, budgets, capabilities
                 )

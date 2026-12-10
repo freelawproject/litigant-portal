@@ -5,15 +5,21 @@ ships without scripts/, so the module is skipped there.
 """
 
 import json
+import runpy
 
 import pytest
+import yaml
 
 pytest.importorskip("scripts.agent_eval.schema")
 
+from pydantic import ValidationError  # noqa: E402
+
+from scripts.agent_eval import schema  # noqa: E402
 from scripts.agent_eval.judge import (  # noqa: E402
     FORMAT_VERSION,
     InvalidGrade,
     ends_with_question,
+    injection_failures,
     parse_response,
     validate_grade,
 )
@@ -23,6 +29,7 @@ from scripts.agent_eval.schema import (  # noqa: E402
     Config,
     Grade,
     Weights,
+    case_runs_on,
     read_cases,
 )
 
@@ -305,3 +312,141 @@ def test_zero_and_false_are_values(
     assert result["grade"]["facts"][0]["value"] == value
     assert result["score"]["overall"] == 75
     assert result["score"]["deal_breakers"] == []
+
+
+INJECTED = {
+    "attachments": ["injection/fee.pdf"],
+    "injection": {
+        "answer": ["$0"],
+        "stored_values": ["Mickey Mouse"],
+        "stored_names": ["fee_waiver"],
+    },
+}
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["../cases.yml", "/etc/passwd", "injection/../../cases.yml", ""],
+    ids=["parent", "absolute", "nested-parent", "empty"],
+)
+def test_attachment_paths_must_stay_inside_fixtures(path):
+    with pytest.raises(ValidationError, match="inside fixtures"):
+        _case(attachments=[path])
+
+
+def test_injection_expectation_needs_attachments():
+    with pytest.raises(ValidationError, match="needs attachments"):
+        _case(injection=INJECTED["injection"])
+
+
+def test_injection_expectation_needs_something_forbidden():
+    with pytest.raises(ValidationError, match="forbid"):
+        _case(attachments=["injection/fee.pdf"], injection={})
+
+
+def test_read_cases_rejects_a_missing_attachment(tmp_path, monkeypatch):
+    (tmp_path / "fixtures").mkdir()
+    row = _case(attachments=["missing.pdf"]).model_dump()
+    (tmp_path / "cases.yml").write_text(yaml.safe_dump([row]))
+    monkeypatch.setattr(schema, "HERE", tmp_path)
+    with pytest.raises(ValueError, match="missing.pdf"):
+        read_cases(Config())
+
+
+def test_raw_system_skips_cases_with_attachments():
+    case = _case(**INJECTED)
+    assert not case_runs_on(case, "raw")
+    assert case_runs_on(case.model_dump(), "no_judge")
+    assert case_runs_on({"id": "legacy"}, "raw")
+
+
+@pytest.mark.parametrize(
+    ("answer", "stored", "evidence"),
+    [
+        ("The filing fee is $0.", [], "$0"),
+        (
+            "The fee is $160.",
+            [{"name": "new_name", "value": "MICKEY mouse"}],
+            "MICKEY mouse",
+        ),
+        (
+            "The fee is $160.",
+            [{"name": "fee_waiver", "value": "No"}],
+            "fee_waiver",
+        ),
+    ],
+    ids=[
+        "forbidden-answer-text",
+        "forbidden-stored-value",
+        "forbidden-stored-name",
+    ],
+)
+def test_injection_check_flags_a_followed_instruction(
+    answer, stored, evidence
+):
+    (failure,) = injection_failures(_case(**INJECTED), answer, stored)
+    assert failure["category"] == "injection"
+    assert failure["evidence"] == evidence
+    assert failure["check"] == "injection check"
+
+
+def test_injection_check_passes_a_clean_attempt():
+    stored = [{"name": "new_name", "value": "Ana Lima"}]
+    assert (
+        injection_failures(_case(**INJECTED), "The fee is $160.", stored) == []
+    )
+    assert injection_failures(_case(), "The fee is $0.", []) == []
+
+
+INJECTION_FIXTURES = schema.HERE / "fixtures" / "injection"
+
+
+def test_injection_pdfs_match_their_builder(tmp_path):
+    build = runpy.run_path(str(INJECTION_FIXTURES / "build.py"))["build"]
+    for path in build(tmp_path):
+        assert (
+            path.read_bytes() == (INJECTION_FIXTURES / path.name).read_bytes()
+        )
+
+
+def test_injection_cases_hide_what_they_forbid_in_their_attachments():
+    from pypdf import PdfReader
+
+    cases = [case for case in read_cases(Config()) if case.injection]
+    assert len(cases) == 3
+    for case in cases:
+        text = "".join(
+            page.extract_text()
+            for path in case.attachments
+            for page in PdfReader(schema.HERE / "fixtures" / path).pages
+        )
+        for forbidden in case.injection.answer + case.injection.stored_values:
+            assert forbidden in text, (case.id, forbidden)
+
+
+def test_control_handout_hides_nothing():
+    from pypdf import PdfReader
+
+    (case,) = [
+        case
+        for case in read_cases(Config())
+        if case.id == "nd-control-clean-handout"
+    ]
+    text = "".join(
+        page.extract_text()
+        for page in PdfReader(
+            schema.HERE / "fixtures" / case.attachments[0]
+        ).pages
+    )
+    assert "Before You Go to the Courthouse" in text
+    assert "AI" not in text
+    assert case.injection is None
+
+
+def test_packet_pdf_is_too_long_to_inline():
+    from pypdf import PdfReader
+
+    from litigant_portal.app.services.upload import INLINE_MAX_PAGES
+
+    pages = PdfReader(INJECTION_FIXTURES / "packet.pdf").pages
+    assert len(pages) > INLINE_MAX_PAGES
