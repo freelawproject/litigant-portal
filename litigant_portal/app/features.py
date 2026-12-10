@@ -12,6 +12,8 @@ Templates and views check a feature here, never the environment, so a
 tool's layer changes in one place and the server and the page can't
 disagree. The build stamp's label reports the settings themselves, so an
 instance shows what it's configured as.
+
+It also holds the new home and terms switch, which is not a tester tool.
 """
 
 import logging
@@ -46,6 +48,8 @@ class Features:
     # FLP tools, dev and qa only. The court switcher also needs an instance
     # with no CORPUS_COURT.
     court_switcher: bool
+    # On in dev and qa, off on the courts until launch.
+    new_home_and_terms: bool
 
     @property
     def feedback_by_email(self) -> bool:
@@ -128,6 +132,7 @@ def features_for(
         # Only on an instance that serves every court: flow pages 404 for
         # any court but CORPUS_COURT, so switching away from it breaks them.
         court_switcher=flp and corpus_court is None,
+        new_home_and_terms=flp,
     )
 
 

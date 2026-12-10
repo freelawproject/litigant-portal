@@ -99,6 +99,22 @@ def test_an_instance_pinned_to_one_court_has_no_court_switcher(env):
 
 
 @pytest.mark.parametrize(
+    ("env", "pilot", "on"),
+    [
+        ("dev", False, True),
+        ("qa", False, True),
+        ("prod", False, False),
+        ("prod", True, False),
+        ("qa", True, True),
+    ],
+    ids=["dev", "qa", "prod", "pilot", "pilot-set-on-qa"],
+)
+def test_new_home_and_terms_is_on_only_in_dev_and_qa(env, pilot, on):
+    result = features_for(env, pilot, feedback_email="")
+    assert result.new_home_and_terms is on
+
+
+@pytest.mark.parametrize(
     ("env", "pilot", "label"),
     [
         ("prod", False, ""),
