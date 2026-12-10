@@ -1,0 +1,32 @@
+# Objection to the Magistrate's Decision: the Franklin County Municipal
+# Court's form (#1214). Source, delivered already fillable and kept out of
+# git: pilot-sources/franklin-county-oh/_local/eviction-delivery/
+# Objection to Magistrates Decision Fillable.pdf. The copy beside this file
+# keeps its fields and drops its document metadata, which named a staff
+# account.
+#
+# Left blank on purpose:
+# - day, month, year: one date split across three blanks, which a template
+#   can't do. The interview fills them from the decision date.
+# - objection: the tenant's reasons, written in the interview.
+# - party, party2: radio groups (plaintiff or defendant) under the two
+#   signature lines. The interview marks defendant in both.
+# - the certificate of service: the form has no fields for it, so the
+#   tenant writes who was served and when, by hand.
+# - Signature2 and reset: the tenant signs; reset is the form's own button.
+
+name: "Objection to the Magistrate's Decision"
+url: 'https://www.fcmcclerk.com/forms/civil'
+
+fields:
+  # Caption
+  - pdf_field: 'plaintiff'
+    template: '{eviction_landlord_name}'
+  - pdf_field: 'defendant'
+    template: '{first_name} {middle_name} {last_name}'
+  - pdf_field: 'case number'
+    template: '{eviction_case_number}'
+
+  # Who objects
+  - pdf_field: 'objector'
+    template: '{first_name} {middle_name} {last_name}'
