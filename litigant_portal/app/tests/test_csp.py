@@ -21,7 +21,12 @@ PRIVATE_BUCKET = "https://litigantportal-private-storage.s3.amazonaws.com"
 
 
 def _settings(environ):
-    environ = {"SECRET_KEY": "test-secret-key", **environ}
+    environ = {
+        "SECRET_KEY": "test-secret-key",
+        "EMAIL_HOST": "smtp.example.org",
+        "DEFAULT_FROM_EMAIL": "no-reply@example.org",
+        **environ,
+    }
     with mock.patch.dict(os.environ, environ, clear=True):
         return runpy.run_path(litigant_portal.settings.__file__)
 

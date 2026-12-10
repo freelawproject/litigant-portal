@@ -10,13 +10,19 @@ from django.test import SimpleTestCase
 import litigant_portal.settings
 
 SECRET = {"SECRET_KEY": "test-secret-key"}
+MAIL = {
+    "EMAIL_HOST": "smtp.example.org",
+    "DEFAULT_FROM_EMAIL": "no-reply@example.org",
+}
 
 
 class GitShaSettingTests(SimpleTestCase):
     """Tests for the GIT_SHA deploy-provenance setting."""
 
     def _reload_settings(self, environ):
-        with mock.patch.dict(os.environ, {**SECRET, **environ}, clear=True):
+        with mock.patch.dict(
+            os.environ, {**SECRET, **MAIL, **environ}, clear=True
+        ):
             return importlib.reload(litigant_portal.settings)
 
     def test_git_sha_defaults_to_unknown(self):
@@ -29,7 +35,7 @@ class GitShaSettingTests(SimpleTestCase):
 
 class SecretKeySettingTests(SimpleTestCase):
     def _load(self, environ):
-        with mock.patch.dict(os.environ, environ, clear=True):
+        with mock.patch.dict(os.environ, {**MAIL, **environ}, clear=True):
             return runpy.run_path(litigant_portal.settings.__file__)
 
     def test_missing_key_raises_when_debug_off(self):
@@ -91,7 +97,7 @@ class BedrockSettingTests(SimpleTestCase):
             with self.subTest(value=value):
                 environ = {} if value is None else {"AWS_REGION": value}
                 with mock.patch.dict(
-                    os.environ, {**SECRET, **environ}, clear=True
+                    os.environ, {**SECRET, **MAIL, **environ}, clear=True
                 ):
                     config = runpy.run_path(litigant_portal.settings.__file__)
                 self.assertEqual(config["AWS_REGION"], expected)
@@ -105,7 +111,7 @@ class BedrockSettingTests(SimpleTestCase):
                     else {"BEDROCK_ALLOWED_GEOGRAPHY": value}
                 )
                 with mock.patch.dict(
-                    os.environ, {**SECRET, **environ}, clear=True
+                    os.environ, {**SECRET, **MAIL, **environ}, clear=True
                 ):
                     config = runpy.run_path(litigant_portal.settings.__file__)
                 self.assertEqual(
@@ -204,13 +210,11 @@ def test_ssl_flag_is_on_only_for_true(value):
 @pytest.mark.parametrize(
     "host", [None, "", "  "], ids=["unset", "empty", "blank"]
 )
-def test_missing_host_drops_mail(host):
+def test_missing_host_raises_when_debug_off(host):
     environ = {} if host is None else {"EMAIL_HOST": host}
-    config = _email_config(environ)
 
-    assert config["MAILERS"]["default"] == {
-        "BACKEND": "django.core.mail.backends.dummy.EmailBackend"
-    }
+    with pytest.raises(ImproperlyConfigured, match="EMAIL_HOST"):
+        _email_config(environ)
 
 
 @pytest.mark.parametrize(
@@ -225,20 +229,17 @@ def test_verification_is_mandatory_when_real_mail_goes_out(environ):
     assert config["MFA_ALLOW_UNVERIFIED_EMAIL"] is True
 
 
-@pytest.mark.parametrize(
-    "environ",
-    [{}, {"DEBUG": "true"}],
-    ids=["no-host", "debug"],
-)
-def test_verification_is_off_without_real_mail(environ):
-    config = _email_config(environ)
+def test_verification_is_off_without_real_mail():
+    config = _email_config({"DEBUG": "true"})
 
     assert config["ACCOUNT_EMAIL_VERIFICATION"] == "none"
     assert config["MFA_ALLOW_UNVERIFIED_EMAIL"] is True
 
 
 def test_from_address_reads_environment():
-    config = _email_config({"DEFAULT_FROM_EMAIL": "Portal <no-reply@x.org>"})
+    config = _email_config(
+        {"DEBUG": "true", "DEFAULT_FROM_EMAIL": "Portal <no-reply@x.org>"}
+    )
 
     assert config["DEFAULT_FROM_EMAIL"] == "Portal <no-reply@x.org>"
 
@@ -256,13 +257,8 @@ def test_host_without_from_address_raises(sender, debug):
         _email_config(environ)
 
 
-@pytest.mark.parametrize(
-    "environ",
-    [{}, {"DEBUG": "true"}],
-    ids=["no-host", "debug"],
-)
-def test_from_address_is_optional_without_smtp(environ):
-    config = _email_config(environ)
+def test_from_address_is_optional_without_smtp():
+    config = _email_config({"DEBUG": "true"})
 
     assert config["DEFAULT_FROM_EMAIL"] == "webmaster@localhost"
 
@@ -306,6 +302,6 @@ def test_email_environment_does_not_leak_into_deprecated_settings():
     ],
 )
 def test_staff_two_factor_rule_reads_environment(environ, required):
-    config = _email_config(environ)
+    config = _email_config({**MAIL, **environ})
 
     assert config["STAFF_TWO_FACTOR_REQUIRED"] is required
