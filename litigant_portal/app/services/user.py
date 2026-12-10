@@ -60,10 +60,9 @@ def user_two_factor_reset(*, user: User) -> None:
 def user_create(
     *, email: str, password: str | None = None, role: Tier = Tier.APP_USER
 ) -> User:
-    """Create an account in ``role``, with the password an admin set or,
-    without one, no usable password until the invite link sets it. The
-    address is recorded as verified the way ``bootstrap_superuser`` does
-    it.
+    """Create an account in ``role``. Without ``password`` it has no
+    usable password until the invite link sets it. The address is
+    recorded as verified the way ``bootstrap_superuser`` does it.
     """
     user = User.objects.create_user(
         username=email, email=email, password=password
@@ -85,12 +84,6 @@ def user_password_link_send(*, user: User, request) -> None:
     if not form.is_valid() or user not in form.users:
         raise ValidationError("This address does not reach the account")
     form.save(request)
-
-
-def user_password_set(*, user: User, password: str) -> None:
-    """Set a new password for an account."""
-    user.set_password(password)
-    user.save(update_fields=["password"])
 
 
 def user_active_set(*, user: User, active: bool) -> None:

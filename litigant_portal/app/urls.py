@@ -157,11 +157,6 @@ admin_api_patterns = [
         name="user_create",
     ),
     path(
-        "users/<int:user_id>/password/",
-        admin_views.user_password_view,
-        name="user_password",
-    ),
-    path(
         "users/<int:user_id>/password-link/",
         admin_views.user_password_link_view,
         name="user_password_link",
