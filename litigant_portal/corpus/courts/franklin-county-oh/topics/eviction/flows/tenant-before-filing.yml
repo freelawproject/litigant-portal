@@ -8,6 +8,28 @@ name: 'Before an Eviction Case Is Filed (Tenant)'
 enabled: true
 order: 0
 
+# Warm handoff to the docassemble interview that fills the Application to
+# Deposit Rent with the Clerk (#1211). Only reviewed answers are sent.
+handoff:
+  interview_reference: 'docassemble.fceviction:data/questions/rent-escrow.yml'
+  interview_prefill:
+    first_name: tenant_first
+    middle_name: tenant_middle
+    last_name: tenant_last
+    street_address: tenant_street
+    city: tenant_city
+    state: tenant_state
+    zip_code: tenant_zip
+    phone_number: tenant_phone
+    eviction_landlord_name: landlord_name
+    eviction_landlord_street: landlord_street
+    eviction_landlord_city: landlord_city
+    eviction_landlord_state: landlord_state
+    eviction_landlord_zip: landlord_zip
+    eviction_landlord_phone: landlord_phone
+    eviction_rent_amount: rent_amount
+    eviction_next_rent_due_date: next_rent_due_date
+
 # The page, top to bottom.
 layout:
   - overview
@@ -21,6 +43,7 @@ layout:
   - retaliation
   - keep_records
   - interview
+  - packet
   - calendar
   - contacts
   - resources
@@ -98,7 +121,7 @@ sections:
 
       Start on or before the day your rent is due. If rent is due on the 1st, go on the 1st or a few days before. Starting during a grace period can mean the court finds you were behind and gives the money to the landlord.
 
-      Bring your rent (cash or money order only) and a copy of your written repair request to the Rent Escrow window on the 3rd floor of the Municipal Court, 375 South High Street, Monday through Friday, 8 a.m. to 4 p.m. The clerk gives you an Application to Deposit Rent with the Clerk. It must be notarized, and the escrow clerks can notarize it for you.
+      Bring your rent (cash or money order only) and a copy of your written repair request to the Rent Escrow window on the 3rd floor of the Municipal Court, 375 South High Street, Monday through Friday, 8 a.m. to 4 p.m. You need an Application to Deposit Rent with the Clerk. This page can fill it in for you ahead of time, or the clerk gives you a blank one. Do not sign it until you are in front of the clerk or a notary: it must be notarized, and the escrow clerks can notarize it for you.
 
       There is no filing fee. The court keeps 1% of the rent you deposit. The clerk tells your landlord that you are escrowing rent. Every month until the repairs are made, pay your full rent to the court on time.
 
@@ -136,8 +159,46 @@ interview:
     variables:
       - eviction_notice_received_date
       - eviction_repair_request_date
+  # For the escrow application (#1211). Answers the tenant already gave on
+  # another Franklin page show here filled in.
+  - id: interview-your-rent
+    title: 'Your rent'
+    variables:
+      - eviction_rent_amount
+      - eviction_next_rent_due_date
+  - id: interview-your-landlord
+    title: 'Your landlord'
+    description: 'The person or company you pay rent to.'
+    variables:
+      - eviction_landlord_name
+      - eviction_landlord_street
+      - eviction_landlord_city
+      - eviction_landlord_state
+      - eviction_landlord_zip
+      - eviction_landlord_phone
+  - id: interview-your-name-and-contact-information
+    title: 'Your name and contact information'
+    description: 'This goes on your application so the court and your landlord can reach you.'
+    variables:
+      - first_name
+      - middle_name
+      - last_name
+      - street_address
+      - city
+      - state
+      - zip_code
+      - phone_number
+
+# The filing packet.
+packet:
+  - form: fc-eviction-rent-escrow
 
 deadlines:
+  - id: escrow_start
+    label: 'Last day to start rent escrow'
+    description: 'Bring your rent and the application to the Rent Escrow window on or before the day rent is due. Starting late, even during a grace period, can mean the court gives the money to your landlord.'
+    offset_days: 0
+    offset_from: eviction_next_rent_due_date
   - id: earliest_filing
     label: 'Earliest day your landlord can file'
     description: 'A landlord must wait at least three full days after the Notice to Leave before filing. The day it was posted does not count, and the last day cannot be a Sunday or legal holiday. This is a good window to pay what you owe or reach a written agreement.'
