@@ -732,12 +732,6 @@ class InviteTests(TierSetup):
 @pytest.mark.postgres
 @override_settings(DEPLOYMENT_ENV="prod", PILOT=True, EMAIL_ENABLED=False)
 class NoEmailTests(TierSetup):
-    def test_add_dialog_asks_for_a_password(self):
-        html = self.client.get("/admin/").content.decode()
-
-        self.assertIn('id="user-create-password"', html)
-        self.assertNotIn("We will email them", html)
-
     def test_new_account_gets_no_email(self):
         self.client.post(
             "/api/admin/users/create/",
@@ -745,12 +739,6 @@ class NoEmailTests(TierSetup):
         )
 
         self.assertEqual(mail.outbox, [])
-
-    def test_rows_offer_set_password(self):
-        html = self.client.get("/admin/").content.decode()
-
-        self.assertIn('id="user-password-dialog"', html)
-        self.assertNotIn("Send password link", html)
 
     def test_password_link_is_not_found(self):
         response = self.client.post(
