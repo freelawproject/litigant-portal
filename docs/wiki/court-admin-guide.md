@@ -59,7 +59,3 @@ You never see or choose anyone's password.
 ## What you can't do
 
 You can manage the people you add, but not other court admins or your own account. To change your own password, use **Change your own password** at the top of the Users tab. If you forget your password, use **Forgot your password?** on the sign-in page.
-
-## Instances without email
-
-Some instances can't send email yet. There, **Add account** asks you to type a password, and the button next to each person is **Password** instead of **Send password link**. Share the password with the person directly and safely, never by plain email or chat. People who sign up on their own are not asked to confirm their email address there.
