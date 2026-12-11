@@ -94,6 +94,11 @@ document.addEventListener('alpine:init', () => {
     userDialogId: null,
     userDialogEmail: '',
     userDialogError: '',
+    // Delete-account confirm (#1307): block double submit while the
+    // request is in flight. Labels are plain state so the CSP Alpine
+    // build can bind them without inline expressions.
+    userDeleting: false,
+    userDeleteButtonLabel: 'Delete account',
 
     // The server renders only the tabs this user may open (data-tabs), so
     // a user admin's dashboard opens on Users and never fetches the rest.
@@ -577,16 +582,24 @@ document.addEventListener('alpine:init', () => {
     },
 
     async deleteUser() {
-      const { ok, data } = await this.postUserAction(
-        this.userDialogId,
-        'delete'
-      )
-      if (!ok) {
-        this.userDialogError = data.error
-        return
+      if (this.userDeleting) return
+      this.userDeleting = true
+      this.userDeleteButtonLabel = 'Deleting…'
+      try {
+        const { ok, data } = await this.postUserAction(
+          this.userDialogId,
+          'delete'
+        )
+        if (!ok) {
+          this.userDialogError = data.error
+          return
+        }
+        this.closeUserDialogs()
+        await this.loadUsers()
+      } finally {
+        this.userDeleting = false
+        this.userDeleteButtonLabel = 'Delete account'
       }
-      this.closeUserDialogs()
-      await this.loadUsers()
     },
   }))
 })
