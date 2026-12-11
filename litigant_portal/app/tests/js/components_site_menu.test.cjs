@@ -21,7 +21,7 @@ const source = fs.readFileSync(
 
 function mountMenu({ open = true } = {}) {
   const context = {
-    window: {},
+    window: { addEventListener() {} },
     console: { error() {} },
     document: {
       addEventListener(name, handler) {

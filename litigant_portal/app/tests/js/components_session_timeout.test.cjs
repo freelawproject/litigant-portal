@@ -48,6 +48,7 @@ function mount({ timeout = 300, answers = [], pathname = '/chat/' } = {}) {
 
   const context = {
     window: {
+      addEventListener() {},
       location: {
         pathname,
         search: '?q=hello',
