@@ -4,6 +4,15 @@
  * All components use Alpine.data() with named registrations.
  * Directive values are dot-paths only (no expressions, ternaries, or inline JS).
  */
+
+// A page restored from the back/forward cache can show the last person's
+// answers, so it hides and loads again from the server.
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) return
+  document.documentElement.hidden = true
+  window.location.reload()
+})
+
 document.addEventListener('alpine:init', () => {
   // ===========================================================================
   // Auto-dismiss (toast notifications)

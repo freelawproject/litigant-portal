@@ -20,7 +20,7 @@ const source = fs.readFileSync(
 function mountStatus(text) {
   const timers = []
   const context = {
-    window: {},
+    window: { addEventListener() {} },
     console: { error() {} },
     setTimeout(fn, delay) {
       timers.push({ fn, delay })
