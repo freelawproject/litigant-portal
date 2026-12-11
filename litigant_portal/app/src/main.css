@@ -689,6 +689,18 @@
     }
   }
 
+  .auto-dismiss {
+    animation: auto-dismiss 1500ms ease-in-out forwards;
+  }
+
+  .auto-dismiss-3000 {
+    animation-duration: 3000ms;
+  }
+
+  .auto-dismiss-5000 {
+    animation-duration: 5000ms;
+  }
+
   @keyframes typing-bounce {
     0%,
     80%,

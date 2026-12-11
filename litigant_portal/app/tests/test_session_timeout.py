@@ -62,7 +62,7 @@ STICKY_ALERT_RE = re.compile(
     r'<button type="button"[^>]*aria-label="Close"[^>]*x-on:click="dismiss"'
 )
 TIMED_TOAST_RE = re.compile(
-    r'<div x-data="autoDismiss"[^>]*animation: auto-dismiss 5000ms[^>]*>'
+    r'<div x-data="autoDismiss"[^>]*\bauto-dismiss-5000\b[^>]*>'
     r"\s*<div role=\"status\"[^>]*>([^<]*)"
 )
 
