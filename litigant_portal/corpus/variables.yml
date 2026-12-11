@@ -336,6 +336,110 @@ variables:
       variable: eviction_defense_other
       value: true
 
+  # Counterclaims, in the order the Answer and Counterclaims prints them
+  # (#1212). A yes on eviction_counterclaim swaps the plain Answer for that
+  # form; the security deposit amount is the same eviction_security_deposit_amount
+  # the defenses use.
+  - name: eviction_counterclaim
+    label: 'My landlord owes me money'
+    data_type: boolean
+    help_text: 'For example, a security deposit they kept, repairs you made for them, rent you overpaid because of bad conditions, or an injury or damage to your things they caused. Your Answer then includes counterclaims, and the court can hear them with the eviction.'
+
+  - name: eviction_counterclaim_deposit
+    label: 'The landlord wrongly kept my security deposit, and I ask for twice the amount back'
+    data_type: boolean
+    asked_when:
+      variable: eviction_counterclaim
+      value: true
+
+  - name: eviction_counterclaim_repairs
+    label: 'I made repairs or improvements for the landlord in exchange for rent'
+    data_type: boolean
+    asked_when:
+      variable: eviction_counterclaim
+      value: true
+
+  - name: eviction_counterclaim_repairs_description
+    label: 'What repairs or improvements you made'
+    asked_when:
+      variable: eviction_counterclaim_repairs
+      value: true
+
+  - name: eviction_counterclaim_repairs_amount
+    label: 'What the repairs or improvements are worth'
+    data_type: number
+    asked_when:
+      variable: eviction_counterclaim_repairs
+      value: true
+
+  - name: eviction_counterclaim_conditions
+    label: 'The landlord would not fix problems at my home that I did not cause'
+    data_type: boolean
+    asked_when:
+      variable: eviction_counterclaim
+      value: true
+
+  # The form prints four numbered lines, one problem to a line.
+  - name: eviction_counterclaim_condition_1
+    label: 'A problem the landlord would not fix'
+    asked_when:
+      variable: eviction_counterclaim_conditions
+      value: true
+
+  - name: eviction_counterclaim_condition_2
+    label: 'Another problem (if any)'
+    asked_when:
+      variable: eviction_counterclaim_conditions
+      value: true
+
+  - name: eviction_counterclaim_condition_3
+    label: 'Another problem (if any)'
+    asked_when:
+      variable: eviction_counterclaim_conditions
+      value: true
+
+  - name: eviction_counterclaim_condition_4
+    label: 'Another problem (if any)'
+    asked_when:
+      variable: eviction_counterclaim_conditions
+      value: true
+
+  - name: eviction_counterclaim_rent_difference
+    label: 'I paid more rent than my home was worth because of its condition'
+    data_type: boolean
+    asked_when:
+      variable: eviction_counterclaim
+      value: true
+
+  - name: eviction_counterclaim_rent_difference_amount
+    label: 'How much more you paid than the home was worth'
+    data_type: number
+    help_text: 'The difference between the rent you pay and what you think a home in that condition should rent for.'
+    asked_when:
+      variable: eviction_counterclaim_rent_difference
+      value: true
+
+  - name: eviction_counterclaim_injury
+    label: 'The landlord caused me an injury or damaged my belongings'
+    data_type: boolean
+    asked_when:
+      variable: eviction_counterclaim
+      value: true
+
+  - name: eviction_counterclaim_injury_explanation
+    label: 'What happened'
+    asked_when:
+      variable: eviction_counterclaim_injury
+      value: true
+
+  - name: eviction_counterclaim_total
+    label: 'The total amount you ask the court to award you'
+    data_type: number
+    help_text: 'Add up what you are owed for each counterclaim you checked.'
+    asked_when:
+      variable: eviction_counterclaim
+      value: true
+
   - name: eviction_answer_mailed_date
     label: 'Date you mailed a copy of your Answer'
     data_type: date
