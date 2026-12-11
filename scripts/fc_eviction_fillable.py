@@ -29,6 +29,7 @@ committed. Nothing in the app runs this script.
 import shutil
 from pathlib import Path
 
+import pikepdf
 from formfyxer.pdf_wrangling import FieldType, FormField, set_fields
 from reportlab.lib.colors import black
 
@@ -153,16 +154,62 @@ ANSWER = [
     ],
 ]
 
+# Application to Deposit Rent with the Clerk, rev. 2/14/2014 (#1211). The
+# blanks the clerk or a notary fills get no field: the escrow case number,
+# the "sworn to" date, and the notary and deputy clerk lines. The mediation
+# start time is circled by hand. FormFyxer's names shifted onto the next
+# label here too (it called the rent amount ``due_on_the``).
+RENT_ESCROW = [
+    # Page 1: both parties, the rent, the tenant's signature.
+    [
+        _text("tenant_name", 37, 525, 228),
+        _text("tenant_address_line_1", 37, 504, 228),
+        _text("tenant_address_line_2", 37, 483, 228),
+        _text("tenant_phone_area_code", 103, 463, 30),
+        _text("tenant_phone", 137, 463, 132),
+        _text("landlord_name", 325, 525, 228),
+        _text("landlord_address_line_1", 325, 504, 228),
+        _text("landlord_address_line_2", 325, 483, 228),
+        _text("landlord_phone_area_code", 391, 463, 30),
+        _text("landlord_phone", 428, 463, 126),
+        _text("rent_amount", 272, 363, 44),
+        _text("rent_due_day", 373, 363, 28),
+        _text("deposit_month", 79, 351, 154),
+        _text("tenant_signature", 37, 147, 222),
+    ],
+    # Page 2: the clerk's notice to the landlord, addressed to them.
+    [
+        _text("notice_landlord_name", 59, 575, 228),
+        _text("notice_landlord_address_line_1", 37, 547, 252),
+        _text("notice_landlord_address_line_2", 37, 520, 252),
+    ],
+]
+
 FORMS = {
     # output slug: (source file, fields per page)
     "fc-eviction-answer": ("LL-T Answr.pdf", ANSWER),
+    "fc-eviction-rent-escrow": ("Escrow App.pdf", RENT_ESCROW),
 }
+
+
+def strip_metadata(path):
+    """Drop the document info and XMP metadata. The court's source files
+    name staff accounts and desktop paths there, and set_fields carries
+    them over. qpdf writes only reachable objects, so nothing orphaned is
+    left behind."""
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        for key in list(pdf.docinfo.keys()):
+            del pdf.docinfo[key]
+        if "/Metadata" in pdf.Root:
+            del pdf.Root.Metadata
+        pdf.save(path)
 
 
 def main():
     for slug, (source, fields) in FORMS.items():
         built = INTERVIEW_DIR / f"{slug.removeprefix('fc-eviction-')}.pdf"
         set_fields(SOURCES / source, built, fields, overwrite=True)
+        strip_metadata(built)
         shutil.copyfile(built, CORPUS_FORMS / f"{slug}.pdf")
         print(f"{slug}: {sum(len(page) for page in fields)} fields → {built}")
 

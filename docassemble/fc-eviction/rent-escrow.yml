@@ -1,0 +1,177 @@
+---
+# docassemble interview: Franklin County Municipal Court, Application to
+# Deposit Rent with the Clerk, for a tenant before any eviction is filed
+# (#1211).
+#
+# rent-escrow.pdf is the Rent Escrow Division's flat form made fillable by
+# scripts/fc_eviction_fillable.py. The attachment keys below are its field
+# names. The corpus spec of the same mapping is
+# litigant_portal/corpus/forms/fc-eviction-rent-escrow.yml.
+metadata:
+  title: Franklin County Application to Deposit Rent with the Clerk
+  short title: FCMC Rent Escrow
+  authors:
+    - Litigant Portal
+---
+features:
+  css: lp-branding.css
+---
+# Required for the prefill handoff, and only works from an `initial` block.
+initial: True
+code: |
+  multi_user = True
+---
+# The affidavit on the form swears to these. Any "no" stops the interview,
+# because the application would be false or the court would turn it down.
+mandatory: True
+question: |
+  Before you apply
+subquestion: |
+  The application includes a sworn statement. Answer each one truthfully.
+fields:
+  - I am current on my rent, with nothing overdue: current_on_rent
+    datatype: yesno
+  - I asked my landlord in writing to make the repairs, and gave them a reasonable time: gave_written_notice
+    datatype: yesno
+  - My landlord told me in writing that they rent out three or fewer homes: small_landlord
+    datatype: yesno
+  - I live in college or university housing: college_housing
+    datatype: yesno
+---
+mandatory: True
+code: |
+  if not current_on_rent or not gave_written_notice or small_landlord or college_housing:
+    not_eligible
+---
+event: not_eligible
+question: |
+  Rent escrow may not be open to you yet
+subquestion: |
+  % if not current_on_rent:
+  - You need to be current on rent before you start escrow. Pay what is due first.
+  % endif
+  % if not gave_written_notice:
+  - You need to ask your landlord in writing for the repairs, and give them a reasonable time (no more than 30 days), before you start escrow.
+  % endif
+  % if small_landlord:
+  - Escrow does not apply when a landlord rents out three or fewer homes and told you so in writing.
+  % endif
+  % if college_housing:
+  - Escrow does not apply to college or university housing.
+  % endif
+
+  The Self Help Center can talk through your other options, such as ending your lease.
+---
+mandatory: True
+question: |
+  Your rent
+fields:
+  - Your monthly rent: rent_amount
+    datatype: currency
+  - Date your next rent is due: next_rent_due_date
+    datatype: date
+---
+mandatory: True
+question: |
+  Your name and contact information
+fields:
+  - First name: tenant_first
+  - Middle name(s) (if any): tenant_middle
+    required: False
+  - Last name: tenant_last
+  - Street address: tenant_street
+  - City: tenant_city
+  - State: tenant_state
+    default: OH
+  - ZIP code: tenant_zip
+  - Phone number: tenant_phone
+    required: False
+---
+mandatory: True
+question: |
+  Your landlord
+subquestion: |
+  The person or company you pay rent to.
+fields:
+  - Landlord's name: landlord_name
+  - Landlord's street address: landlord_street
+  - Landlord's city: landlord_city
+  - Landlord's state: landlord_state
+    default: OH
+  - Landlord's ZIP code: landlord_zip
+  - Landlord's phone number: landlord_phone
+    required: False
+---
+# Money as the form prints it: digits, no dollar sign (the form has one).
+code: |
+  def money(amount):
+      return "" if amount in (None, "") else f"{amount:,.2f}"
+---
+# A phone as the form prints it: "(614) 555-0142" split into its area code
+# blank and the rest. A number that isn't ten digits goes whole into the
+# second blank.
+code: |
+  def phone_parts(phone):
+      digits = "".join(c for c in (phone or "") if c.isdigit())
+      if len(digits) == 11 and digits.startswith("1"):
+          digits = digits[1:]
+      if len(digits) != 10:
+          return "", phone or ""
+      return digits[:3], digits[3:6] + "-" + digits[6:]
+---
+code: |
+  # "due on the 1st of each month. This deposit is for the month of
+  # January 2027", both read off the next due date.
+  due = as_datetime(next_rent_due_date)
+  due_day = str(due.day) + (
+      "th"
+      if 11 <= due.day % 100 <= 13
+      else {1: "st", 2: "nd", 3: "rd"}.get(due.day % 10, "th")
+  )
+  deposit_month = format_date(due, format="MMMM yyyy")
+---
+attachment:
+  name: Application to Deposit Rent with the Clerk
+  filename: fcmc_rent_escrow_application
+  variable name: escrow_doc
+  pdf template file: rent-escrow.pdf
+  fields:
+    # The tenant
+    - 'tenant_name': ${ " ".join(p for p in [tenant_first, tenant_middle, tenant_last] if p) }
+    - 'tenant_address_line_1': ${ tenant_street }
+    - 'tenant_address_line_2': ${ tenant_city }, ${ tenant_state } ${ tenant_zip }
+    - 'tenant_phone_area_code': ${ phone_parts(tenant_phone)[0] }
+    - 'tenant_phone': ${ phone_parts(tenant_phone)[1] }
+    # The landlord
+    - 'landlord_name': ${ landlord_name }
+    - 'landlord_address_line_1': ${ landlord_street }
+    - 'landlord_address_line_2': ${ landlord_city }, ${ landlord_state } ${ landlord_zip }
+    - 'landlord_phone_area_code': ${ phone_parts(landlord_phone)[0] }
+    - 'landlord_phone': ${ phone_parts(landlord_phone)[1] }
+    # The rent
+    - 'rent_amount': ${ money(rent_amount) }
+    - 'rent_due_day': ${ due_day }
+    - 'deposit_month': ${ deposit_month }
+    # Page 2: the clerk's notice, addressed to the landlord
+    - 'notice_landlord_name': ${ landlord_name }
+    - 'notice_landlord_address_line_1': ${ landlord_street }
+    - 'notice_landlord_address_line_2': ${ landlord_city }, ${ landlord_state } ${ landlord_zip }
+---
+mandatory: True
+event: download_escrow
+question: Your application is ready
+subquestion: |
+  **[Download your application](${ escrow_doc.pdf.url_for(attachment=True) })**
+
+  Bring to the Rent Escrow window, 3rd floor, 375 South High Street, on or
+  before ${ format_date(next_rent_due_date) }:
+
+  - This application, **not signed yet**. You sign it in front of the clerk
+    or a notary, and the escrow clerks can notarize it for you.
+  - Your full rent, ${ currency(rent_amount) }, in cash or a money order.
+  - A copy of your written repair request.
+
+  On the application, circle the time of day you'd prefer for mediation.
+
+  You can still type into the form after you download it, to fix anything
+  before you print.

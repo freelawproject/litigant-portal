@@ -76,3 +76,32 @@ personas:
       landlord_state: 'OH'
       landlord_zip: '43215'
       mailed_date: '2026-11-17'
+
+  # Rent escrow (#1211). Current on rent and asked for repairs in writing:
+  # the application fills. Rent due on the 1st, a ten-digit phone for each
+  # side so both area code blanks fill.
+  taylor-escrow:
+    interview: rent-escrow.yml
+    answers:
+      current_on_rent: true
+      gave_written_notice: true
+      small_landlord: false
+      college_housing: false
+      rent_amount: 950
+      next_rent_due_date: '2027-01-01'
+      tenant_first: 'Taylor'
+      tenant_middle: ''
+      tenant_last: 'Morgan'
+      tenant_street: '45 Pine St Apt 2'
+      tenant_city: 'Columbus'
+      tenant_state: 'OH'
+      tenant_zip: '43206'
+      tenant_phone: '(614) 555-0142'
+      landlord_name: 'Maple Court Apartments'
+      landlord_street: '10 Oak St'
+      landlord_city: 'Columbus'
+      landlord_state: 'OH'
+      landlord_zip: '43215'
+      landlord_phone: '614-555-0199'
+  # No persona for the "not eligible" stop screen: it has no document, and
+  # interview-fill requires every persona to end with one.
