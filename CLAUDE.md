@@ -91,7 +91,7 @@ No auto-formatter for `.html` templates — djlint runs lint-only. **Load the gl
 
 Rules for authoring user-facing content — corpus YAML, UI strings, and prompt layers that shape chat output.
 
-**The corpus is one tree, `litigant_portal/corpus/`.** It is read by `app/selectors/corpus.py` and synced into database rows by `sync_corpus`; the public flow pages and the chat assistant both render from those rows. It is a court-scoped tree plus a shared variable glossary and `forms/`, hand-maintained and validated at startup by the `checks.corpus` Django system check. A `corpus/` change reaches the page only after `sync_corpus` runs (the Docker entrypoint runs it at startup).
+**The corpus is one tree, `litigant_portal/corpus/`.** It is read by `app/selectors/corpus.py` and synced into database rows by `sync_corpus`; the public flow pages and the chat assistant both render from those rows. It is a court-scoped tree plus a shared variable glossary and `forms/`, hand-maintained and validated at startup by the `checks.corpus` Django system check. A `corpus/` change reaches the page only after `sync_corpus` runs (locally the Docker entrypoint runs it at startup; on deployed instances the deploy workflow runs it).
 
 The rules below apply to everything you author in it:
 
