@@ -76,3 +76,16 @@ personas:
       landlord_state: 'OH'
       landlord_zip: '43215'
       mailed_date: '2026-11-17'
+
+  # The magistrate ruled for the landlord on the 3rd; a day whose suffix is
+  # "rd" checks the date split across the form's three blanks.
+  jamie:
+    interview: after-judgment.yml
+    answers:
+      case_number: '2026 CVG 067890'
+      landlord_name: 'Riverside Commons LLC'
+      tenant_first: 'Jamie'
+      tenant_middle: 'Lee'
+      tenant_last: 'Brooks'
+      decision_date: '2026-12-03'
+      objection_reasons: 'The magistrate did not consider the receipts showing I paid November rent in full before the landlord filed.'
