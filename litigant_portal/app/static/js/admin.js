@@ -468,7 +468,6 @@ document.addEventListener('alpine:init', () => {
     closeUserDialogs() {
       for (const ref of [
         'userCreateDialog',
-        'userPasswordDialog',
         'userPasswordLinkDialog',
         'userDeleteDialog',
         'userTwoFactorResetDialog',
@@ -479,13 +478,6 @@ document.addEventListener('alpine:init', () => {
 
     openUserCreate() {
       this.openUserDialog('userCreateDialog', null)
-    },
-
-    openUserPassword(e) {
-      this.openUserDialog(
-        'userPasswordDialog',
-        this.findUser(e.currentTarget.dataset.userId)
-      )
     },
 
     openUserPasswordLink(e) {
@@ -522,18 +514,6 @@ document.addEventListener('alpine:init', () => {
       // The account exists even when its invite email failed.
       this.usersActionError = data.invite_error || ''
       await this.loadUsers()
-    },
-
-    async setUserPassword(e) {
-      const { ok, data } = await this.postUserForm(
-        '/api/admin/users/' + this.userDialogId + '/password/',
-        new FormData(e.currentTarget)
-      )
-      if (!ok) {
-        this.userDialogError = data.error
-        return
-      }
-      this.closeUserDialogs()
     },
 
     async sendPasswordLink() {

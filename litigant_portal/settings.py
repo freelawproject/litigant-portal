@@ -370,8 +370,7 @@ LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
 
 # Email: SMTP when EMAIL_HOST is set, even under DEBUG. Without it, DEBUG
-# prints mail to the console; elsewhere the instance drops mail and keeps
-# the no-email admin flows.
+# prints mail to the console; elsewhere the instance refuses to start.
 # Locals stay lowercase: Django rejects EMAIL_HOST and friends as settings
 # once MAILERS is defined.
 _email_host = os.environ.get("EMAIL_HOST", "").strip()
@@ -394,9 +393,8 @@ if _email_host:
 elif DEBUG:
     _mailer = {"BACKEND": "django.core.mail.backends.console.EmailBackend"}
 else:
-    _mailer = {"BACKEND": "django.core.mail.backends.dummy.EmailBackend"}
+    raise ImproperlyConfigured("EMAIL_HOST must be set when DEBUG is off")
 MAILERS = {"default": _mailer}
-EMAIL_ENABLED = DEBUG or bool(_email_host)
 # New accounts confirm their address wherever real mail goes out.
 ACCOUNT_EMAIL_VERIFICATION = "mandatory" if _email_host else "none"
 # Sign-in already needs a confirmed address where confirming is possible.

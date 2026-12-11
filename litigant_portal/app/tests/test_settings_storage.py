@@ -10,6 +10,8 @@ import importlib
 import os
 from unittest import mock
 
+import litigant_portal.settings as settings_module
+
 FILESYSTEM = "django.core.files.storage.FileSystemStorage"
 S3 = "storages.backends.s3.S3Storage"
 
@@ -19,9 +21,12 @@ def _storage_backends(env: dict[str, str]) -> dict:
     USE_S3 flag and the `default`/`public` storage backends. Restores the
     module to the ambient environment afterward so other tests are unaffected.
     """
-    import litigant_portal.settings as settings_module
-
-    env = {"SECRET_KEY": "test-secret-key", **env}
+    env = {
+        "SECRET_KEY": "test-secret-key",
+        "EMAIL_HOST": "smtp.example.org",
+        "DEFAULT_FROM_EMAIL": "no-reply@example.org",
+        **env,
+    }
     with mock.patch.dict(os.environ, env, clear=True):
         importlib.reload(settings_module)
         result = {

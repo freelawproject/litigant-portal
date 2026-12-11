@@ -1,7 +1,7 @@
 """Account management on the admin Users tab (#1043, tiers from #1135).
 
 Superuser → FLP Staff → Court Admin → App user. Each tier manages the tiers
-below it (reset password, disable, enable, delete) and never its own tier,
+below it (send a password link, disable, enable, delete) and never its own tier,
 itself, or anything above. A Court Admin is a court's own account; it sees
 the Users tab alone. The guards are the security boundary, so the refusals
 matter more than the happy paths.
@@ -44,11 +44,8 @@ def account(username: str, email: str, **extra) -> User:
     )
 
 
-def new_password(password: str = NEW_PASSWORD, confirm: str | None = None):
-    return {
-        "password": password,
-        "password_confirm": password if confirm is None else confirm,
-    }
+def new_password():
+    return {"password": NEW_PASSWORD, "password_confirm": NEW_PASSWORD}
 
 
 def two_factor_on(user: User) -> User:
@@ -59,7 +56,7 @@ def two_factor_on(user: User) -> User:
 
 def action_paths(user_id: int) -> list[str]:
     return [
-        f"/api/admin/users/{user_id}/password/",
+        f"/api/admin/users/{user_id}/password-link/",
         f"/api/admin/users/{user_id}/disable/",
         f"/api/admin/users/{user_id}/enable/",
         f"/api/admin/users/{user_id}/delete/",
@@ -238,11 +235,11 @@ class RolesOnProdTests(TierSetup):
 
 
 @pytest.mark.postgres
-@override_settings(DEPLOYMENT_ENV="qa", PILOT=False, EMAIL_ENABLED=False)
+@override_settings(DEPLOYMENT_ENV="qa", PILOT=False)
 class AccountsOnQaTests(TierSetup):
     def test_court_admin_works_on_qa(self):
         response = self.client.post(
-            f"/api/admin/users/{self.app_user.pk}/password/", new_password()
+            f"/api/admin/users/{self.app_user.pk}/password-link/"
         )
         self.assertEqual(response.status_code, 200)
 
@@ -303,21 +300,16 @@ class UserListTests(TierSetup):
 
 
 @pytest.mark.postgres
-@override_settings(DEPLOYMENT_ENV="prod", PILOT=True, EMAIL_ENABLED=False)
+@override_settings(DEPLOYMENT_ENV="prod", PILOT=True)
 class UserCreateTests(TierSetup):
-    def create(self, email="new@example.com", **password):
-        data = {"email": email, **new_password(PASSWORD)}
-        data.update(password)
-        return self.client.post("/api/admin/users/create/", data)
+    def create(self, email="new@example.com"):
+        return self.client.post("/api/admin/users/create/", {"email": email})
 
-    def test_new_account_is_a_plain_app_user_that_can_log_in(self):
+    def test_new_account_is_a_plain_app_user(self):
         response = self.create()
         self.assertEqual(response.status_code, 200)
         user = User.objects.get(email="new@example.com")
         self.assertFalse(user.groups.exists())
-        self.assertEqual(
-            authenticate(email="new@example.com", password=PASSWORD), user
-        )
 
     def test_flp_staff_create_a_court_admin(self):
         response = client_for(self.staff).post(
@@ -325,7 +317,6 @@ class UserCreateTests(TierSetup):
             {
                 "email": "clerk@court.gov",
                 "role": "court_admin",
-                **new_password(PASSWORD),
             },
         )
         self.assertEqual(response.status_code, 200)
@@ -340,7 +331,6 @@ class UserCreateTests(TierSetup):
             {
                 "email": "new@free.law",
                 "role": "flp_staff",
-                **new_password(PASSWORD),
             },
         )
         self.assertEqual(response.status_code, 200)
@@ -358,21 +348,12 @@ class UserCreateTests(TierSetup):
             with self.subTest(viewer=viewer.email, role=role):
                 response = client_for(viewer).post(
                     "/api/admin/users/create/",
-                    {
-                        "email": "new@example.com",
-                        "role": role,
-                        **new_password(PASSWORD),
-                    },
+                    {"email": "new@example.com", "role": role},
                 )
                 self.assertIn(response.status_code, (400, 403))
                 self.assertFalse(
                     User.objects.filter(email="new@example.com").exists()
                 )
-
-    def test_mismatched_confirmation_is_refused(self):
-        response = self.create(password_confirm="something-else-entirely")
-        self.assertEqual(response.status_code, 400)
-        self.assertFalse(User.objects.filter(email="new@example.com").exists())
 
     def test_email_is_trimmed_and_lowercased(self):
         self.assertEqual(
@@ -413,40 +394,14 @@ class UserCreateTests(TierSetup):
         self.assertEqual(self.create(email="not-an-email").status_code, 400)
         self.assertFalse(User.objects.filter(email="not-an-email").exists())
 
-    def test_password_validators_apply(self):
-        response = self.create(password="123", password_confirm="123")
-        self.assertEqual(response.status_code, 400)
-        self.assertFalse(User.objects.filter(email="new@example.com").exists())
-
 
 @pytest.mark.postgres
-@override_settings(DEPLOYMENT_ENV="prod", PILOT=True, EMAIL_ENABLED=False)
+@override_settings(DEPLOYMENT_ENV="prod", PILOT=True)
 class UserActionTests(TierSetup):
     def post(self, action: str, data=None):
         return self.client.post(
             f"/api/admin/users/{self.app_user.pk}/{action}/", data or {}
         )
-
-    def test_password_reset_works_at_login(self):
-        self.assertEqual(
-            self.post("password", new_password()).status_code, 200
-        )
-        self.assertEqual(
-            authenticate(email="jane@example.com", password=NEW_PASSWORD),
-            reload(self.app_user),
-        )
-
-    def test_password_reset_needs_a_matching_confirmation(self):
-        response = self.post(
-            "password", new_password(confirm="something-else-entirely")
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertTrue(reload(self.app_user).check_password(PASSWORD))
-
-    def test_password_validators_apply_on_reset(self):
-        response = self.post("password", new_password("123"))
-        self.assertEqual(response.status_code, 400)
-        self.assertTrue(reload(self.app_user).check_password(PASSWORD))
 
     def test_disable_blocks_login_and_enable_restores_it(self):
         self.assertFalse(self.post("disable").json()["is_active"])
@@ -553,13 +508,13 @@ class RoleSetTests(TierSetup):
 
 
 @pytest.mark.postgres
-@override_settings(DEPLOYMENT_ENV="prod", PILOT=True, EMAIL_ENABLED=False)
+@override_settings(DEPLOYMENT_ENV="prod", PILOT=True)
 class TierRefusalTests(TierSetup):
     def assert_refused(self, viewer, target, paths):
         client = client_for(viewer)
         for path in paths:
             with self.subTest(viewer=viewer.email, path=path):
-                response = client.post(path, new_password())
+                response = client.post(path)
                 self.assertEqual(response.status_code, 403)
 
     def test_court_admin_cannot_reach_its_own_tier_or_above(self):
@@ -594,7 +549,7 @@ class TierRefusalTests(TierSetup):
     def test_flp_staff_manage_a_court_admin(self):
         client = client_for(self.staff)
         path = f"/api/admin/users/{self.court_admin.pk}/"
-        response = client.post(path + "password/", new_password())
+        response = client.post(path + "password-link/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(client.post(path + "delete/").status_code, 200)
         self.assertFalse(User.objects.filter(pk=self.court_admin.pk).exists())
@@ -605,7 +560,7 @@ class TierRefusalTests(TierSetup):
 
     def test_superuser_manages_flp_staff(self):
         response = client_for(self.superuser).post(
-            f"/api/admin/users/{self.staff.pk}/password/", new_password()
+            f"/api/admin/users/{self.staff.pk}/password-link/"
         )
         self.assertEqual(response.status_code, 200)
 
@@ -643,7 +598,7 @@ def _link(message) -> str:
 
 
 @pytest.mark.postgres
-@override_settings(DEPLOYMENT_ENV="prod", PILOT=True, EMAIL_ENABLED=True)
+@override_settings(DEPLOYMENT_ENV="prod", PILOT=True)
 class InviteTests(TierSetup):
     def create(self, email="new@example.com", **extra):
         return self.client.post(
@@ -730,39 +685,7 @@ class InviteTests(TierSetup):
 
 
 @pytest.mark.postgres
-@override_settings(DEPLOYMENT_ENV="prod", PILOT=True, EMAIL_ENABLED=False)
-class NoEmailTests(TierSetup):
-    def test_add_dialog_asks_for_a_password(self):
-        html = self.client.get("/admin/").content.decode()
-
-        self.assertIn('id="user-create-password"', html)
-        self.assertNotIn("We will email them", html)
-
-    def test_new_account_gets_no_email(self):
-        self.client.post(
-            "/api/admin/users/create/",
-            {"email": "new@example.com", **new_password()},
-        )
-
-        self.assertEqual(mail.outbox, [])
-
-    def test_rows_offer_set_password(self):
-        html = self.client.get("/admin/").content.decode()
-
-        self.assertIn('id="user-password-dialog"', html)
-        self.assertNotIn("Send password link", html)
-
-    def test_password_link_is_not_found(self):
-        response = self.client.post(
-            f"/api/admin/users/{self.app_user.pk}/password-link/"
-        )
-
-        self.assertEqual(response.status_code, 404)
-        self.assertEqual(mail.outbox, [])
-
-
-@pytest.mark.postgres
-@override_settings(DEPLOYMENT_ENV="prod", PILOT=True, EMAIL_ENABLED=True)
+@override_settings(DEPLOYMENT_ENV="prod", PILOT=True)
 class PasswordLinkTests(TierSetup):
     def send(self, target, viewer=None):
         client = client_for(viewer) if viewer else self.client
@@ -853,14 +776,6 @@ class PasswordLinkTests(TierSetup):
 
         self.assertEqual(response.status_code, 403)
 
-    def test_old_password_endpoint_is_not_found(self):
-        response = self.client.post(
-            f"/api/admin/users/{self.app_user.pk}/password/", new_password()
-        )
-
-        self.assertEqual(response.status_code, 404)
-        self.assertTrue(reload(self.app_user).check_password(PASSWORD))
-
     def test_rows_offer_send_password_link_not_set_password(self):
         html = self.client.get("/admin/").content.decode()
 
@@ -873,7 +788,6 @@ class PasswordLinkTests(TierSetup):
 def test_password_link_allows_thirty_a_minute_per_ip(ratelimited, settings):
     settings.DEPLOYMENT_ENV = "prod"
     settings.PILOT = True
-    settings.EMAIL_ENABLED = True
     client = client_for(
         join(account("ca", "ca@court.gov"), COURT_ADMINS_GROUP)
     )

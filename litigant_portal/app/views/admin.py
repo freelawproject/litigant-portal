@@ -2,9 +2,7 @@ import json
 import logging
 import smtplib
 
-from django.conf import settings
 from django.contrib.auth.models import User
-from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.core.validators import URLValidator, validate_email
@@ -42,7 +40,6 @@ from litigant_portal.app.services.user import (
     user_create,
     user_delete,
     user_password_link_send,
-    user_password_set,
     user_role_set,
     user_two_factor_reset,
 )
@@ -321,22 +318,6 @@ def user_list_view(request: HttpRequest) -> JsonResponse:
     )
 
 
-def _new_password(
-    request: HttpRequest, *, user: User
-) -> tuple[str | None, str | None]:
-    """The confirmed new password from a create or reset, checked against
-    the site's password rules. Returns ``(password, None)`` or
-    ``(None, error_message)``."""
-    password = request.POST.get("password") or ""
-    if password != (request.POST.get("password_confirm") or ""):
-        return None, _("The passwords don't match")
-    try:
-        validate_password(password, user=user)
-    except ValidationError as e:
-        return None, e.messages[0]
-    return password, None
-
-
 def _assignable_role(
     request: HttpRequest, *, default: str = ""
 ) -> tuple[Tier | None, JsonResponse | None]:
@@ -382,8 +363,7 @@ def _managed_user_payload(user: User, *, viewer: User) -> dict:
 @app_user_admin_required
 def user_create_view(request: HttpRequest) -> JsonResponse:
     """Add an account in a role below the viewer's (an app user when none
-    is given). With email on, the account gets an invite to set its own
-    password; without, the admin sets it."""
+    is given). The account gets an invite to set its own password."""
     # Lowercased the way allauth stores signup addresses.
     email = (request.POST.get("email") or "").strip().lower()
     try:
@@ -405,41 +385,17 @@ def user_create_view(request: HttpRequest) -> JsonResponse:
     )
     if error_response:
         return error_response
-    if settings.EMAIL_ENABLED:
-        user = user_create(email=email, role=role)
-        payload = _managed_user_payload(user, viewer=request.user)
-        try:
-            user_password_link_send(user=user, request=request)
-        except (smtplib.SMTPException, OSError):
-            logger.exception("Could not send the invite to user %s", user.pk)
-            payload["invite_error"] = _(
-                "Account added, but the invite was not sent. "
-                "Use Send password link."
-            )
-        return JsonResponse(payload)
-    password, error = _new_password(request, user=User(email=email))
-    if error:
-        return JsonResponse({"error": error}, status=400)
-    user = user_create(email=email, password=password, role=role)
-    return JsonResponse(_managed_user_payload(user, viewer=request.user))
-
-
-@require_POST
-@ratelimit(key="ip", rate="30/m", method="POST", block=True)
-@app_user_admin_required
-def user_password_view(request: HttpRequest, user_id: int) -> JsonResponse:
-    """Set a new password for an account, on instances that can't email a
-    link instead."""
-    if settings.EMAIL_ENABLED:
-        return JsonResponse({"error": _("Not found")}, status=404)
-    target, error_response = _managed_user(request, user_id)
-    if error_response:
-        return error_response
-    password, error = _new_password(request, user=target)
-    if error:
-        return JsonResponse({"error": error}, status=400)
-    user_password_set(user=target, password=password)
-    return JsonResponse({"id": target.id})
+    user = user_create(email=email, role=role)
+    payload = _managed_user_payload(user, viewer=request.user)
+    try:
+        user_password_link_send(user=user, request=request)
+    except (smtplib.SMTPException, OSError):
+        logger.exception("Could not send the invite to user %s", user.pk)
+        payload["invite_error"] = _(
+            "Account added, but the invite was not sent. "
+            "Use Send password link."
+        )
+    return JsonResponse(payload)
 
 
 @require_POST
@@ -450,8 +406,6 @@ def user_password_link_view(
 ) -> JsonResponse:
     """Email an account a link to set its password: the invite again, or
     a reset once it has one."""
-    if not settings.EMAIL_ENABLED:
-        return JsonResponse({"error": _("Not found")}, status=404)
     target, error_response = _managed_user(request, user_id)
     if error_response:
         return error_response
