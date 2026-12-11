@@ -9,6 +9,7 @@ from django.contrib import messages
 from django.http import Http404, HttpRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.cache import add_never_cache_headers
 from django.utils.functional import SimpleLazyObject
 from django.utils.http import urlencode
 from django.utils.translation import gettext as _
@@ -24,6 +25,20 @@ from litigant_portal.app.session import (
     session_touch,
 )
 from litigant_portal.app.views.utils import needs_two_factor
+
+
+class NoStoreMiddleware:
+    """Tell the browser not to keep a response that sets no Cache-Control
+    of its own, so Back after a session ends asks the server again."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if not response.has_header("Cache-Control"):
+            add_never_cache_headers(response)
+        return response
 
 
 def _gate_exempt_paths() -> tuple[str, ...]:
