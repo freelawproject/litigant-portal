@@ -263,10 +263,11 @@ interview:
       - eviction_defense_no_damage
       - eviction_defense_other
       - eviction_defense_other_reasons
-  # Counterclaims (#1212). The gate swaps the packet's Answer for the Answer
-  # and Counterclaims; the detail pages are asked only when it is yes.
+  # Counterclaims (#1212). A yes adds the Answer and Counterclaims to the
+  # packet; the detail pages are asked only when it is yes.
   - id: interview-money-your-landlord-owes-you
     title: 'Money your landlord owes you'
+    description: 'If you answer yes, your forms add the Answer and Counterclaims. File that form instead of the Answer, not both: it has everything the Answer has, plus your counterclaims.'
     variables:
       - eviction_counterclaim
   - id: interview-your-counterclaims
@@ -321,15 +322,16 @@ interview:
       - eviction_landlord_zip
       - eviction_answer_mailed_date
 
-# The filing packet: the Answer, or the Answer and Counterclaims when the
-# landlord owes the tenant money. The tenant files one, never both. The
-# Answer uses not_equals so it still shows before the question is answered.
+# The filing packet: the Answer always, plus the Answer and Counterclaims
+# when the landlord owes the tenant money. The tenant files one, never both;
+# the counterclaim question's description says which.
+#
+# The Answer has no `when` on purpose. A condition on an unanswered question
+# matches nothing (condition_matches in state/rules.py), so gating the Answer
+# on "not yes" hid it until the tenant reached the counterclaim question. No
+# condition can say "not answered yet" today.
 packet:
   - form: fc-eviction-answer
-    when:
-      variable: eviction_counterclaim
-      operator: not_equals
-      value: true
   - form: fc-eviction-answer-counterclaims
     when:
       variable: eviction_counterclaim
