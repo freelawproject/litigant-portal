@@ -1,15 +1,21 @@
 """Tests for the Content Security Policy header and its report endpoint.
 
-The settings and report endpoint tests are DB-free; the home page header
-test is postgres-marked.
+The settings and report endpoint tests are DB-free; the home page tests
+are postgres-marked.
 """
 
 import json
 import os
+import re
 import runpy
 from unittest import mock
 
 import pytest
+from django.contrib.auth import get_user_model
+from django.contrib.messages import constants
+from django.contrib.messages.storage.fallback import FallbackStorage
+from django.http import HttpResponse
+from django.test import RequestFactory
 from django.urls import reverse
 from django.utils.csp import CSP
 
@@ -92,6 +98,35 @@ def test_home_page_sends_the_report_only_header(client):
     response = client.get(reverse("pages:home"))
 
     assert "default-src 'self'" in response[CSP.HEADER_REPORT_ONLY]
+
+
+def _queue_toast_and_save_status(client):
+    request = RequestFactory().get("/")
+    request.session = client.session
+    storage = FallbackStorage(request)
+    storage.add(constants.SUCCESS, "Started over.")
+    storage.add(constants.SUCCESS, "Saved", extra_tags="status")
+    response = HttpResponse()
+    storage.update(response)
+    client.cookies.update(response.cookies)
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_signed_in_home_with_a_toast_and_save_status_has_no_inline_style(
+    client,
+):
+    user = get_user_model().objects.create_user(
+        username="csp_user", email="csp@example.com", password="pw"
+    )
+    client.force_login(user)
+    _queue_toast_and_save_status(client)
+
+    content = client.get(reverse("pages:home")).content.decode()
+
+    assert content.count('x-data="autoDismiss"') == 2
+    assert not re.search(r"\sstyle=", content)
+    assert "<style" not in content
 
 
 REPORT = {
