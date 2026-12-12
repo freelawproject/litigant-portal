@@ -11,6 +11,7 @@ drives the page. The pure row-to-section functions are covered DB-free in
 import re
 from datetime import date
 from unittest import mock
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 import vobject
@@ -433,6 +434,66 @@ def test_guide_title_is_labelled_no_ai_outside_the_heading(client, synced):
         r"</h1>\s*<p\b[^>]*>\s*<span\b[^>]*>\s*Guide · No AI\s*</span>\s*</p>",
         html,
     )
+
+
+def _links(html, label):
+    """The hrefs of the <a> elements whose visible text is ``label``."""
+    return [
+        href
+        for href, inner in re.findall(
+            r'<a\b[^>]*href="([^"]*)"[^>]*>(.*?)</a>', html, re.S
+        )
+        if re.sub(r"<[^>]+>|\s+", " ", inner).strip() == label
+    ]
+
+
+def _main(html):
+    return re.search(r"<main\b.*?</main>", html, re.S).group()
+
+
+def _assert_asks_about_this_guide(href):
+    parsed = urlparse(href)
+    assert parsed.path == reverse("pages:chat")
+    assert parse_qs(parsed.query) == {"guide": [URL]}
+
+
+@pytest.mark.postgres
+def test_each_section_links_to_the_assistant_and_the_page_has_one_exit(
+    client, synced
+):
+    html = client.get(URL, follow=True).content.decode()
+    main = _main(html)
+    sections = re.findall(r'<section id="[^"]+".*?</section>', main, re.S)
+    assert len(sections) == 1
+    (ask,) = _links(sections[0], "Ask the AI assistant")
+    _assert_asks_about_this_guide(ask)
+    # Cotton hands the molecule's class to the nested link unless it is reset.
+    link_tag = re.search(r'<a\b[^>]*href="/chat/[^"]*"[^>]*>', sections[0])
+    assert "border-t" not in link_tag.group()
+    assert _links(main, "Exit this guide") == [reverse("pages:home")]
+
+
+@pytest.mark.postgres
+def test_finished_guide_still_offers_the_exit(client, synced):
+    for name, value in {
+        "first_name": "Jane",
+        "full_name": "Jane Doe",
+        "licensed": False,
+    }.items():
+        _store(client, name, value, reviewed=True)
+    flow = TopicFlow.objects.get(slug=ROLE)
+    identity = UserIdentity.objects.get(session_key=client.session.session_key)
+    current = flow_state(identity=identity, flow=flow)
+    FlowViewState.objects.create(
+        identity=identity,
+        flow=flow,
+        viewed={c.id: c.signature for c in current.projection.components},
+    )
+    response = client.get(URL)
+    assert response.context["flow_complete"]
+    main = _main(response.content.decode())
+    assert _links(main, "Ask the AI assistant") == []
+    assert _links(main, "Exit this guide") == [reverse("pages:home")]
 
 
 @pytest.mark.postgres

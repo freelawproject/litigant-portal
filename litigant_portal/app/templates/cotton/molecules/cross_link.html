@@ -1,0 +1,10 @@
+<c-vars text="" link_label="" icon="" href="" align="start" />
+{# A short question and the link that answers it, for sending someone to the other way of getting help. #}
+{# align="center" stacks the link under the question, both centred. #}
+<p class="flex text-sm text-greyscale-700 {% if align == 'center' %}flex-col items-center gap-2 text-center{% else %}flex-wrap items-center gap-x-2 gap-y-1{% endif %} {{ class }}" {{ attrs }}>
+  {{ text }}
+  <c-atoms.link href="{{ href }}" class="">
+    {% if icon %}<c-atoms.icon name="{{ icon }}" class="w-4 h-4" />{% endif %}
+    {{ link_label }}
+  </c-atoms.link>
+</p>
