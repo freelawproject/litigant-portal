@@ -424,6 +424,18 @@ def test_get_renders_the_synced_flow(client, synced):
 
 
 @pytest.mark.postgres
+def test_guide_title_is_labelled_no_ai_outside_the_heading(client, synced):
+    html = client.get(URL, follow=True).content.decode()
+    assert re.findall(r"<h1\b[^>]*>(.*?)</h1>", html, re.S) == [
+        re.search(r"<h1\b[^>]*>(\s*Standard\s*)</h1>", html).group(1)
+    ]
+    assert re.search(
+        r"</h1>\s*<p\b[^>]*>\s*<span\b[^>]*>\s*Guide · No AI\s*</span>\s*</p>",
+        html,
+    )
+
+
+@pytest.mark.postgres
 def test_page_selects_one_component_and_links_to_all_applicable_sections(
     client, synced
 ):
