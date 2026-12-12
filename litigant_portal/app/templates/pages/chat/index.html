@@ -19,6 +19,9 @@
 
 {% block content %}
   <section class="flex-1 min-w-0 flex flex-col min-h-0">
+    {% trans "Ask a question" as page_heading %}
+    {% trans "AI assistant" as page_label %}
+    <c-molecules.page-title title="{{ page_heading }}" label="{{ page_label }}" label_variant="info" class="flex-shrink-0" />
     {# Toolbar — thread title + actions on the left, New chat on the right #}
     <div class="flex items-center justify-between gap-2 px-4 py-2 border-b border-greyscale-200 flex-shrink-0 min-h-13">
       <div class="flex items-center gap-2 min-w-0">
@@ -217,22 +220,32 @@
             {% trans "Send a message to share these files with the assistant." %}
           </p>
         </div>
-        <div class="relative">
-          <textarea x-ref="input"
-                    x-bind:value="input"
-                    x-on:input="updateInput"
-                    x-on:keydown="handleKeydown"
-                    x-bind:disabled="streaming"
-                    rows="2"
-                    placeholder='{% trans "Type your message..." %}'
-                    class="block w-full resize-none rounded-lg border border-greyscale-300 py-2.5 pl-3 pr-12 text-sm leading-relaxed min-h-18 max-h-40 overflow-y-auto focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-greyscale-50"></textarea>
-          <button type="submit"
-                  x-bind:disabled="sendDisabled"
-                  aria-label='{% trans "Send" %}'
-                  class="absolute bottom-2 right-2 inline-flex items-center justify-center w-7 h-7 rounded-md bg-primary-600 text-white hover:bg-primary-700 disabled:bg-greyscale-200 disabled:text-greyscale-400 cursor-pointer disabled:cursor-default transition-colors duration-200">
-            <c-atoms.icon name="arrow-up" class="w-4 h-4" />
-          </button>
-        </div>
+        {% trans "Your message" as message_label %}
+        {% trans "AI can make mistakes. This is legal information, not legal advice." as ai_notice %}
+        {% with input_id="chat-input" %}
+        <c-molecules.form-field label="{{ message_label }}" id="{{ input_id }}" help_text="{{ ai_notice }}">
+          <c-slot name="control">
+            <div class="relative">
+              <textarea x-ref="input"
+                        id="{{ input_id }}"
+                        aria-describedby="{{ input_id }}-help"
+                        x-bind:value="input"
+                        x-on:input="updateInput"
+                        x-on:keydown="handleKeydown"
+                        x-bind:disabled="streaming"
+                        rows="2"
+                        placeholder='{% trans "Type your message..." %}'
+                        class="block w-full resize-none rounded-lg border border-greyscale-300 py-2.5 pl-3 pr-12 text-sm leading-relaxed min-h-18 max-h-40 overflow-y-auto focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-greyscale-50"></textarea>
+              <button type="submit"
+                      x-bind:disabled="sendDisabled"
+                      aria-label='{% trans "Send" %}'
+                      class="absolute bottom-2 right-2 inline-flex items-center justify-center w-7 h-7 rounded-md bg-primary-600 text-white hover:bg-primary-700 disabled:bg-greyscale-200 disabled:text-greyscale-400 cursor-pointer disabled:cursor-default transition-colors duration-200">
+                <c-atoms.icon name="arrow-up" class="w-4 h-4" />
+              </button>
+            </div>
+          </c-slot>
+        </c-molecules.form-field>
+        {% endwith %}
         <div class="mt-1.5 flex items-center justify-between gap-2">
           <button type="button"
                   x-on:click="openAttach"

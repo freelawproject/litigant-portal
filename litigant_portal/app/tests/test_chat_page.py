@@ -231,6 +231,45 @@ def test_message_bubble_and_copy_row_show_only_with_text(client):
     assert 'x-show="message.notTool"' not in content
 
 
+AI_NOTICE = (
+    "AI can make mistakes. This is legal information, not legal advice."
+)
+
+
+def _textarea(content):
+    return re.search(r"<textarea\b[^<>]*>", content).group()
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_chat_page_is_headed_ask_a_question_and_labelled_ai_assistant(client):
+    content = client.get(reverse("pages:chat")).content.decode()
+    assert re.findall(r"<h1\b[^>]*>\s*(.*?)\s*</h1>", content, re.S) == [
+        "Ask a question"
+    ]
+    assert re.search(
+        r"</h1>\s*<p\b[^>]*>\s*<span\b[^>]*>\s*AI assistant\s*</span>\s*</p>",
+        content,
+    )
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_message_box_has_a_visible_label_and_the_ai_notice(client):
+    content = client.get(reverse("pages:chat")).content.decode()
+    textarea = _textarea(content)
+    assert re.search(
+        r'<label\b[^>]*for="chat-input"[^>]*>\s*Your message\s*</label>',
+        content,
+    )
+    assert 'id="chat-input"' in textarea
+    assert re.search(
+        rf'<p\b[^>]*id="chat-input-help"[^>]*>\s*{re.escape(AI_NOTICE)}\s*</p>',
+        content,
+    )
+    assert 'aria-describedby="chat-input-help"' in textarea
+
+
 class ChatTemplateHygieneTests(TestCase):
     """Source-level checks for Tailwind hygiene: contrast, min-h tokens, and arbitrary text-size values."""
 
