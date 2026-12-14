@@ -1,12 +1,21 @@
 import secrets
 import time
+from collections.abc import AsyncIterator, Callable, Iterator
 
 from allauth.account.authentication import get_authentication_records
 from allauth.mfa.models import Authenticator
 from allauth.mfa.utils import is_mfa_enabled
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib import messages
-from django.http import Http404, HttpRequest, JsonResponse
+from django.core.handlers.asgi import ASGIRequest
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponseBase,
+    JsonResponse,
+    StreamingHttpResponse,
+)
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
@@ -24,6 +33,35 @@ from litigant_portal.app.session import (
     session_touch,
 )
 from litigant_portal.app.views.utils import needs_two_factor
+
+
+async def _async_chunks(chunks: Iterator[bytes]) -> AsyncIterator[bytes]:
+    next_chunk = sync_to_async(
+        lambda: next(chunks, None), thread_sensitive=True
+    )
+    while (chunk := await next_chunk()) is not None:
+        yield chunk
+
+
+class ASGIStreamingMiddleware:
+    """
+    Keep Django from buffering synchronous chat and file streams under ASGI.
+    """
+
+    def __init__(
+        self, get_response: Callable[[HttpRequest], HttpResponseBase]
+    ) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponseBase:
+        response = self.get_response(request)
+        if (
+            isinstance(request, ASGIRequest)
+            and isinstance(response, StreamingHttpResponse)
+            and not response.is_async
+        ):
+            response.streaming_content = _async_chunks(iter(response))
+        return response
 
 
 def _gate_exempt_paths() -> tuple[str, ...]:
