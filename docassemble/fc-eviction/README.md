@@ -1,15 +1,18 @@
 # Franklin County eviction — docassemble interview
 
-The tenant's Answer for Franklin County Municipal Court, so any dev can
-reproduce the Topic Flow → docassemble handoff fill locally (#610).
+The tenant's Answer for Franklin County Municipal Court (#610), or its Answer
+and Counterclaims when the landlord owes the tenant money (#1212), so any dev
+can reproduce the Topic Flow → docassemble handoff fill locally.
 
 ## Contents
 
-| File              | What it is                                                                        |
-| ----------------- | --------------------------------------------------------------------------------- |
-| `answer.pdf`      | Answer of Defendant(s), "Rev. December 2021", made fillable (37 fields)           |
-| `answer.yml`      | Interview that fills it, prefilled from the tenant's confirmed answers            |
-| `lp-branding.css` | Litigant Portal look on docassemble (copy of `../nd-name-change/lp-branding.css`) |
+| File                       | What it is                                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `answer.pdf`               | Answer of Defendant(s), "Rev. December 2021", made fillable (37 fields)                                                                                 |
+| `answer-counterclaims.pdf` | Answer and Counterclaims, "Rev. December 2021", made fillable (55 fields)                                                                               |
+| `answer.yml`               | Interview that fills the Answer, or the Answer and Counterclaims when the landlord owes the tenant money, prefilled from the tenant's confirmed answers |
+| `personas.yml`             | Test answers for `make interview-fill`; `taylor` takes the counterclaim branch                                                                          |
+| `lp-branding.css`          | Litigant Portal look on docassemble (copy of `../nd-name-change/lp-branding.css`)                                                                       |
 
 ## Where the fillable PDF comes from
 

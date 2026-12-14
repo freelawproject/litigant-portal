@@ -101,61 +101,138 @@ def _check(name, x, y, size=6):
     )
 
 
+def _caption(top):
+    # The Answer and Counterclaims prints a two-line title beside the
+    # caption, which pushes the caption 14 points lower than the Answer's.
+    return [
+        _text("plaintiff_landlord", 73, top, 180),
+        _text("case_number", 374, top, 126),
+        _text("judge", 355, top - 42, 144),
+        _text("defendant_tenants", 73, top - 83, 180),
+    ]
+
+
+# The Answer's reasons for denying the amount owed. Both forms print them in
+# the same words at the same positions: the last one, "other reasons", tops
+# the second page.
+DEFENSES = [
+    _check("defense_paid_in_full", 72, 468),
+    _check("defense_paid_in_part", 72, 440),
+    _text("paid_in_part_amount", 68, 426, 84),
+    _check("defense_repairs", 72, 397),
+    _text("repairs_amount", 297, 370, 162),
+    _check("defense_work_for_rent", 72, 327),
+    _check("defense_deposit_not_credited", 72, 285),
+    _text("deposit_not_credited_amount", 304, 285, 84),
+    _check("defense_deposit_withheld", 72, 243),
+    _text("deposit_withheld_amount", 373, 243, 66),
+    _text("deposit_withheld_double_amount", 243, 215, 72),
+    _check("defense_late_charges", 72, 171),
+    _check("defense_no_damage", 72, 113),
+]
+
+OTHER_REASONS = [
+    _check("defense_other", 72, 743),
+    _text("other_reasons_first_line", 273, 743, 264),
+    _area("other_reasons", 73, 664, 468, 68),
+]
+
+
+def _proof_of_service(checks):
+    """The two mailing blocks, laid out the same on both forms below the
+    "If the Landlord has an attorney" checkboxes at height ``checks``."""
+    # The three address lines sit 13 points apart, so FormFyxer's boxes put
+    # the underline through the text. Raised 2 points, a point shorter and a
+    # point smaller so stacked lines don't touch.
+    first, second, third = checks - 54, checks - 67, checks - 81
+    return [
+        _check("served_landlord_attorney", 73, checks, size=7),
+        _check("served_landlord", 325, checks, size=7),
+        _text("landlord_attorney_name", 75, checks - 28, 228),
+        _text("landlord_attorney_address_line_1", 75, first, 228, 9, 11),
+        _text("landlord_attorney_address_line_2", 75, second, 228, 9, 11),
+        _text("landlord_attorney_address_line_3", 75, third, 228, 9, 11),
+        _text("landlord_name", 327, checks - 28, 210),
+        _text("landlord_address_line_1", 327, first, 210, 9, 11),
+        _text("landlord_address_line_2", 327, second, 210, 9, 11),
+        _text("landlord_address_line_3", 327, third, 210, 9, 11),
+        _text("tenant_signature", 342, checks - 138, 126),
+    ]
+
+
 # Answer of Defendant(s), "Rev. December 2021", pages 10-11 of the Self
 # Help Center's 14-page answer packet. Positions are FormFyxer's, in PDF
 # points from the bottom-left corner.
 ANSWER = [
     # Page 1: caption, then the defenses in the order printed.
-    [
-        _text("plaintiff_landlord", 73, 703, 180),
-        _text("case_number", 374, 703, 126),
-        _text("judge", 355, 661, 144),
-        _text("defendant_tenants", 73, 620, 180),
-        _check("defense_paid_in_full", 72, 468),
-        _check("defense_paid_in_part", 72, 440),
-        _text("paid_in_part_amount", 68, 426, 84),
-        _check("defense_repairs", 72, 397),
-        _text("repairs_amount", 297, 370, 162),
-        _check("defense_work_for_rent", 72, 327),
-        _check("defense_deposit_not_credited", 72, 285),
-        _text("deposit_not_credited_amount", 304, 285, 84),
-        _check("defense_deposit_withheld", 72, 243),
-        _text("deposit_withheld_amount", 373, 243, 66),
-        _text("deposit_withheld_double_amount", 243, 215, 72),
-        _check("defense_late_charges", 72, 171),
-        _check("defense_no_damage", 72, 113),
-    ],
+    _caption(703) + DEFENSES,
     # Page 2: other reasons, signature block, proof of service.
-    [
-        _check("defense_other", 72, 743),
-        _text("other_reasons_first_line", 273, 743, 264),
-        _area("other_reasons", 73, 664, 468, 68),
+    OTHER_REASONS
+    + [
         _text("defendant_signature", 328, 554, 150),
         _text("defendant_name", 312, 512, 168),
         _text("defendant_address_line_1", 312, 485, 168),
         _text("defendant_address_line_2", 312, 457, 168),
         _text("defendant_phone", 312, 416, 168),
         _text("service_date", 218, 347, 114),
-        _check("served_landlord_attorney", 73, 292, size=7),
-        _check("served_landlord", 325, 292, size=7),
-        _text("landlord_attorney_name", 75, 264, 228),
-        # The three address lines sit 13 points apart, so FormFyxer's
-        # boxes put the underline through the text. Raised 2 points, a point
-        # shorter and a point smaller so stacked lines don't touch.
-        _text("landlord_attorney_address_line_1", 75, 238, 228, 9, 11),
-        _text("landlord_attorney_address_line_2", 75, 225, 228, 9, 11),
-        _text("landlord_attorney_address_line_3", 75, 211, 228, 9, 11),
-        _text("landlord_name", 327, 264, 210),
-        _text("landlord_address_line_1", 327, 238, 210, 9, 11),
-        _text("landlord_address_line_2", 327, 225, 210, 9, 11),
-        _text("landlord_address_line_3", 327, 211, 210, 9, 11),
-        _text("tenant_signature", 342, 154, 126),
+    ]
+    + _proof_of_service(292),
+]
+
+# Answer and Counterclaims under 1923.061(b), "Rev. December 2021", pages
+# 12-14 of the same packet: the Answer's text word for word, then five
+# counterclaims, the total claimed, and the same signature block and proof
+# of service. FormFyxer missed the checkboxes for counterclaims 3 and 5;
+# those two sit beside the printed boxes, placed by eye.
+ANSWER_COUNTERCLAIMS = [
+    # Page 1: the same as the Answer's, below a lower caption.
+    _caption(689) + DEFENSES,
+    # Page 2: other reasons, then counterclaims 1 to 4.
+    OTHER_REASONS
+    + [
+        _check("counterclaim_deposit", 90, 552),
+        _text("counterclaim_deposit_amount", 351, 552, 66),
+        _text("counterclaim_deposit_double_amount", 209, 510, 72),
+        _check("counterclaim_repairs", 90, 476),
+        # The short blank after "including:" stays empty; the description
+        # goes on the two full lines below it.
+        _text("counterclaim_repairs_first_line", 456, 475, 36),
+        _area("counterclaim_repairs_description", 94, 424, 354, 33),
+        _text("counterclaim_repairs_amount", 253, 403, 48),
+        _check("counterclaim_conditions", 90, 338),
+        # Four numbered lines 14 points apart; raised and shrunk like the
+        # proof-of-service address lines.
+        _text("counterclaim_condition_1", 86, 227, 330, 9, 11),
+        _text("counterclaim_condition_2", 89, 213, 330, 9, 11),
+        _text("counterclaim_condition_3", 92, 199, 330, 9, 11),
+        _text("counterclaim_condition_4", 92, 185, 330, 9, 11),
+        _check("counterclaim_rent_difference", 90, 146),
+        _text("counterclaim_rent_difference_amount", 224, 146, 156),
     ],
+    # Page 3: counterclaim 5, the total claimed, signature block, proof of
+    # service.
+    [
+        _check("counterclaim_injury", 90, 720),
+        _text("counterclaim_injury_first_line", 173, 669, 324),
+        _area("counterclaim_injury_explanation", 109, 607, 384, 54),
+        _text("counterclaim_total", 78, 544, 120),
+        _text("defendant_signature", 387, 505, 126),
+        _text("defendant_name", 367, 450, 168),
+        _text("defendant_address_line_1", 367, 422, 168),
+        _text("defendant_address_line_2", 363, 394, 174),
+        _text("defendant_phone", 363, 353, 174),
+        _text("service_date", 218, 284, 114),
+    ]
+    + _proof_of_service(215),
 ]
 
 FORMS = {
     # output slug: (source file, fields per page)
     "fc-eviction-answer": ("LL-T Answr.pdf", ANSWER),
+    "fc-eviction-answer-counterclaims": (
+        "LL-T Answer and CC.pdf",
+        ANSWER_COUNTERCLAIMS,
+    ),
 }
 
 
