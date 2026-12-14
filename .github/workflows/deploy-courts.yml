@@ -174,10 +174,18 @@ jobs:
         run: kubectl wait pods -n "$EKS_NAMESPACE" --for condition=Ready --timeout=300s "$TEMP_POD"
 
       - name: Collect static assets
-        run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage collectstatic --noinput --clear
+        run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage collectstatic --noinput
 
       - name: Apply migrations
         run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage migrate --noinput
+
+      # The corpus follows the web rollout: old code must not render new rows.
+      - name: Sync corpus
+        if: ${{ needs.plan.outputs.skip_web != 'true' }}
+        run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage sync_corpus --strict
+
+      - name: Bootstrap superuser
+        run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage bootstrap_superuser
 
       - name: Delete temporary pod
         run: kubectl delete pod -n "$EKS_NAMESPACE" "$TEMP_POD"
