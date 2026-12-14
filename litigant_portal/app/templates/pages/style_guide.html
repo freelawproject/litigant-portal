@@ -1100,10 +1100,13 @@
         </section>
         <section id="page-title" class="mb-12" aria-labelledby="page-title-heading">
           <h3 id="page-title-heading" class="mb-4">Page Title</h3>
-          <p class="text-greyscale-600 mb-6">The tinted band that opens a page: its <code>h1</code> and an optional badge saying what kind of page it is. The badge sits in a <code>&lt;p&gt;</code> after the heading, not inside it, so a screen reader's heading list shows only the title. The badge sits at the end of the line; a long title pushes it to the next line. Used by the guide page.</p>
-          <p class="text-sm text-greyscale-500 mb-4">Props: <code>title</code>, <code>label</code> (optional), <code>label_variant</code> (a <code>c-atoms.badge</code> variant, default <code>plain</code>, white on the tinted band).</p>
-          <div class="border border-greyscale-200 rounded-lg overflow-hidden mb-6">
+          <p class="text-greyscale-600 mb-6">The tinted band that opens a page: its <code>h1</code> and an optional badge saying what kind of page it is. The badge sits in a <code>&lt;p&gt;</code> after the heading, not inside it, so a screen reader's heading list shows only the title. The badge sits at the end of the line; a long title pushes it to the next line. The slot, when given, is a full-width line under them, so a short page link needs no strip of its own. Used by the guide and chat pages.</p>
+          <p class="text-sm text-greyscale-500 mb-4">Props: <code>title</code>, <code>label</code> (optional), <code>label_variant</code> (a <code>c-atoms.badge</code> variant, default <code>plain</code>, white on the tinted band). Slot: optional.</p>
+          <div class="border border-greyscale-200 rounded-lg overflow-hidden mb-6 space-y-4">
             <c-molecules.page-title title="Name change for an adult" label="Guide · No AI" />
+            <c-molecules.page-title title="Ask a question" label="AI assistant" label_variant="info">
+              <c-molecules.cross-link text="Want step-by-step instructions?" link_label="Follow the guide" icon="book-open" href="#page-title" class="" />
+            </c-molecules.page-title>
           </div>
         </section>
         <section id="cross-link" class="mb-12" aria-labelledby="cross-link-heading">

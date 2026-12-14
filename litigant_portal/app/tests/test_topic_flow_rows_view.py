@@ -497,6 +497,14 @@ def test_finished_guide_still_offers_the_exit(client, synced):
 
 
 @pytest.mark.postgres
+def test_ask_link_round_trip_returns_to_the_same_guide(client, synced):
+    guide = _main(client.get(URL, follow=True).content.decode())
+    (ask,) = _links(guide, "Ask the AI assistant")
+    chat = client.get(ask)
+    assert _links(_main(chat.content.decode()), "Follow the guide") == [URL]
+
+
+@pytest.mark.postgres
 def test_page_selects_one_component_and_links_to_all_applicable_sections(
     client, synced
 ):
