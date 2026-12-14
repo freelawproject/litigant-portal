@@ -3,11 +3,13 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import sentry_sdk
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 from django.utils.csp import CSP
 
 from litigant_portal.app.features import parse_deployment_env, parse_pilot
+from litigant_portal.sentry import sentry_options
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +41,19 @@ FEEDBACK_EMAIL = os.environ.get("FEEDBACK_EMAIL") or "LpFeedback@free.law"
 GIT_SHA = os.environ.get("GIT_SHA", "unknown")
 GIT_BRANCH = os.environ.get("GIT_BRANCH", "")
 APP_BUILD_TIME = os.environ.get("BUILD_TIME", "")
+
+# Error reporting. Off without a DSN; litigant_portal/sentry.py strips
+# every event down to the error type, code locations and route.
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "").strip()
+SENTRY_ENVIRONMENT = (
+    os.environ.get("SENTRY_ENVIRONMENT", "").strip() or DEPLOYMENT_ENV
+)
+if SENTRY_DSN:
+    sentry_sdk.init(
+        **sentry_options(
+            dsn=SENTRY_DSN, environment=SENTRY_ENVIRONMENT, release=GIT_SHA
+        )
+    )
 
 LOGGING = {
     "version": 1,
