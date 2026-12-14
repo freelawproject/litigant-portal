@@ -26,44 +26,19 @@
     <c-molecules.page-title title="{{ page_heading }}" label="{{ page_label }}" label_variant="info" class="flex-shrink-0">
       <c-molecules.cross-link text="{{ guide_text }}" link_label="{{ guide_label }}" icon="book-open" href="{{ guide_url }}" class="" />
     </c-molecules.page-title>
-    {# Toolbar — thread title + actions on the left, New chat on the right #}
+    {# Toolbar: the thread title on the left, its actions on the right. Until the first question it holds a placeholder at the same height. #}
     <div class="flex items-center justify-between gap-2 px-4 py-2 border-b border-greyscale-200 flex-shrink-0 min-h-13">
-      <div class="flex items-center gap-2 min-w-0">
-        {# Thread title + actions menu (only with an active thread loaded) #}
-        <div x-show="threadId" x-cloak class="flex items-center gap-1 min-w-0">
-        <h2 class="text-sm font-medium text-greyscale-800 truncate" x-text="threadTitle"></h2>
-        <div class="relative flex-shrink-0 flex items-center">
-          <button type="button"
-                  x-on:click="toggleMenu"
-                  x-bind:aria-expanded="menuOpen"
-                  aria-haspopup="true"
-                  aria-label='{% trans "Thread actions" %}'
-                  class="inline-flex items-center justify-center w-7 h-7 rounded-md text-greyscale-500 hover:bg-greyscale-100 cursor-pointer transition-colors">
-            <c-atoms.icon name="chevron-down" class="w-4 h-4" />
-          </button>
-          {# Dropdown — anchored below the chevron #}
-          <div x-show="menuOpen"
-               x-cloak
-               x-on:click.outside="closeMenu"
-               x-on:keydown.escape.window="closeMenu"
-               x-transition
-               class="absolute left-0 top-full mt-1 w-44 bg-white rounded-lg shadow-lg border border-greyscale-200 py-1 z-50"
-               role="menu">
-            <button type="button"
-                    role="menuitem"
-                    x-on:click="deleteThread"
-                    class="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-red-600 hover:bg-red-50 cursor-pointer">
-              <c-atoms.icon name="trash" class="w-4 h-4" />
-              {% trans "Delete" %}
-            </button>
-          </div>
-        </div>
-        </div>
+      <div class="min-w-0">
+        <p x-show="noQuestion" class="text-sm text-greyscale-500">{% trans "New conversation" %}</p>
+        <h2 x-show="hasQuestion" x-cloak x-text="threadTitle" class="text-sm font-medium text-greyscale-800 truncate"></h2>
       </div>
-      <div class="flex items-center gap-2 flex-shrink-0">
-        {# New chat #}
+      <div class="flex items-center gap-3 flex-shrink-0">
+        <c-atoms.button variant="ghost" size="sm" x-show="hasQuestion" x-cloak x-on:click="deleteThread" class="cursor-pointer hover:text-red-600 hover:bg-red-50">
+          <c-atoms.icon name="trash" class="w-4 h-4" />
+          {% trans "Delete" %}
+        </c-atoms.button>
         <button type="button"
-                x-show="threadId"
+                x-show="hasQuestion"
                 x-cloak
                 x-on:click="newChat"
                 class="flex-shrink-0 inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:text-primary-700 cursor-pointer">

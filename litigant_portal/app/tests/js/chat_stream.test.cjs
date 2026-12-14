@@ -1124,3 +1124,46 @@ test('a tool running above an after-reply card hides the thinking row', (t) => {
   })
   assert.equal(app.thinkingVisible, false, 'the query spinner is showing')
 })
+
+test('toolbar actions wait for the first question', async () => {
+  const { app } = makeApp()
+  app.sendMessage = app.sendMessage.bind(app)
+  app.newChat()
+  assert.equal(app.hasQuestion, false)
+  assert.equal(app.noQuestion, true)
+  app.streaming = false
+  app.activeStream = null
+  await app.sendMessage('', null, 'open')
+  assert.equal(app.hasQuestion, false)
+  app.streaming = false
+  app.activeStream = null
+  await app.sendMessage('How much does it cost?', null)
+  assert.equal(app.hasQuestion, true)
+  assert.equal(app.noQuestion, false)
+  app.streaming = false
+  app.activeStream = null
+  app.newChat()
+  assert.equal(app.hasQuestion, false)
+})
+
+test('an opened thread shows its actions only once it holds a question', async () => {
+  for (const [items, expected] of [
+    [[{ kind: 'assistant', content: 'Hello.' }], false],
+    [
+      [
+        { kind: 'assistant', content: 'Hello.' },
+        { kind: 'user', content: 'How much?' },
+      ],
+      true,
+    ],
+  ]) {
+    const { app } = makeApp(async () => ({
+      ok: true,
+      json: async () => ({ id: 'saved', items }),
+    }))
+    app.sendMessage = async () => {}
+    await app.openThread('saved')
+    assert.equal(app.hasQuestion, expected)
+    assert.equal(app.noQuestion, !expected)
+  }
+})

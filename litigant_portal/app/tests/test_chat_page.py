@@ -308,6 +308,37 @@ def test_follow_the_guide_falls_back_to_home(client, guide):
 
 @pytest.mark.postgres
 @pytest.mark.django_db
+def test_toolbar_shows_delete_and_new_chat_only_after_a_question(client):
+    content = client.get(reverse("pages:chat")).content.decode()
+    assert "Thread actions" not in content
+    assert 'role="menu"' not in content
+    assert re.search(
+        r'<p\b[^>]*x-show="noQuestion"[^>]*>\s*New conversation\s*</p>',
+        content,
+    )
+    assert re.search(
+        r'<h2\b[^>]*x-show="hasQuestion"[^>]*x-text="threadTitle"', content
+    )
+    delete = re.search(
+        r'<button\b[^>]*x-on:click="deleteThread"[^>]*>(.*?)</button>',
+        content,
+        re.S,
+    )
+    assert 'x-show="hasQuestion"' in delete.group()
+    assert (
+        re.sub(
+            r"<svg.*?</svg>|<[^>]+>|\s+", " ", delete.group(1), flags=re.S
+        ).strip()
+        == "Delete"
+    )
+    new_chat = re.search(
+        r'<button\b[^>]*x-on:click="newChat"[^>]*>', content
+    ).group()
+    assert 'x-show="hasQuestion"' in new_chat
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
 def test_home_guide_cards_carry_the_fallback_anchor(client):
     content = client.get(reverse("pages:home")).content.decode()
     assert re.search(
