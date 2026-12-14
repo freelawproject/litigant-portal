@@ -5,7 +5,9 @@ from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
-from django.test import Client
+from asgiref.sync import async_to_sync
+from django.http import StreamingHttpResponse
+from django.test import AsyncClient, Client
 
 from litigant_portal.agents.assistant import LitigantAssistant
 from litigant_portal.app.models import (
@@ -246,22 +248,54 @@ def test_resume_reads_newly_saved_answers_and_preserves_snapshot_privacy(
     assert answer.reviewed
 
 
-def test_opening_request_is_accepted_by_the_http_endpoint(
-    opening, monkeypatch
-):
+@pytest.fixture
+def opening_completion(opening, monkeypatch) -> Mock:
     _, completion, _, _ = opening
     monkeypatch.setattr(
         chat_engine,
         "site_get_model_target",
         lambda **kw: chat_engine.bedrock_model_target(model="test-model"),
     )
+    return completion
+
+
+def _event_type(frame: bytes) -> str:
+    return json.loads(frame.removeprefix(b"data: "))["type"]
+
+
+def test_wsgi_streams_thread_before_model_call(
+    opening_completion: Mock,
+) -> None:
     response = Client().post(
         "/api/agents/assistant/stream/", {"intent": "open"}
     )
     assert response.status_code == 200
-    list(response.streaming_content)
-    completion.assert_called_once()
+    assert isinstance(response, StreamingHttpResponse)
+    frames = iter(response)
+    assert _event_type(next(frames)) == "thread"
+    opening_completion.assert_not_called()
+    remaining = [_event_type(frame) for frame in frames]
+    assert remaining == ["state", "content_delta", "done"]
+    opening_completion.assert_called_once()
     assert not ChatMessage.objects.filter(data__role="user").exists()
+
+
+def test_asgi_streams_thread_before_model_call(
+    opening_completion: Mock, async_client: AsyncClient
+) -> None:
+    async def read_stream() -> list[str]:
+        response = await async_client.post(
+            "/api/agents/assistant/stream/", {"intent": "open"}
+        )
+        assert response.status_code == 200
+        assert isinstance(response, StreamingHttpResponse)
+        frames = aiter(response)
+        assert _event_type(await anext(frames)) == "thread"
+        opening_completion.assert_not_called()
+        return [_event_type(frame) async for frame in frames]
+
+    assert async_to_sync(read_stream)() == ["state", "content_delta", "done"]
+    opening_completion.assert_called_once()
 
 
 def test_failed_opening_preserves_conversation_without_inventing_a_message(
