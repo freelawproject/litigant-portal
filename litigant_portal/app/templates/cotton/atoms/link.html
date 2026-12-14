@@ -1,5 +1,5 @@
-{# Declare href/class/target so {{ attrs }} does not duplicate them. #}
-<c-vars variant="default" href="" class="" target="" />
+{# Declare href/class/target/external_icon so {{ attrs }} does not emit them. #}
+<c-vars variant="default" href="" class="" target="" external_icon="" />
 {% load heroicons i18n %}
 {# --- Base --- #}
 {% with base="inline-flex items-center gap-1 cursor-pointer transition-colors duration-200 [text-underline-offset:2px]" %}

@@ -87,3 +87,21 @@ class LinkAtomTests(SimpleTestCase):
         self.assertIn('data-testid="help-link"', open_tag)
         self.assertIn('aria-label="Help pages"', open_tag)
         self.assertEqual(_attr_count(open_tag, "href"), 1)
+
+    def test_external_icon_does_not_leak_as_html_attribute(self):
+        # Boolean-ish Cotton props must be declared in c-vars; otherwise
+        # {{ attrs }} forwards external_icon="true" onto the <a> tag.
+        html = _render(
+            "atoms.link",
+            href="https://free.law",
+            target="_blank",
+            external_icon=True,
+        )
+
+        open_tag = re.search(r"<a\b[^>]*>", html).group(0)
+
+        self.assertEqual(_attr_count(open_tag, "href", "https://free.law"), 1)
+        self.assertEqual(_attr_count(open_tag, "target", "_blank"), 1)
+        self.assertNotRegex(open_tag, r"\bexternal_icon\b")
+        # Icon still renders for target=_blank + external_icon truthy.
+        self.assertIn("<svg", html)
