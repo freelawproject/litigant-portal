@@ -1,7 +1,7 @@
-<c-vars timeout="1500" />
+<c-vars timeout="1500" class="" />
 <div x-data="autoDismiss"
      x-show="show"
-     style="animation: auto-dismiss {{ timeout }}ms ease-in-out forwards"
+     class="auto-dismiss auto-dismiss-{{ timeout }} {{ class }}"
      x-on:animationend="dismiss"
      {{ attrs }}>{{ slot }}
 </div>
