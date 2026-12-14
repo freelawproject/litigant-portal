@@ -38,15 +38,12 @@ run_dev_server() {
 }
 
 run_prod_server() {
-    echo "Starting production server ..."
-    gunicorn litigant_portal.main:application \
-        --bind 0.0.0.0:8000 \
-        --workers "${GUNICORN_WORKERS:-3}" \
-        --threads "${GUNICORN_THREADS:-2}" \
-        --timeout "${GUNICORN_TIMEOUT:-30}" \
-        --access-logfile - \
-        --error-logfile - \
-        --capture-output
+    # Django handles the proxy's HTTPS and client address headers.
+    exec uvicorn litigant_portal.asgi:application \
+        --host 0.0.0.0 --port 8000 \
+        --lifespan off --ws none \
+        --no-proxy-headers \
+        --timeout-graceful-shutdown 45
 }
 
 case "$1" in

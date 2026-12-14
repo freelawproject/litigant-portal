@@ -75,8 +75,8 @@ jobs:
           EOF
 
       # web-dev runs the entrypoint's setup steps, then runserver, which serves
-      # static files under DEBUG. Under web-prod, gunicorn serves none: prod's
-      # come from S3. -e with no value passes the token from the step env
+      # static files under DEBUG. Production serves static files from S3.
+      # -e with no value passes the token from the step env
       # without writing it to disk.
       - name: Start app
         id: start
