@@ -1,9 +1,11 @@
 import logging
 
 from django.conf import settings
+from django.contrib.auth.decorators import permission_required
 from django.http import HttpResponse, HttpResponseServerError
 from django.template.loader import render_to_string
 from django.utils.translation import gettext as _
+from django.views.decorators.http import require_GET
 
 logger = logging.getLogger(__name__)
 
@@ -32,3 +34,14 @@ def server_error(request):
             text + "\n", status=500, content_type="text/plain; charset=utf-8"
         )
     return HttpResponseServerError(html)
+
+
+class SentryTestError(Exception):
+    pass
+
+
+@require_GET
+@permission_required("app.manage_site", raise_exception=True)
+def sentry_fail(request):
+    """Fail on purpose, so staff can check that errors reach Sentry."""
+    raise SentryTestError

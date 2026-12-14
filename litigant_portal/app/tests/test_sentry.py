@@ -1,8 +1,9 @@
 """Tests for what reaches Sentry: a real SDK client with the portal's
 options and an in-memory transport, then asserts on the captured event.
+Also covers the staff-only test error at /api/sentry-fail/.
 
-The request tests run the whole middleware stack and are postgres-marked;
-the logging and settings tests are DB-free.
+The request and test-error tests run the whole middleware stack and are
+postgres-marked; the logging and settings tests are DB-free.
 """
 
 import json
@@ -14,6 +15,8 @@ from unittest import mock
 
 import pytest
 import sentry_sdk
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.handlers.wsgi import WSGIHandler
 from django.core.signals import request_started
 from django.db import close_old_connections
@@ -23,6 +26,10 @@ from django.views.decorators.csrf import csrf_exempt
 from sentry_sdk.transport import Transport
 
 import litigant_portal.settings
+from litigant_portal.app.permissions import (
+    COURT_ADMINS_GROUP,
+    FLP_STAFF_GROUP,
+)
 from litigant_portal.app.urls import urlpatterns as portal_urlpatterns
 from litigant_portal.lp_logger import EVENTS, lp_logger
 from litigant_portal.sentry import sentry_options
@@ -278,3 +285,48 @@ def test_sentry_environment_overrides_deployment_env():
     )
 
     assert init.call_args.kwargs["environment"] == "nd-pilot"
+
+
+SENTRY_FAIL_URL = "/api/sentry-fail/"
+
+
+def _user(*groups):
+    user = get_user_model().objects.create_user(
+        username="tester@example.com",
+        email="tester@example.com",
+        password="a-long-test-passphrase",
+    )
+    user.groups.add(*Group.objects.filter(name__in=groups))
+    return user
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "groups",
+    [None, (), (COURT_ADMINS_GROUP,)],
+    ids=["anonymous", "app-user", "court-admin"],
+)
+def test_sentry_fail_refuses_everyone_but_flp_staff(portal, client, groups):
+    if groups is not None:
+        client.force_login(_user(*groups))
+
+    assert client.get(SENTRY_FAIL_URL).status_code == 403
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_sentry_fail_sends_flp_staff_error_to_sentry(portal, client):
+    client.force_login(_user(FLP_STAFF_GROUP))
+    session = client.cookies["sessionid"].value
+    environ = (
+        RequestFactory(headers={"cookie": f"sessionid={session}"})
+        .get(SENTRY_FAIL_URL)
+        .environ
+    )
+
+    (event,) = _request(environ)
+
+    (exception,) = event["exception"]["values"]
+    assert exception["type"] == "SentryTestError"
+    assert event["request"]["url"] == SENTRY_FAIL_URL
