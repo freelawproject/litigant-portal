@@ -94,9 +94,10 @@ document.addEventListener('alpine:init', () => {
     userDialogError: '',
     // Delete-account confirm (#1307): block double submit while the
     // request is in flight. Labels are plain state so the CSP Alpine
-    // build can bind them without inline expressions.
+    // build can bind them without inline expressions. gettext comes
+    // from Django's JavaScriptCatalog (base.html).
     userDeleting: false,
-    userDeleteButtonLabel: 'Delete account',
+    userDeleteButtonLabel: gettext('Delete account'),
 
     // The server renders only the tabs this user may open (data-tabs), so
     // a user admin's dashboard opens on Users and never fetches the rest.
@@ -578,7 +579,11 @@ document.addEventListener('alpine:init', () => {
     async deleteUser() {
       if (this.userDeleting) return
       this.userDeleting = true
-      this.userDeleteButtonLabel = 'Deleting…'
+      this.userDeleteButtonLabel = gettext('Deleting…')
+      // Busy state covers only the delete POST. Reset before closing
+      // the dialog and refreshing the list so another user's confirm
+      // is not stuck on a disabled "Deleting…" button (#1307 review).
+      let shouldRefreshUsers = false
       try {
         const { ok, data } = await this.postUserAction(
           this.userDialogId,
@@ -588,11 +593,14 @@ document.addEventListener('alpine:init', () => {
           this.userDialogError = data.error
           return
         }
-        this.closeUserDialogs()
-        await this.loadUsers()
+        shouldRefreshUsers = true
       } finally {
         this.userDeleting = false
-        this.userDeleteButtonLabel = 'Delete account'
+        this.userDeleteButtonLabel = gettext('Delete account')
+      }
+      if (shouldRefreshUsers) {
+        this.closeUserDialogs()
+        await this.loadUsers()
       }
     },
   }))
