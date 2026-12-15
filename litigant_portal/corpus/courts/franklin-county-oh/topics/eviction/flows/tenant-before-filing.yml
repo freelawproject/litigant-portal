@@ -196,7 +196,7 @@ packet:
 deadlines:
   - id: escrow_start
     label: 'Last day to start rent escrow'
-    description: 'Bring your rent and the application to the Rent Escrow window on or before the day rent is due. Starting late, even during a grace period, can mean the court gives the money to your landlord.'
+    description: 'Bring your rent and the application to the Rent Escrow window on or before the day rent is due. If that day is a weekend or a court holiday, go on the last weekday before it. Starting late, even during a grace period, can mean the court gives the money to your landlord.'
     offset_days: 0
     offset_from: eviction_next_rent_due_date
   - id: earliest_filing

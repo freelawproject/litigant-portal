@@ -164,7 +164,8 @@ subquestion: |
   **[Download your application](${ escrow_doc.pdf.url_for(attachment=True) })**
 
   Bring to the Rent Escrow window, 3rd floor, 375 South High Street, on or
-  before ${ format_date(next_rent_due_date) }:
+  before ${ format_date(next_rent_due_date) }. If that day is a weekend or a
+  court holiday, go on the last weekday before it.
 
   - This application, **not signed yet**. You sign it in front of the clerk
     or a notary, and the escrow clerks can notarize it for you.
