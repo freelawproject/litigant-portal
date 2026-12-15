@@ -95,9 +95,16 @@ subquestion: |
 
   A judge reads this. If the judge agrees with you, the usual result is
   another hearing.
+
+  The space on the form holds about 1,800 characters, so keep to your main
+  reasons.
 fields:
   - Your reasons: objection_reasons
     datatype: area
+    # The form's box prints only what fits and gives no warning (#1330
+    # review). 1,800 is an estimate from a fill that cut off after about
+    # 2,100 characters of short paragraphs.
+    maxlength: 1800
 ---
 code: |
   # "the 3rd day of December, 2026": the form prints "20" before the year.
