@@ -140,4 +140,5 @@ personas:
       tenant_middle: 'Lee'
       tenant_last: 'Brooks'
       decision_date: '2026-12-03'
+      late_objection_noted: true
       objection_reasons: 'The magistrate did not consider the receipts showing I paid November rent in full before the landlord filed.'
