@@ -1,6 +1,6 @@
 # QA on EKS — how deploys work
 
-QA is `qa.litigantportal.com`: the `qa-litigant` namespace on the `courtlistener` EKS cluster (us-west-2). Prod is the sibling `litigant` namespace on the same cluster and deploys automatically from `main` (`.github/workflows/deploy.yml`); QA deploys are always manual.
+QA is `qa.litigantportal.com`: the `qa-litigant` namespace on the `courtlistener` EKS cluster (us-west-2). Prod is the sibling `litigant` namespace on the same cluster and deploys automatically from `main` (`.github/workflows/deploy.yml`); QA deploys are always manual, and so are the court instances (`.github/workflows/deploy-courts.yml`, #1349).
 
 This doc covers the app side — what a deploy does, what it deliberately does not touch, and how to verify. The cluster itself (manifests, secrets values, ingress, the docassemble workload) is infra-team territory and lives outside this repo; changes there are an infra ask, like #881 was.
 
