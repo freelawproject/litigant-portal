@@ -48,6 +48,7 @@ from litigant_portal.app.services.upload import (
     user_upload_llm_parts,
     user_upload_render_list,
 )
+from litigant_portal.app.services.utils import release_idle_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +202,7 @@ def chat_thread_generate_description(*, thread: ChatThread) -> str:
         if m.data.get("role") in ("user", "assistant")
         and m.data.get("content")
     )
+    release_idle_db_connection()
     response = litellm.completion(
         **target.invocation_options(small_task=True),
         api_key=settings.BEDROCK_API_KEY,
@@ -492,6 +494,7 @@ def _judge_candidate(
     cost, num_tokens = 0.0, 0
     audit: dict[str, Any] = {"role": "meta", "kind": "judge"}
     error_category = "provider_error"
+    release_idle_db_connection()
     try:
         target = bedrock_model_target(model=model)
         model = target.model
@@ -708,6 +711,7 @@ def chat_stream(
                     last_heartbeat = monotonic()
                     yield _sse({"type": "heartbeat"})
 
+                release_idle_db_connection()
                 for chunk in litellm.completion(**call_args):
                     if judge_model:
                         now = monotonic()

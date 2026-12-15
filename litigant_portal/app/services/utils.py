@@ -1,7 +1,22 @@
 from functools import wraps
 
 from django.core.cache import cache
-from django.db import transaction
+from django.db import DEFAULT_DB_ALIAS, connections, transaction
+from psycopg.pq import TransactionStatus
+
+
+def release_idle_db_connection() -> None:
+    """
+    Free this thread's connection during inference. The next query reconnects.
+    """
+    db = connections[DEFAULT_DB_ALIAS]
+    if (
+        db.connection is not None
+        and not db.in_atomic_block
+        and db.get_autocommit()
+        and db.connection.info.transaction_status == TransactionStatus.IDLE
+    ):
+        db.close()
 
 
 def busts_cache(*keys: str):
