@@ -71,6 +71,25 @@ fields:
   - Date your next rent is due: next_rent_due_date
     datatype: date
 ---
+# A date before today means the rent is already late, and escrow has to
+# start on or before the day rent is due (#1331 review).
+mandatory: True
+code: |
+  if next_rent_due_date < today():
+    past_due_date_noted
+---
+question: |
+  That date has already passed
+subquestion: |
+  You entered ${ format_date(next_rent_due_date) } as the day your next rent
+  is due. Rent escrow has to start on or before the day rent is due. Starting
+  late, even during a grace period, can mean the court gives the money to
+  your landlord.
+
+  If you typed the wrong date, go back and fix it. If that rent is due and
+  unpaid, the Self Help Center can talk through your options.
+continue button field: past_due_date_noted
+---
 mandatory: True
 question: |
   Your name and contact information
