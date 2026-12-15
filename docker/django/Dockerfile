@@ -44,6 +44,8 @@ RUN TAILWIND_VERSION=${TAILWIND_VERSION} \
 # -----------------------------------------------------------------------------
 COPY litigant_portal litigant_portal
 
+RUN django-admin compilemessages
+
 RUN /tmp/tailwindcss \
     -i /app/litigant_portal/app/src/main.css \
     -o /app/litigant_portal/app/static/css/main.built.css \
