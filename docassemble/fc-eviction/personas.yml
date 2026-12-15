@@ -141,6 +141,8 @@ personas:
       college_housing: false
       rent_amount: 950
       next_rent_due_date: '2027-01-01'
+      # Sent only when the date has passed and the warning screen asks.
+      past_due_date_noted: true
       tenant_first: 'Taylor'
       tenant_middle: ''
       tenant_last: 'Morgan'
