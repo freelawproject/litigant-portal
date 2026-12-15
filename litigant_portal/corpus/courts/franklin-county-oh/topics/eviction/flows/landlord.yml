@@ -64,9 +64,9 @@ sections:
     content: |
       Before the end of a lease term, either the tenant or the landlord can provide notice to the other that they do not plan to renew the lease. How much notice is required may be determined by the lease agreement.
 
-      If the agreement is month-to-month, then either the landlord or the tenant can give the other notice that they are terminating the tenancy. The tenancy can only end on the last day of a rental period, and the tenant must get the notice at least 30 days before the rent due date right after that day. So the tenant may get more than 30 days. Generally, tenancy can be terminated for any reason (other than those prohibited by anti-discrimination laws).
+      If the agreement is month-to-month, then either the landlord or the tenant can give the other notice that they are terminating the tenancy. The tenancy can only end on the last day of a rental period, and the notice must be given at least 30 days before that day. This means the tenant may have more than 30 days to move out, as in the example below. Generally, tenancy can be terminated for any reason (other than those prohibited by anti-discrimination laws, or in retaliation against a tenant who complained about the condition of the home).
 
-      So, if rent is due on the first of the month, and you give your tenant a 30 day notice of termination of tenancy on 12/5, you would have to give the tenant until the end of January to get out because the next day rent is due is 1/1.
+      So, if rent is due on the first of the month, and you give your tenant a 30 day notice of termination of tenancy on 12/5, you would have to give the tenant until the end of January to move out, because the end of December is less than 30 days away.
 
       Most verbal agreements are assumed to be month-to-month unless there is an agreement between the parties that suggests otherwise.
 
@@ -77,7 +77,9 @@ sections:
   - id: notice_to_cure
     heading: 'What is a Notice to Cure?'
     content: |
-      A notice to cure is a notice a landlord gives to a tenant to fix (or "cure") issues related to a tenant's obligations according to Ohio law. A list of a tenant's obligations can be found in ORC 5321.05, in the resources below. The Notice to Cure gives the tenant 30 days to fix the issues. If, after 30 days, the tenant has failed to fix the issues, the landlord can proceed to a 3-day Notice to Leave the Premises.
+      A notice to cure is a notice a landlord gives to a tenant to fix (or "cure") issues related to a tenant's obligations according to Ohio law. A list of a tenant's obligations can be found in ORC 5321.05, in the resources below. A Notice to Cure is only for issues that materially affect health and safety or create a nuisance for others. The Notice to Cure gives the tenant 30 days to fix the issues, and it must name the date the tenancy will end, at least one full month away. If the tenant has failed to fix the issues and has not moved out by that date, the landlord can proceed to a 3-day Notice to Leave the Premises.
+
+      Illegal drug activity (ORC 5321.05(A)(9)) gets no time to cure. The landlord can serve the 3-day Notice to Leave the Premises right away.
 
       The Self Help Center has a blank Notice to Cure, titled "5321.05 Right to Cure and Termination of Tenancy."
 
