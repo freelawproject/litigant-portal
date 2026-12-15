@@ -35,7 +35,11 @@ mandatory: True
 code: |
   case_number
   landlord_name
+  # All three, so a blank middle name the page didn't send is asked on the
+  # name screen now, not when the PDF is assembled after the reasons.
   tenant_first
+  tenant_middle
+  tenant_last
   if request == "objection":
     decision_date
     if objection_is_late:
