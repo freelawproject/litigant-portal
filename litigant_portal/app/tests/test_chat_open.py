@@ -1,11 +1,12 @@
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import DEFAULT, Mock
 from zoneinfo import ZoneInfo
 
 import pytest
 from asgiref.sync import async_to_sync
+from django.db import connection
 from django.http import StreamingHttpResponse
 from django.test import AsyncClient, Client
 
@@ -280,9 +281,19 @@ def test_wsgi_streams_thread_before_model_call(
     assert not ChatMessage.objects.filter(data__role="user").exists()
 
 
+@pytest.mark.django_db(transaction=True)
 def test_asgi_streams_thread_before_model_call(
     opening_completion: Mock, async_client: AsyncClient
 ) -> None:
+    connections_at_inference: list[object] = []
+
+    def complete(**kwargs: object) -> object:
+        # Django connections are local to the thread running inference.
+        connections_at_inference.append(connection.connection)
+        return DEFAULT
+
+    opening_completion.side_effect = complete
+
     async def read_stream() -> list[str]:
         response = await async_client.post(
             "/api/agents/assistant/stream/", {"intent": "open"}
@@ -295,7 +306,8 @@ def test_asgi_streams_thread_before_model_call(
         return [_event_type(frame) async for frame in frames]
 
     assert async_to_sync(read_stream)() == ["state", "content_delta", "done"]
-    opening_completion.assert_called_once()
+    assert connections_at_inference == [None]
+    assert ChatMessage.objects.get().data["content"] == "Welcome."
 
 
 def test_failed_opening_preserves_conversation_without_inventing_a_message(
