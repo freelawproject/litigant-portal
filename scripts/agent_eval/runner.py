@@ -29,6 +29,7 @@ from .schema import (
     CitedGrade,
     Config,
     GradingConfig,
+    case_runs_on,
     configurations,
     fingerprint,
     normalize_system,
@@ -136,8 +137,11 @@ def make_run(config: Config, output: Path) -> tuple[Path, list[Case]]:
             for name in ("litellm", "pydantic", "PyYAML", "matplotlib")
         },
         "python": sys.version,
-        "planned_attempts": len(cases)
-        * len(configurations(config.model_dump()))
+        "planned_attempts": sum(
+            case_runs_on(case, system)
+            for case in cases
+            for system, _, _ in configurations(config.model_dump())
+        )
         * config.repetitions,
         "attempts": [],
     }
@@ -301,6 +305,7 @@ def worker(run: Path, path: Path, grading: bool):
                     invocation_options=manifest["resolved_models"]["models"][
                         record["model"]
                     ],
+                    attachments_root=run / "references" / "fixtures",
                 )
                 record["detail"] = safe(detail)
                 if not record["answer"].strip():
@@ -355,13 +360,15 @@ def run_suite(config: Config, output: Path) -> Path:
             for variant in dict.fromkeys(case.fixture for case in cases):
                 if remote:
                     remote.request("fixture", variant=variant)
-                jobs = list(
-                    itertools.product(
+                jobs = [
+                    job
+                    for job in itertools.product(
                         [case for case in cases if case.fixture == variant],
                         configurations(config.model_dump()),
                         range(1, config.repetitions + 1),
                     )
-                )
+                    if case_runs_on(job[0], job[1][0])
+                ]
                 rng.shuffle(jobs)
                 for case, (system, model, runtime_judge), repeat in jobs:
                     selection = f"{system}-{model}"

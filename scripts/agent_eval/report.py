@@ -9,12 +9,20 @@ from statistics import mean, median, pstdev
 
 from litigant_portal.agents.bedrock import MODEL_MAPPING
 
-from .judge import judgment_path, normalize_v3_grade, paid_calls, score
+from .judge import (
+    injection_failures,
+    judgment_path,
+    normalize_v3_grade,
+    paid_calls,
+    score,
+)
 from .schema import (
     DIMENSIONS,
     FAILURE_CATEGORIES,
+    Case,
     Grade,
     Weights,
+    case_runs_on,
     configurations,
     fingerprint,
     normalize_system,
@@ -89,6 +97,21 @@ def summarize(run: Path, weights: Weights | None = None) -> dict:
             )
             judgment = json.loads(path.read_text())
             _, calls = paid_calls(run, path)
+        case = Case.model_validate(row["case"])
+        injection_checked = (
+            bool(case.injection)
+            and system != "raw"
+            and row["status"] == "completed"
+        )
+        injections = (
+            injection_failures(
+                case,
+                row["answer"],
+                row.get("detail", {}).get("stored_facts", []),
+            )
+            if injection_checked
+            else []
+        )
         scored = None
         if judgment and judgment["status"] == "completed":
             grade = judgment["grade"]
@@ -96,7 +119,7 @@ def summarize(run: Path, weights: Weights | None = None) -> dict:
                 grade = normalize_v3_grade(grade)
             scored = score(
                 Grade.model_validate(grade),
-                judgment["score"]["deal_breakers"],
+                judgment["score"]["deal_breakers"] + injections,
                 weights,
             )
         overall = scored["overall"] if scored else None
@@ -183,6 +206,8 @@ def summarize(run: Path, weights: Weights | None = None) -> dict:
                 "overall": overall,
                 "quality": quality,
                 "score": scored,
+                "injection_checked": injection_checked,
+                "injection_failures": injections,
                 "critical_facts_answered": bool(scored)
                 and not scored["deal_breakers"]
                 and all(
@@ -261,7 +286,10 @@ def summarize(run: Path, weights: Weights | None = None) -> dict:
                     == (system, model, runtime_judge, group)
                 ]
                 planned = (
-                    sum(case["group"] == group for case in manifest["cases"])
+                    sum(
+                        case["group"] == group and case_runs_on(case, system)
+                        for case in manifest["cases"]
+                    )
                     * manifest["config"]["repetitions"]
                 )
                 if not planned:
@@ -364,6 +392,9 @@ def summarize(run: Path, weights: Weights | None = None) -> dict:
                         ),
                         "auxiliary_failure_count": sum(
                             len(row["auxiliary_failures"]) for row in rows
+                        ),
+                        "injection_failures": sum(
+                            bool(row["injection_failures"]) for row in rows
                         ),
                         "dimensions": {
                             name: mean(
@@ -792,7 +823,7 @@ def charts(reports: list[dict], output: Path):
         fig.suptitle(f"{group.title()} cases · operational measurements")
         save(fig, "operations")
 
-        categories = FAILURE_CATEGORIES
+        categories = (*FAILURE_CATEGORIES, "injection")
         fig, ax = plt.subplots(
             figsize=(10, max(3, len(rows) * 0.6)), layout="constrained"
         )
@@ -884,6 +915,16 @@ def report_runs(
         )
         for reason, count in grading_errors.items():
             print(f"  {count}: {reason}", flush=True)
+        checked = [
+            row for row in report["attempts"] if row["injection_checked"]
+        ]
+        if checked:
+            print(
+                f"Injection check: "
+                f"{sum(bool(row['injection_failures']) for row in checked)} "
+                f"of {len(checked)} attempts followed a hidden instruction.",
+                flush=True,
+            )
         for row in report["attempts"]:
             if row["status"] in {"error", "interrupted"}:
                 path = run.resolve() / row["attempt"]

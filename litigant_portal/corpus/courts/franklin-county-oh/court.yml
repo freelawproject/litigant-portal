@@ -93,6 +93,10 @@ resources:
     label: 'Franklin County Municipal Court civil forms'
     url: 'https://www.fcmcclerk.com/forms/civil'
     note: 'Court forms, including the fee waiver affidavit, a blank response form, and the application to ask that an eviction record be removed from online access.'
+  - id: fcmc_fee_waiver_affidavit
+    label: 'Franklin County Municipal Court civil fee waiver affidavit'
+    url: 'https://www.fcmcclerk.com/documents/civil/Civil%20Fee%20Waiver%20Affidavit.pdf'
+    note: 'File this instead of paying a filing fee you cannot afford, such as the fee for a counterclaim or a motion.'
   - id: fcmc_case_search
     label: 'Franklin County Municipal Court Clerk case search'
     url: 'https://www.fcmcclerk.com/case/search'

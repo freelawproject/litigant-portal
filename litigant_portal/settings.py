@@ -149,6 +149,7 @@ MIDDLEWARE = [
     "litigant_portal.app.middleware.StaffTwoFactorMiddleware",
     "litigant_portal.app.middleware.AnonymousSessionKeyMiddleware",
     "litigant_portal.app.middleware.IdentityMiddleware",
+    "litigant_portal.app.middleware.ASGIStreamingMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "litigant_portal.app.middleware.AnonymousSessionTimeoutMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",

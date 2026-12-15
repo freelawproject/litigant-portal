@@ -1,7 +1,6 @@
 {% load i18n %}
 
-{% trans "What do you need help with?" as default_placeholder %}
-<c-vars placeholder="{{ default_placeholder }}" action="" method="get" />
+<c-vars placeholder="{% trans 'What do you need help with?' %}" action="" method="get" />
 <form action="{{ action }}"
       method="{{ method }}"
       class="search-bar {{ class }}"

@@ -5,6 +5,7 @@ Thin adapters around the raw provider and unchanged application entry points.
 import asyncio
 import json
 import os
+from pathlib import Path
 
 from .provider import close_stream, data
 from .schema import normalize_system
@@ -117,7 +118,36 @@ async def _raw_turn(messages: list[dict], options: dict, on_text) -> str:
         await client.close()
 
 
-def current(case, model: str, identity, emit) -> dict:
+def current(
+    case, model: str, identity, emit, attachments_root: Path | None = None
+) -> dict:
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    from litigant_portal.app.services.upload import (
+        user_upload_create,
+        user_upload_delete,
+    )
+
+    # Stored facts persist per identity, so a case must not inherit what an
+    # earlier case's user said. Rows are those of the evaluation identity.
+    identity.variable_answers.all().delete()
+    uploads = [
+        user_upload_create(
+            identity=identity,
+            file=SimpleUploadedFile(
+                Path(path).name, (attachments_root / path).read_bytes()
+            ),
+        )
+        for path in case.attachments
+    ]
+    try:
+        return _current_turns(case, model, identity, emit, uploads)
+    finally:
+        for upload in uploads:
+            user_upload_delete(identity=identity, upload_id=upload.id)
+
+
+def _current_turns(case, model, identity, emit, uploads) -> dict:
     from litigant_portal.agents.assistant import LitigantAssistant
     from litigant_portal.app.models import ChatThread
     from litigant_portal.app.selectors.chat_engine import (
@@ -125,12 +155,10 @@ def current(case, model: str, identity, emit) -> dict:
     )
     from litigant_portal.app.services.chat_engine import chat_stream
 
-    # Stored facts persist per identity, so a case must not inherit what an
-    # earlier case's user said. Rows are those of the evaluation identity.
-    identity.variable_answers.all().delete()
     transcript, sequence = turns(case, emit)
     thread_id = None
-    for message, on_text in sequence:
+    for index, (message, on_text) in enumerate(sequence):
+        final = index == len(case.history)
         response = chat_stream(
             identity=identity,
             message=message,
@@ -138,6 +166,9 @@ def current(case, model: str, identity, emit) -> dict:
             thread_type="user_chat",
             model=model,
             thread_id=thread_id,
+            attachment_ids=[str(u.id) for u in uploads]
+            if final and uploads
+            else None,
         )
         error, done = None, False
         try:
@@ -195,8 +226,17 @@ def current(case, model: str, identity, emit) -> dict:
     }
 
 
-def invoke(system, case, model, identity, emit, *, invocation_options=None):
+def invoke(
+    system,
+    case,
+    model,
+    identity,
+    emit,
+    *,
+    invocation_options=None,
+    attachments_root=None,
+):
     system = normalize_system(system)
     if system == "raw":
         return asyncio.run(raw(case, model, emit, invocation_options))
-    return current(case, model, identity, emit)
+    return current(case, model, identity, emit, attachments_root)

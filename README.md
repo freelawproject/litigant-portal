@@ -33,7 +33,7 @@ Visit: http://localhost (Caddy serves on port 80).
 
 ## Production
 
-**Image:** built from `docker/django/Dockerfile`. Run it with the `web-prod` command — it collects static files, applies migrations, and serves gunicorn on port **8000**.
+**Image:** built from `docker/django/Dockerfile`. Run it with the `web-prod` command — it compiles translations and serves gunicorn on port **8000**. It does not set up the instance: on each deploy, run `manage collectstatic --noinput`, `manage migrate --noinput`, `manage sync_corpus --strict` and `manage bootstrap_superuser` once in a container of the new image before starting the web containers.
 
 **Deployment principles:** the deploying court is a client too — minimize what a partner must operate. A partner points **one CNAME** at the app (`portal.theircourt.gov`) and everything serves under it: LP at `/`, add-on services by path (e.g. docassemble at `/interview/`), never a new subdomain — each subdomain is another DNS ticket for a court's IT. New add-on services claim a path, not a hostname. The portal is fully self-hostable; nothing may depend on infrastructure only we can run. Partner-facing data surfaces are validated contracts, not tool bindings — a conformant Topic Flow corpus works identically whether hand-authored, exported from a CMS, or AI-generated.
 
