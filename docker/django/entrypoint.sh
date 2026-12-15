@@ -9,10 +9,12 @@ tailwind=(
 
 run_server() {
     # Django handles the proxy's HTTPS and client address headers.
+    # The access log would include questions submitted via /chat/?q=.
     exec uvicorn litigant_portal.asgi:application \
         --host 0.0.0.0 --port 8000 \
         --lifespan off --ws none \
         --no-proxy-headers \
+        --no-access-log \
         --timeout-graceful-shutdown 45 \
         "$@"
 }
