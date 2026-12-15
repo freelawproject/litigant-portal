@@ -100,8 +100,8 @@ subquestion: |
   A judge reads this. If the judge agrees with you, the usual result is
   another hearing.
 
-  The space on the form holds about 1,800 characters, so keep to your main
-  reasons.
+  The space on the form holds about 1,800 characters or 22 lines, so keep to
+  your main reasons.
 fields:
   - Your reasons: objection_reasons
     datatype: area
@@ -109,6 +109,18 @@ fields:
     # review). 1,800 is an estimate from a fill that cut off after about
     # 2,100 characters of short paragraphs.
     maxlength: 1800
+validation code: |
+  # The box prints 22 lines at 10pt, so many short lines overflow it well
+  # under the character cap (#1330 review). 100 characters a line is a
+  # conservative estimate of the box's width, which leaves room for word wrap.
+  printed_lines = sum(
+    max(1, -(-len(line) // 100)) for line in objection_reasons.splitlines()
+  )
+  if printed_lines > 22:
+    validation_error(
+      "That's more than fits on the form. Combine or shorten your reasons.",
+      field="objection_reasons",
+    )
 ---
 code: |
   # "the 3rd day of December, 2026": the form prints "20" before the year.
