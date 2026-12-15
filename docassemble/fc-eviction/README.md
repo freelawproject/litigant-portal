@@ -19,7 +19,9 @@ can reproduce the Topic Flow → docassemble handoff fill locally.
 ## Where the fillable PDF comes from
 
 The Objection (`objection.pdf`) arrived already fillable, so it is the
-court's form with its document metadata removed, and no script builds it.
+court's form with its document metadata and its hidden 2006 webmaster
+signature (`Signature2`, which no longer verifies) removed, and no script
+builds it.
 The rest of this section is about the Answer.
 
 The Self Help Center's forms are flat PDFs. `scripts/fc_eviction_fillable.py`
