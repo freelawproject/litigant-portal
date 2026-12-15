@@ -11,6 +11,11 @@ order: 3
 layout:
   - overview
   - notice_requirements
+  - material_breach
+  - rental_agreement
+  - termination_of_tenancy
+  - notice_to_cure
+  - notice_delivery
   - interview
   - filing_and_costs
   - service_and_hearing
@@ -35,9 +40,55 @@ sections:
   - id: notice_requirements
     heading: 'The notice you must give first'
     content: |
-      Before filing, you must give the tenant a written Notice to Leave at least three days before beginning the court action. Deliver it in person, leave it at the property, or send it by certified mail with return receipt requested. A verbal notice does not count.
+      Before filing an eviction for a material breach of your rental agreement, you must give the tenant a written Notice to Leave at least three days before beginning the court action.
+
+  - id: material_breach
+    heading: 'What is a material breach?'
+    content: |
+      A material breach is a serious failure to follow the terms of the rental agreement. Examples of material breaches include (but are NOT limited to):
+
+      - nonpayment of rent
+      - having people living with you who are not authorized to do so
+      - failure to fix issues listed in a previous 30-day notice to cure
+      - staying past the end of the lease term after being informed the lease would not be renewed through a termination of tenancy notice
+
+      If you are not sure whether your tenant has committed a material breach, you can reach out to the Self Help Center or find an attorney through the Columbus Bar Association Lawyer Referral Service. Both are in the contacts below.
+
+  - id: rental_agreement
+    heading: 'What is a rental agreement?'
+    content: |
+      A rental agreement is any agreement made between the owner of the property (landlord) and the person who is living there (tenant) in order for the tenant to continue living there. Rental agreements do NOT have to be written down. However, many landlords prefer to have written rental agreements. It is much easier to prove what the terms of the agreement are when there is a written document with all the terms signed by both the landlord and the tenant.
+
+  - id: termination_of_tenancy
+    heading: 'What is a termination of tenancy notice?'
+    content: |
+      Before the end of a lease term, either the tenant or the landlord can provide notice to the other that they do not plan to renew the lease. How much notice is required may be determined by the lease agreement.
+
+      If the agreement is month-to-month, then either the landlord or the tenant can give the other notice that they are terminating the tenancy. The notice must be given at 30 days from the next time rent is due. Generally, tenancy can be terminated for any reason (other than those prohibited by anti-discrimination laws).
+
+      So, if rent is due on the first of the month, and you give your tenant a 30 day notice of termination of tenancy on 12/5, you would have to give the tenant until the end of January to get out because the next day rent is due is 1/1.
+
+      Most verbal agreements are assumed to be month-to-month unless there is an agreement between the parties that suggests otherwise.
+
+      The Self Help Center has a blank General Termination of Tenancy form you can use.
+
+      If your tenant stays past the date on the Termination of Tenancy Form, you can then serve them a 3-day notice to leave the premises.
+
+  - id: notice_to_cure
+    heading: 'What is a Notice to Cure?'
+    content: |
+      A notice to cure is a notice a landlord gives to a tenant to fix (or "cure") issues related to a tenant's obligations according to Ohio law. A list of a tenant's obligations can be found in ORC 5321.05, in the resources below. The Notice to Cure gives the tenant 30 days to fix the issues. If, after 30 days, the tenant has failed to fix the issues, the landlord can proceed to a 3-day Notice to Leave the Premises.
+
+      The Self Help Center has a blank Notice to Cure, titled "5321.05 Right to Cure and Termination of Tenancy."
+
+  - id: notice_delivery
+    heading: 'Delivering the Notice to Leave'
+    content: |
+      Deliver the Notice to Leave in person, leave it at the property, or send it by certified mail with return receipt requested. A verbal notice does not count.
 
       The notice must contain the following words in a conspicuous place: "You are being asked to leave the premises. If you do not leave, an eviction action may be initiated against you. If you are in doubt regarding your legal rights and obligations as a tenant, it is recommended that you seek legal assistance."
+
+      To make conspicuous, consider writing the above in ALL CAPS and with a box around it so it is clearly different from the rest of the notice. The Self Help Center has an example of a 3-Day Notice to Leave the Premises.
 
       Be careful about accepting rent after serving the notice. Accepting payment afterward is one of the facts a court looks at, and it can undermine the case you are about to file.
 
@@ -46,11 +97,13 @@ sections:
   - id: filing_and_costs
     heading: 'Filing your case and what it costs'
     content: |
-      File your Eviction Complaint with the Clerk of the Franklin County Municipal Court, Civil Division, 3rd floor, 375 South High Street. The court does not supply the complaint form itself; you can get one from a legal supply store, law library, or online, and it is your responsibility that it meets Ohio law.
+      File your Eviction Complaint with the Clerk of the Franklin County Municipal Court, Civil Division, 3rd floor, 375 South High Street. When you file for eviction, you can choose to file a 1-Cause Eviction or a 2-Cause Eviction. A 1-Cause Eviction is to request for the right to physically remove the tenant and their belongings from the property. A 2-Cause Eviction is to request for the right to physically remove the tenant and their belongings from the property AND to sue the tenant for damages.
+
+      The Self Help Center has examples of both: Eviction Complaint 1 Count and Eviction Complaint 2 Count.
 
       Bring the original complaint plus a copy of the Notice to Leave you served. If your claim is based on a written lease, a copy of the lease must be attached to the complaint (Local Rule 9(G)). Bring two additional copies of the complaint and all attachments for each tenant you are evicting, and make sure names are spelled correctly and every address is complete down to the unit number and zip code. Service problems are a common way cases get delayed.
 
-      Filing costs roughly $125 for a single cause of action, which asks only for possession, and roughly $160 for two causes of action, which adds a money claim for back rent, unpaid utilities, or damage beyond ordinary wear and tear. The court's published amounts vary slightly between documents, so confirm the current fee with the clerk before you go.
+      Filing costs $149 for a single cause of action, which asks only for possession, and $186 for two causes of action, which adds a money claim for back rent, unpaid utilities, or damage beyond ordinary wear and tear.
 
       The fee covers ordinary mail service plus one additional service method, bailiff service or certified mail, for up to three defendants or addresses. Additional defendants add charges under the court's fee schedule.
 
