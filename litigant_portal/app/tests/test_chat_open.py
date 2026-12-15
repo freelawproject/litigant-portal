@@ -1,19 +1,31 @@
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import DEFAULT, Mock
 from zoneinfo import ZoneInfo
 
 import pytest
 from asgiref.sync import async_to_sync
+from asgiref.testing import ApplicationCommunicator
+from django.core.asgi import get_asgi_application
 from django.db import connection
 from django.http import StreamingHttpResponse
-from django.test import AsyncClient, Client
+from django.test import (
+    AsyncClient,
+    AsyncRequestFactory,
+    Client,
+    override_settings,
+)
 
 from litigant_portal.agents.assistant import LitigantAssistant
 from litigant_portal.app.models import (
     ChatMessage,
     ChatThread,
+    Topic,
+    TopicFlow,
+    TopicFlowSection,
     UserIdentity,
     Variable,
 )
@@ -308,6 +320,75 @@ def test_asgi_streams_thread_before_model_call(
     assert async_to_sync(read_stream)() == ["state", "content_delta", "done"]
     assert connections_at_inference == [None]
     assert ChatMessage.objects.get().data["content"] == "Welcome."
+
+
+@pytest.mark.django_db(transaction=True)
+@override_settings(CORPUS_COURT=None, SITE_PASSWORD="")
+def test_asgi_serves_guide_while_inference_is_blocked(
+    opening_completion: Mock,
+) -> None:
+    flow = TopicFlow.objects.create(
+        topic=Topic.objects.create(court="test", slug="test", title="Test"),
+        slug="standard",
+        name="Test guide",
+        enabled=True,
+        layout=["overview"],
+    )
+    TopicFlowSection.objects.create(
+        flow=flow, key="overview", heading="Overview", content="Guide text"
+    )
+
+    inference_blocked = Event()
+    release_inference = Event()
+
+    def complete(**kwargs: object) -> object:
+        inference_blocked.set()
+        release_inference.wait(timeout=10)
+        inference_blocked.clear()
+        return DEFAULT
+
+    opening_completion.side_effect = complete
+    application = get_asgi_application()
+    factory = AsyncRequestFactory()
+    csrf_token = "a" * 32
+    factory.cookies["csrftoken"] = csrf_token
+    chat_request = factory.post(
+        "/api/agents/assistant/stream/",
+        {"intent": "open", "csrfmiddlewaretoken": csrf_token},
+    )
+    guide_request = factory.get("/t/test/test/standard/")
+
+    async def response_body(client: ApplicationCommunicator) -> bytes:
+        assert (await client.receive_output())["status"] == 200
+        chunks = []
+        while True:
+            message = await client.receive_output()
+            chunks.append(message.get("body", b""))
+            if not message.get("more_body"):
+                return b"".join(chunks)
+
+    async def load_guide_during_chat() -> None:
+        chat = ApplicationCommunicator(application, chat_request.scope)
+        guide = ApplicationCommunicator(application, guide_request.scope)
+        await chat.send_input(
+            {"type": "http.request", "body": chat_request.body}
+        )
+        try:
+            assert await asyncio.to_thread(inference_blocked.wait, timeout=5)
+            await guide.send_input({"type": "http.request"})
+            await guide.wait(timeout=5)
+            assert b"Guide text" in await response_body(guide)
+            # A stalled event loop can delay the guide's timeout too.
+            assert inference_blocked.is_set()
+        finally:
+            release_inference.set()
+            await chat.wait(timeout=5)
+
+        frames = (await response_body(chat)).splitlines()
+        events = [_event_type(frame) for frame in frames if frame]
+        assert events[-2:] == ["content_delta", "done"]
+
+    asyncio.run(load_guide_during_chat())
 
 
 def test_failed_opening_preserves_conversation_without_inventing_a_message(
