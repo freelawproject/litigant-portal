@@ -11,10 +11,18 @@ can reproduce the Topic Flow → docassemble handoff fill locally.
 | `answer.pdf`               | Answer of Defendant(s), "Rev. December 2021", made fillable (37 fields)                                                                                 |
 | `answer-counterclaims.pdf` | Answer and Counterclaims, "Rev. December 2021", made fillable (55 fields)                                                                               |
 | `answer.yml`               | Interview that fills the Answer, or the Answer and Counterclaims when the landlord owes the tenant money, prefilled from the tenant's confirmed answers |
-| `personas.yml`             | Test answers for `make interview-fill`; `taylor` takes the counterclaim branch                                                                          |
+| `objection.pdf`            | Objection to the Magistrate's Decision, the court's own fillable form (#1214)                                                                           |
+| `after-judgment.yml`       | The after-judgment page's interview: one route per filing, the Objection today                                                                          |
+| `personas.yml`             | Test answers for `make interview-fill`; `taylor` takes the counterclaim branch, `jamie` the Objection                                                   |
 | `lp-branding.css`          | Litigant Portal look on docassemble (copy of `../nd-name-change/lp-branding.css`)                                                                       |
 
 ## Where the fillable PDF comes from
+
+The Objection (`objection.pdf`) arrived already fillable, so it is the
+court's form with its document metadata and its hidden 2006 webmaster
+signature (`Signature2`, which no longer verifies) removed, and no script
+builds it.
+The rest of this section is about the Answer.
 
 The Self Help Center's forms are flat PDFs. `scripts/fc_eviction_fillable.py`
 adds the fields: FormFyxer found the blanks once, and the script keeps those
