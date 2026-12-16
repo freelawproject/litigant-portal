@@ -33,9 +33,14 @@ fields:
     datatype: yesno
   - I asked my landlord in writing to make the repairs, and gave them a reasonable time: gave_written_notice
     datatype: yesno
-  - My landlord told me in writing that they rent out three or fewer homes: small_landlord
+  # The notice counts only in the written lease or, for an oral lease, in
+  # writing at move-in (the form's affidavit, ORC 5321.07(C)).
+  - My landlord told me in writing that they rent out three or fewer homes, in my written lease or, if I have no written lease, when I moved in: small_landlord
     datatype: yesno
-  - I live in college or university housing: college_housing
+  - note: |
+      Landlords may not give this notice. If yours didn't, leave this box
+      unchecked, even if you know they only rent out a few homes.
+  - I am a student living in college or university housing: college_housing
     datatype: yesno
 ---
 mandatory: True
@@ -54,10 +59,10 @@ subquestion: |
   - You need to ask your landlord in writing for the repairs, and give them a reasonable time (no more than 30 days), before you start escrow.
   % endif
   % if small_landlord:
-  - Escrow does not apply when a landlord rents out three or fewer homes and told you so in writing.
+  - Escrow does not apply when a landlord rents out three or fewer homes and told you so in writing, in your written lease or, if you have no written lease, when you moved in.
   % endif
   % if college_housing:
-  - Escrow does not apply to college or university housing.
+  - Escrow does not apply to students living in college or university housing.
   % endif
 
   The Self Help Center can talk through your other options, such as ending your lease.
