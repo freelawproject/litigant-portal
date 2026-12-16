@@ -22,6 +22,7 @@ contacts:
   - id: self_help_center
     name: 'Franklin County Municipal Court Self Help Center'
     kind: self_help
+    url: 'https://www.franklincountymunicourt.org/Self-Help-Center'
     phone: '(614) 645-7381'
     address: '375 South High Street, 16th Floor, Columbus, OH 43215'
     hours: 'Monday to Friday, 9 a.m. to 3 p.m. (last visitor at 2:30 p.m.)'
@@ -78,6 +79,7 @@ contacts:
     name: 'Columbus Bar Association Lawyer Referral Service'
     kind: referral
     phone: '(614) 221-0754'
+    url: 'https://columbuslawyers.com/'
     note: 'The court points filers here to locate an attorney. Required if the property is owned by a corporation, LLC, or trust.'
 
 resources:
@@ -85,6 +87,10 @@ resources:
     label: 'Ohio Revised Code Chapter 1923 (eviction law)'
     url: 'https://codes.ohio.gov/ohio-revised-code/chapter-1923'
     note: 'The state law eviction cases follow: notice, summons, hearing, and writ rules.'
+  - id: orc_5321_05
+    label: 'Ohio Revised Code 5321.05 (tenant obligations)'
+    url: 'https://codes.ohio.gov/ohio-revised-code/section-5321.05'
+    note: "A tenant's obligations under Ohio law. A notice to cure names which of these the tenant must fix."
   - id: fcmc_faq
     label: 'Franklin County Municipal Court Clerk eviction FAQ'
     url: 'https://www.fcmcclerk.com/faq/civil/evictions'
