@@ -127,12 +127,13 @@ Rev. 07/2025) and the clerk's civil forms index (fcmcclerk.com/forms/civil):
 - LASCO packet also documents the post-Answer flow: pretrial hearing, then
   possible mediation and final hearing.
 
-## Fee discrepancy (unresolved)
+## Filing fees (resolved 2026-12-14)
 
-- FCMC Eviction Filing Process packet (Rev. 07/2025): $123 single cause /
-  $160 two causes.
-- FCMC clerk FAQ (live page, captured 2026-07-10): $128 / $165.
-- Corpus copy hedges with the FAQ numbers + "confirm with the clerk."
+- Lisa Armour (FCMC Self Help Center), testing feedback 2026-12-14:
+  $149 single cause / $186 two causes. The corpus states these without
+  hedging.
+- Superseded: FCMC Eviction Filing Process packet (Rev. 07/2025) listed
+  $123 / $160, and the clerk FAQ (captured 2026-07-10) listed $128 / $165.
 
 ## Contacts (verified)
 

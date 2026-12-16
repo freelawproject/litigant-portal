@@ -129,6 +129,20 @@ personas:
       landlord_zip: '43201'
       mailed_date: ''
 
+  # The magistrate ruled for the landlord on the 3rd; a day whose suffix is
+  # "rd" checks the date split across the form's three blanks.
+  jamie:
+    interview: after-judgment.yml
+    answers:
+      case_number: '2026 CVG 067890'
+      landlord_name: 'Riverside Commons LLC'
+      tenant_first: 'Jamie'
+      tenant_middle: 'Lee'
+      tenant_last: 'Brooks'
+      decision_date: '2026-12-03'
+      late_objection_noted: true
+      objection_reasons: 'The magistrate did not consider the receipts showing I paid November rent in full before the landlord filed.'
+
   # Rent escrow (#1211). Current on rent and asked for repairs in writing:
   # the application fills. Rent due on the 1st, a ten-digit phone for each
   # side so both area code blanks fill.
