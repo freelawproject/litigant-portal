@@ -6,7 +6,11 @@
  */
 
 // A page restored from the back/forward cache can show the last person's
-// answers, so it hides and loads again from the server.
+// answers, so it hides and loads again from the server. It hides on the
+// way out too, so the kept copy is never shown.
+window.addEventListener('pagehide', (event) => {
+  if (event.persisted) document.documentElement.hidden = true
+})
 window.addEventListener('pageshow', (event) => {
   if (!event.persisted) return
   document.documentElement.hidden = true
