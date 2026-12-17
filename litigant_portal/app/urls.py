@@ -70,6 +70,7 @@ app_patterns = [
         name="court_branding",
     ),
     path("privacy/", pages.privacy, name="privacy"),
+    path("terms/", pages.terms, name="terms"),
     path("help/", pages.get_help, name="help"),
     path("accessibility/", pages.accessibility, name="accessibility"),
     path("style-guide/", design_system.style_guide, name="style_guide"),

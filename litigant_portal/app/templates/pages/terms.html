@@ -1,0 +1,23 @@
+{% extends "pages/info_base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% trans "Terms of Use" %} - {% trans "Litigant Portal" %}
+{% endblock title %}
+
+{% block meta_description %}
+  {% trans "The terms for using the Litigant Portal." %}
+{% endblock meta_description %}
+
+{% block page_heading %}
+  {% trans "Terms of Use" %}
+{% endblock page_heading %}
+
+{% block lede %}
+  {% trans "The terms for using the portal." %}
+{% endblock lede %}
+
+{% block page_body %}
+  {% include "pages/terms_text.html" %}
+{% endblock page_body %}

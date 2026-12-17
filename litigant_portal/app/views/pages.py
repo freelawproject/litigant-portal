@@ -240,6 +240,11 @@ def privacy(request):
     return render(request, "pages/privacy.html")
 
 
+def terms(request):
+    """Terms of Use page."""
+    return render(request, "pages/terms.html")
+
+
 def get_help(request):
     """Get help (#1022): the court's own details and the contacts its corpus
     marks with a help kind. Only what the corpus knows, so a court with no
