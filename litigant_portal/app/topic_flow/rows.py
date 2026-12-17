@@ -178,9 +178,24 @@ def page_questions(
                 "label": variable.question or variable.label or name,
                 "type": _QUESTION_TYPES[variable.data_type],
                 # The browser's default step rejects decimals, which the
-                # store allows, so a number field takes any step.
+                # store allows, so a number field takes any step. That
+                # also lets the browser submit ``.5`` and ``1e3``, which
+                # ``_NUMBER`` rejects, and ``pattern`` is ignored on
+                # type=number. The template renders text with this pattern
+                # and a decimal keyboard instead. ``step`` stays ``any``
+                # so a stored decimal is still a legal value.
                 "step": (
                     "any"
+                    if variable.data_type == VariableDataType.NUMBER
+                    else ""
+                ),
+                "inputmode": (
+                    "decimal"
+                    if variable.data_type == VariableDataType.NUMBER
+                    else ""
+                ),
+                "pattern": (
+                    _NUMBER.pattern
                     if variable.data_type == VariableDataType.NUMBER
                     else ""
                 ),

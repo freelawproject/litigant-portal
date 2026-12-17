@@ -31,7 +31,7 @@
             {% endfor %}
           </c-atoms.select>
           {% else %}
-          <c-atoms.input name="{{ q.id }}" id="{{ q.id }}" type="{{ q.type }}" value="{{ q.value }}" step="{{ q.step }}" autocomplete="off" :required="q.required" :autofocus="q.autofocus" error="{{ q.errors|yesno:'true,' }}" aria-labelledby="{{ q.id }}-label" aria_describedby="{% if q.help_text %}{{ q.id }}-help{% endif %}{% if q.help_text and q.errors %} {% endif %}{% if q.errors %}{{ q.id }}-error{% endif %}" />
+          <c-atoms.input name="{{ q.id }}" id="{{ q.id }}" type="{% if q.pattern %}text{% else %}{{ q.type }}{% endif %}" value="{{ q.value }}" step="{{ q.step }}" {% if q.inputmode %}inputmode="{{ q.inputmode }}"{% endif %} {% if q.pattern %}pattern="{{ q.pattern }}"{% endif %} autocomplete="off" :required="q.required" :autofocus="q.autofocus" error="{{ q.errors|yesno:'true,' }}" aria-labelledby="{{ q.id }}-label" aria_describedby="{% if q.help_text %}{{ q.id }}-help{% endif %}{% if q.help_text and q.errors %} {% endif %}{% if q.errors %}{{ q.id }}-error{% endif %}" />
           {% endif %}
         </div>
         {% if q.saved %}

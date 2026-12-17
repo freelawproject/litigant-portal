@@ -6,9 +6,12 @@ model instances built in memory. The view tests that drive these through
 the page live in ``test_topic_flow_rows_view.py``.
 """
 
+import re
 from datetime import UTC, date, datetime
 
 import pytest
+from django.test import RequestFactory
+from django_cotton.utils import render_component
 
 from litigant_portal.app.models import (
     Contact,
@@ -554,6 +557,34 @@ def test_number_question_takes_any_step_and_the_others_take_none():
     assert _question(FULL_NAME)["step"] == ""
 
 
+def test_number_question_pattern_matches_the_server_rule():
+    # type=number step=any accepts .5 and 1e3, which _NUMBER rejects, and
+    # the pattern attribute is ignored on type=number. The field is text
+    # with that pattern; step stays any so a stored decimal still submits.
+    number = _question(_variable("count", data_type=VariableDataType.NUMBER))
+    assert number["type"] == "number"
+    assert number["pattern"] == rows._NUMBER.pattern
+    assert number["inputmode"] == "decimal"
+    assert _question(FULL_NAME)["pattern"] == ""
+    assert _question(FULL_NAME)["inputmode"] == ""
+
+    html = render_component(
+        RequestFactory().get("/"),
+        "molecules.flow-answer",
+        {"question": number, "as_of": "2026-01-01T00:00:00+00:00"},
+    )
+    tag = re.search(r'<input\b[^>]*\bname="count"[^>]*>', html, re.DOTALL)
+    assert tag, html
+    field = tag.group(0)
+    assert 'type="text"' in field
+    assert 'step="any"' in field
+    assert 'inputmode="decimal"' in field
+    assert f'pattern="{rows._NUMBER.pattern}"' in field
+    assert len(re.findall(r"\bpattern=", field)) == 1
+    assert len(re.findall(r"\bstep=", field)) == 1
+    assert len(re.findall(r"\binputmode=", field)) == 1
+
+
 def test_question_carries_the_glossary_metadata():
     question = _question(
         _variable(
@@ -748,6 +779,7 @@ def test_coerce_value(data_type, raw, expected):
     [
         (VariableDataType.NUMBER, "ten"),
         (VariableDataType.NUMBER, "2."),
+        (VariableDataType.NUMBER, ".5"),
         (VariableDataType.NUMBER, "nan"),
         (VariableDataType.NUMBER, "inf"),
         (VariableDataType.NUMBER, "1_000"),
@@ -758,6 +790,7 @@ def test_coerce_value(data_type, raw, expected):
     ids=[
         "number-rejects-letters",
         "number-rejects-a-trailing-point",
+        "number-rejects-a-leading-point",
         "number-rejects-nan",
         "number-rejects-inf",
         "number-rejects-underscores",
