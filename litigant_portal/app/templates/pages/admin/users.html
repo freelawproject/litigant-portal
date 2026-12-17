@@ -90,9 +90,8 @@
                     <div x-show="user.can_manage" class="flex justify-end gap-1">
                       {% if email_enabled %}
                         <c-atoms.button variant="ghost" size="sm" x-bind:data-user-id="user.id" x-on:click="openUserPasswordLink">{% trans "Send password link" %}</c-atoms.button>
-                      {% else %}
-                        <c-atoms.button variant="ghost" size="sm" x-bind:data-user-id="user.id" x-on:click="openUserPassword">{% trans "Password" %}</c-atoms.button>
                       {% endif %}
+                      <c-atoms.button variant="ghost" size="sm" x-bind:data-user-id="user.id" x-on:click="openUserPassword">{% trans "Password" %}</c-atoms.button>
                       <c-atoms.button variant="ghost" size="sm" x-show="user.canDisable" x-bind:data-user-id="user.id" x-on:click="disableUser">{% trans "Disable" %}</c-atoms.button>
                       <c-atoms.button variant="ghost" size="sm" x-show="user.canEnable" x-bind:data-user-id="user.id" x-on:click="enableUser">{% trans "Enable" %}</c-atoms.button>
                       <c-atoms.button variant="ghost" size="sm" x-bind:data-user-id="user.id" x-on:click="openUserDelete">{% trans "Delete" %}</c-atoms.button>
@@ -168,21 +167,21 @@
           </div>
         </div>
       </c-molecules.dialog>
-    {% else %}
-      <c-molecules.dialog id="user-password-dialog" title="{{ password_title }}" x-ref="userPasswordDialog">
-        <form x-on:submit.prevent="setUserPassword" class="space-y-4">
-          {% csrf_token %}
-          <p class="text-sm text-greyscale-600" x-text="userDialogEmail"></p>
-          <c-molecules.form-field label="{{ new_password_label }}" type="password" name="password" id="user-password" autocomplete="new-password" help_text="{{ password_rules }}" required />
-          <c-molecules.form-field label="{{ confirm_password_label }}" type="password" name="password_confirm" id="user-password-confirm" autocomplete="new-password" required />
-          <p x-show="userDialogError" x-cloak x-text="userDialogError" class="text-sm text-red-600" role="alert"></p>
-          <div class="flex justify-end gap-2">
-            <c-atoms.button variant="outline" x-on:click="closeUserDialogs">{% trans "Cancel" %}</c-atoms.button>
-            <c-atoms.button type="submit">{% trans "Set password" %}</c-atoms.button>
-          </div>
-        </form>
-      </c-molecules.dialog>
     {% endif %}
+
+    <c-molecules.dialog id="user-password-dialog" title="{{ password_title }}" x-ref="userPasswordDialog">
+      <form x-on:submit.prevent="setUserPassword" class="space-y-4">
+        {% csrf_token %}
+        <p class="text-sm text-greyscale-600" x-text="userDialogEmail"></p>
+        <c-molecules.form-field label="{{ new_password_label }}" type="password" name="password" id="user-password" autocomplete="new-password" help_text="{{ password_rules }}" required />
+        <c-molecules.form-field label="{{ confirm_password_label }}" type="password" name="password_confirm" id="user-password-confirm" autocomplete="new-password" required />
+        <p x-show="userDialogError" x-cloak x-text="userDialogError" class="text-sm text-red-600" role="alert"></p>
+        <div class="flex justify-end gap-2">
+          <c-atoms.button variant="outline" x-on:click="closeUserDialogs">{% trans "Cancel" %}</c-atoms.button>
+          <c-atoms.button type="submit">{% trans "Set password" %}</c-atoms.button>
+        </div>
+      </form>
+    </c-molecules.dialog>
 
     <c-molecules.dialog id="user-delete-dialog" title="{{ delete_title }}" x-ref="userDeleteDialog">
       <div class="space-y-4">

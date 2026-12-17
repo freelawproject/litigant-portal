@@ -853,11 +853,13 @@ class PasswordLinkTests(TierSetup):
 
         self.assertEqual(response.status_code, 403)
 
-    def test_rows_offer_send_password_link_not_set_password(self):
+    def test_rows_offer_the_link_and_set_password(self):
         html = self.client.get("/admin/").content.decode()
 
-        self.assertIn("Send password link", html)
-        self.assertNotIn('id="user-password-dialog"', html)
+        self.assertIn('x-on:click="openUserPasswordLink"', html)
+        self.assertIn('id="user-password-link-dialog"', html)
+        self.assertIn('x-on:click="openUserPassword"', html)
+        self.assertIn('id="user-password-dialog"', html)
 
 
 @pytest.mark.postgres
