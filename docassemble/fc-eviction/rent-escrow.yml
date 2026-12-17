@@ -30,18 +30,18 @@ subquestion: |
   The application includes a sworn statement. Answer each one truthfully.
 fields:
   - I am current on my rent, with nothing overdue: current_on_rent
-    datatype: yesno
+    datatype: yesnoradio
   - I asked my landlord in writing to make the repairs, and gave them a reasonable time: gave_written_notice
-    datatype: yesno
+    datatype: yesnoradio
   # The notice counts only in the written lease or, for an oral lease, in
   # writing at move-in (the form's affidavit, ORC 5321.07(C)).
   - My landlord told me in writing that they rent out three or fewer homes, in my written lease or, if I have no written lease, when I moved in: small_landlord
-    datatype: yesno
-  - note: |
-      Landlords may not give this notice. If yours didn't, leave this box
-      unchecked, even if you know they only rent out a few homes.
+    datatype: yesnoradio
+    under text: |
+      Landlords may not give this notice. If yours didn't, answer No, even if
+      you know they only rent out a few homes.
   - I am a student living in college or university housing: college_housing
-    datatype: yesno
+    datatype: yesnoradio
 ---
 mandatory: True
 code: |
