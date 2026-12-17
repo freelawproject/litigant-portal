@@ -853,19 +853,73 @@ class PasswordLinkTests(TierSetup):
 
         self.assertEqual(response.status_code, 403)
 
-    def test_old_password_endpoint_is_not_found(self):
-        response = self.client.post(
-            f"/api/admin/users/{self.app_user.pk}/password/", new_password()
-        )
-
-        self.assertEqual(response.status_code, 404)
-        self.assertTrue(reload(self.app_user).check_password(PASSWORD))
-
     def test_rows_offer_send_password_link_not_set_password(self):
         html = self.client.get("/admin/").content.decode()
 
         self.assertIn("Send password link", html)
         self.assertNotIn('id="user-password-dialog"', html)
+
+
+@pytest.mark.postgres
+@override_settings(DEPLOYMENT_ENV="prod", PILOT=True, EMAIL_ENABLED=True)
+class PasswordWithEmailTests(TierSetup):
+    """With email on, admins can still set a password, for when the
+    email doesn't arrive."""
+
+    def set_password(self, target, viewer=None):
+        client = client_for(viewer) if viewer else self.client
+        return client.post(
+            f"/api/admin/users/{target.pk}/password/", new_password()
+        )
+
+    def test_sets_a_password_the_account_signs_in_with(self):
+        response = self.set_password(self.app_user)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            authenticate(email="jane@example.com", password=NEW_PASSWORD),
+            reload(self.app_user),
+        )
+        self.assertEqual(
+            response.json()["notice"], "Password set for jane@example.com"
+        )
+
+    def test_invited_account_is_no_longer_invited(self):
+        invited = user_create(email="new@example.com")
+
+        response = self.set_password(invited)
+
+        self.assertFalse(response.json()["invited"])
+
+    def test_old_invite_link_stops_working(self):
+        invited = user_create(email="new@example.com")
+        self.client_class().post(
+            "/accounts/password/reset/", {"email": "new@example.com"}
+        )
+        [message] = mail.outbox
+
+        self.set_password(invited)
+
+        page = self.client_class().get(_link(message), follow=True)
+        self.assertTrue(page.context["token_fail"])
+
+    def test_court_admin_cannot_set_above_its_tier_or_its_own(self):
+        other = join(account("ca2", "ca2@court.gov"), COURT_ADMINS_GROUP)
+        for target in (other, self.staff, self.superuser, self.court_admin):
+            with self.subTest(target=target.email):
+                self.assertEqual(self.set_password(target).status_code, 403)
+                self.assertTrue(reload(target).check_password(PASSWORD))
+
+    def test_set_is_logged_without_the_email(self):
+        with self.assertLogs("litigant_portal.lp_logger", "INFO") as logs:
+            self.set_password(self.app_user)
+
+        (record,) = logs.records
+        self.assertEqual(record.getMessage(), "Password set by an admin")
+        self.assertEqual(
+            record.context,
+            {"actor_id": self.court_admin.pk, "target_id": self.app_user.pk},
+        )
 
 
 @pytest.mark.postgres
