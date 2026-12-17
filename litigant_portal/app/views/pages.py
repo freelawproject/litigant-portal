@@ -241,8 +241,8 @@ def privacy(request):
 
 
 def terms(request):
-    """Terms of Use page."""
-    return render(request, "pages/terms.html")
+    """Terms of Use page, with the court's addendum when it has one."""
+    return render(request, "pages/terms.html", {"site": site_get()})
 
 
 def get_help(request):

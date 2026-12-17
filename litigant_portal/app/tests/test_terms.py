@@ -11,6 +11,7 @@ import pytest
 from django.conf import settings
 from django.urls import reverse
 
+from litigant_portal.app.models import Site
 from litigant_portal.app.terms import TERMS_VERSION
 
 TERMS_TEXT = (
@@ -42,3 +43,29 @@ def test_terms_page_shows_the_heading_and_the_text(client):
     assert "Terms of Use" in html.split("<h1", 1)[1].split("</h1>", 1)[0]
     assert "We Are Not Your Lawyer" in html
     assert "Questions about these Terms of Use" in html
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_terms_page_ends_with_the_court_addendum(client):
+    Site.objects.update(
+        court_name="Alpha District Court",
+        terms_addendum="File in person.\n\nBring two copies.",
+    )
+
+    html = client.get(reverse("pages:terms")).content.decode()
+
+    addendum = html.split("Questions about these Terms of Use", 1)[1]
+    assert "Addendum for Alpha District Court" in addendum
+    assert "<p>File in person.</p>" in addendum
+    assert "<p>Bring two copies.</p>" in addendum
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_terms_page_has_no_addendum_section_without_an_addendum(client):
+    Site.objects.update(court_name="Alpha District Court", terms_addendum="")
+
+    html = client.get(reverse("pages:terms")).content.decode()
+
+    assert "Addendum for" not in html

@@ -20,4 +20,16 @@
 
 {% block page_body %}
   {% include "pages/terms_text.html" %}
+  {% if site.terms_addendum %}
+    <section>
+      <c-atoms.section-heading>
+        {% if site.court_name %}
+          {% blocktrans with court_name=site.court_name %}Addendum for {{ court_name }}{% endblocktrans %}
+        {% else %}
+          {% trans "Court addendum" %}
+        {% endif %}
+      </c-atoms.section-heading>
+      {{ site.terms_addendum|linebreaks }}
+    </section>
+  {% endif %}
 {% endblock page_body %}
