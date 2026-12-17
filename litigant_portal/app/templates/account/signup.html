@@ -27,16 +27,31 @@
     {% trans "Confirm password" as confirm_label %}
     {% trans "Confirm your password" as confirm_placeholder %}
     <c-molecules.form-field label="{{ confirm_label }}" type="password" name="password2" id="id_password2" placeholder="{{ confirm_placeholder }}" required autocomplete="new-password" :errors="form.password2.errors" />
+    {% if form.terms %}
+      {# Terms of Use #}
+      {% url 'pages:terms' as terms_url %}
+      {% url 'pages:privacy' as privacy_url %}
+      <div>
+        <c-atoms.checkbox name="terms" id="id_terms" :checked="form.terms.value" required class="items-start" aria-invalid="{{ form.terms.errors|yesno:'true,false' }}" aria-describedby="id_terms-error">
+          <label for="id_terms" class="text-sm text-greyscale-600">
+            {% blocktrans %}I have read and agree to the <a href="{{ terms_url }}" target="_blank" rel="noopener noreferrer" class="text-greyscale-700 underline hover:text-greyscale-900">Terms of Use<span class="sr-only"> (opens in a new tab)</span></a> and <a href="{{ privacy_url }}" target="_blank" rel="noopener noreferrer" class="text-greyscale-700 underline hover:text-greyscale-900">Privacy Policy<span class="sr-only"> (opens in a new tab)</span></a>.{% endblocktrans %}
+          </label>
+        </c-atoms.checkbox>
+        <p id="id_terms-error" class="text-sm text-red-600 {% if form.terms.errors %}mt-1{% endif %}">{{ form.terms.errors.0 }}</p>
+      </div>
+    {% endif %}
     {# Submit #}
     <c-atoms.button type="submit" variant="primary" size="xl" full_width class="justify-center">
     {% trans "Create account" %}
     </c-atoms.button>
   </form>
-  {% url 'pages:terms' as terms_url %}
-  {% url 'pages:privacy' as privacy_url %}
-  <p class="mt-4 text-xs text-greyscale-500 text-center">
-    {% blocktrans %}By creating an account, you agree to our <a href="{{ terms_url }}" class="text-greyscale-600 underline hover:text-greyscale-800 text-xs">Terms of Use</a> and <a href="{{ privacy_url }}" class="text-greyscale-600 underline hover:text-greyscale-800 text-xs">Privacy Policy</a>.{% endblocktrans %}
-  </p>
+  {% if not form.terms %}
+    {% url 'pages:terms' as terms_url %}
+    {% url 'pages:privacy' as privacy_url %}
+    <p class="mt-4 text-xs text-greyscale-500 text-center">
+      {% blocktrans %}By creating an account, you agree to our <a href="{{ terms_url }}" class="text-greyscale-600 underline hover:text-greyscale-800 text-xs">Terms of Use</a> and <a href="{{ privacy_url }}" class="text-greyscale-600 underline hover:text-greyscale-800 text-xs">Privacy Policy</a>.{% endblocktrans %}
+    </p>
+  {% endif %}
 {% endblock auth_content %}
 
 {% block auth_footer %}

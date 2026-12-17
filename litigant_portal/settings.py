@@ -341,6 +341,7 @@ SITE_ID = 1
 ACCOUNT_ADAPTER = "litigant_portal.app.adapters.AccountAdapter"
 ACCOUNT_FORMS = {
     "reset_password": "litigant_portal.app.forms.PublicResetPasswordForm",
+    "signup": "litigant_portal.app.forms.SignupForm",
 }
 ACCOUNT_LOGIN_METHODS = {"email"}  # Email-based login (not username)
 ACCOUNT_SIGNUP_FIELDS = [

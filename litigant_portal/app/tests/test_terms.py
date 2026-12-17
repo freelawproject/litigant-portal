@@ -1,10 +1,11 @@
 """Tests for the Terms of Use page.
 
-The text guard is DB-free and runs in the fast suite; the page and
-acceptance tests are postgres-marked.
+The text guard is DB-free and runs in the fast suite; the page,
+acceptance and signup tests are postgres-marked.
 """
 
 import hashlib
+import re
 from pathlib import Path
 
 import pytest
@@ -128,3 +129,131 @@ def test_a_profile_starts_with_no_stored_acceptance():
 
     assert profile.terms_accepted_at is None
     assert profile.terms_version == ""
+
+
+SIGNUP_URL = reverse("account_signup")
+EMAIL = "new@example.com"
+PASSWORD = "a-long-new-passphrase-42"
+TERMS_ERROR = "To create an account, agree to the Terms of Use"
+
+
+@pytest.fixture
+def switch_on(settings):
+    settings.DEPLOYMENT_ENV = "dev"
+
+
+@pytest.fixture
+def switch_off(settings):
+    settings.DEPLOYMENT_ENV = "prod"
+
+
+def _signup(client, **extra):
+    return client.post(
+        SIGNUP_URL,
+        {
+            "email": EMAIL,
+            "password1": PASSWORD,
+            "password2": PASSWORD,
+            **extra,
+        },
+    )
+
+
+def _terms_checkbox(html):
+    match = re.search(r'<input[^>]*name="terms"[^>]*>', html)
+    return match.group(0) if match else None
+
+
+def _signed_up():
+    return get_user_model().objects.filter(email=EMAIL).first()
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_signup_shows_the_terms_checkbox_with_both_links(client, switch_on):
+    html = client.get(SIGNUP_URL).content.decode()
+
+    checkbox = _terms_checkbox(html)
+    assert checkbox is not None
+    assert "checked" not in checkbox
+    label = re.search(r'<label for="id_terms".*?</label>', html, re.S).group(0)
+    assert f'href="{reverse("pages:terms")}" target="_blank"' in label
+    assert f'href="{reverse("pages:privacy")}" target="_blank"' in label
+    assert "By creating an account" not in html
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_signup_without_the_checkbox_creates_no_account(client, switch_on):
+    response = _signup(client)
+
+    html = response.content.decode()
+    assert response.status_code == 200
+    assert _signed_up() is None
+    assert TERMS_ERROR in html
+    assert 'aria-invalid="true"' in _terms_checkbox(html)
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_signup_with_the_checkbox_stores_the_acceptance(client, switch_on):
+    before = timezone.now()
+
+    response = _signup(client, terms="on")
+
+    assert response.status_code == 302
+    profile = UserProfile.objects.get(user=_signed_up())
+    assert profile.terms_version == TERMS_VERSION
+    assert profile.terms_accepted_at >= before
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_a_failed_signup_keeps_the_checkbox_ticked(client, switch_on):
+    response = client.post(
+        SIGNUP_URL,
+        {
+            "email": EMAIL,
+            "password1": PASSWORD,
+            "password2": "something-else-entirely-42",
+            "terms": "on",
+        },
+    )
+
+    assert _signed_up() is None
+    assert "checked" in _terms_checkbox(response.content.decode())
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_signup_with_a_taken_email_stores_no_acceptance(
+    client, settings, switch_on
+):
+    settings.ACCOUNT_EMAIL_VERIFICATION = "mandatory"
+    user = get_user_model().objects.create_user(
+        username=EMAIL, email=EMAIL, password=PASSWORD
+    )
+
+    response = _signup(client, terms="on")
+
+    assert response.status_code == 302
+    assert not UserProfile.objects.filter(user=user).exists()
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_signup_has_no_checkbox_with_the_switch_off(client, switch_off):
+    html = client.get(SIGNUP_URL).content.decode()
+
+    assert _terms_checkbox(html) is None
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_signup_with_the_switch_off_stores_no_acceptance(client, switch_off):
+    response = _signup(client)
+
+    assert response.status_code == 302
+    assert not UserProfile.objects.filter(
+        user=_signed_up(), terms_accepted_at__isnull=False
+    ).exists()
