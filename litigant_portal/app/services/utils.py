@@ -7,7 +7,10 @@ from psycopg.pq import TransactionStatus
 
 def release_idle_db_connection() -> None:
     """
-    Free this thread's connection during inference. The next query reconnects.
+    Release this thread's idle connection before inference.
+
+    Web workers return it to the pool. Other processes close it. Django
+    acquires a connection on the next query.
     """
     db = connections[DEFAULT_DB_ALIAS]
     if (

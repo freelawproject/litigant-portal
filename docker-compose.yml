@@ -40,6 +40,7 @@ services:
       - TWO_FACTOR_KEY_FALLBACKS=${TWO_FACTOR_KEY_FALLBACKS:-}
       - STAFF_TWO_FACTOR_REQUIRED=${STAFF_TWO_FACTOR_REQUIRED:-}
       - POSTGRES_HOST=postgres
+      - POSTGRES_POOL_MAX_SIZE
       - POSTGRES_PASSWORD=postgres
       - REDIS_URL=redis://redis:6379/0
       - ALLOWED_HOSTS=localhost,portal.localhost,127.0.0.1,0.0.0.0

@@ -58,7 +58,7 @@ dependencies = [
     "pygments>=2.20.0",
     "requests>=2.33.0",
     # PostgreSQL driver
-    "psycopg[binary]>=3.2",
+    "psycopg[binary,pool]>=3.2",
     "redis>=5.0",
     "django-storages[s3]>=1.14",
     # Rate limiting

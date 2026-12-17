@@ -44,6 +44,10 @@ manage bootstrap_superuser
 
 The default command, `web-prod`, checks for unapplied migrations with `manage migrate --check`. If the check passes, it serves the Django ASGI application on port **8000**. Each container runs one server process by default. Set `WEB_CONCURRENCY` to run more processes per container.
 
+Each web worker opens PostgreSQL connections on demand, up to `POSTGRES_POOL_MAX_SIZE` (a positive integer, default `12`). When the pool is full, a request that needs the database waits up to 3 seconds for a connection. Chats return idle connections to the pool before inference, so other requests can reuse them. PostgreSQL may still show those sessions as idle.
+
+To budget web connections, multiply the pool size by the number of workers per container and the peak number of containers, including overlap during deployments. Leave room for management commands and other database clients, which run outside these pools.
+
 **Deployment principles:** the deploying court is a client too — minimize what a partner must operate. A partner points **one CNAME** at the app (`portal.theircourt.gov`) and everything serves under it: LP at `/`, add-on services by path (e.g. docassemble at `/interview/`), never a new subdomain — each subdomain is another DNS ticket for a court's IT. New add-on services claim a path, not a hostname. The portal is fully self-hostable; nothing may depend on infrastructure only we can run. Partner-facing data surfaces are validated contracts, not tool bindings — a conformant Topic Flow corpus works identically whether hand-authored, exported from a CMS, or AI-generated.
 
 **Runtime dependencies:**

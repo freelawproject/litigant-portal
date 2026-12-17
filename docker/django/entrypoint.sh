@@ -8,6 +8,8 @@ tailwind=(
 )
 
 run_server() {
+    # Only the web workers use a connection pool. Startup commands run first.
+    export LP_WEB_PROCESS=1
     # Django handles the proxy's HTTPS and client address headers.
     exec uvicorn litigant_portal.asgi:application \
         --host 0.0.0.0 --port 8000 \
