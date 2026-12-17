@@ -281,6 +281,7 @@ def test_message_box_has_a_visible_label_and_the_ai_notice(client):
         "/chat/",
         "/t/nowhere/missing/guide/",
         "javascript:alert(1)",
+        "https://[",
     ],
     ids=[
         "no-guide",
@@ -289,6 +290,7 @@ def test_message_box_has_a_visible_label_and_the_ai_notice(client):
         "page-that-is-not-a-guide",
         "guide-that-does-not-exist",
         "javascript-url",
+        "malformed-url",
     ],
 )
 def test_follow_the_guide_falls_back_to_home(client, guide):

@@ -96,7 +96,10 @@ def _guide_url(path):
     """The guide page at ``path``, rebuilt from its route, or the home
     page's guide cards when ``path`` is not an enabled guide here."""
     fallback = reverse("pages:home") + "#guides"
-    parts = urlsplit(path)
+    try:
+        parts = urlsplit(path)
+    except ValueError:
+        return fallback
     if parts.scheme or parts.netloc or not parts.path.startswith("/"):
         return fallback
     try:
