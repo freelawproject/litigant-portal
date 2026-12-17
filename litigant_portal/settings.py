@@ -154,6 +154,7 @@ MIDDLEWARE = [
     "litigant_portal.app.middleware.AnonymousSessionTimeoutMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    "litigant_portal.app.middleware.PoolTimeoutMiddleware",
     "django_ratelimit.middleware.RatelimitMiddleware",
 ]
 

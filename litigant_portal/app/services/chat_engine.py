@@ -48,7 +48,10 @@ from litigant_portal.app.services.upload import (
     user_upload_llm_parts,
     user_upload_render_list,
 )
-from litigant_portal.app.services.utils import release_idle_db_connection
+from litigant_portal.app.services.utils import (
+    is_pool_timeout,
+    release_idle_db_connection,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -447,11 +450,13 @@ def _execute_tool(
             raise ValueError(f"Unknown tool: {name}")
         return tool_class(**args)(thread_id=thread_id)
     except Exception as e:
+        if is_pool_timeout(e):
+            raise
         logger.exception("chat_engine tool %s failed", name)
         return ToolOutput(result=f"Error: {e}")
 
 
-def _stream_error_event(thread: ChatThread) -> dict[str, str]:
+def _stream_error_event(thread: ChatThread | None) -> dict[str, str]:
     """Return safe user-facing copy and the best available guided-flow link."""
     url, label = "/", _("Browse the help topics")
     message = _(
@@ -459,7 +464,9 @@ def _stream_error_event(thread: ChatThread) -> dict[str, str]:
         "the help topics instead."
     )
     try:
-        active_path = (thread.state or {}).get("active_topic_flow")
+        active_path = (
+            (thread.state or {}).get("active_topic_flow") if thread else None
+        )
         flow = (
             topic_flow_from_path(active_path, graph=False)
             if isinstance(active_path, str)
@@ -665,12 +672,12 @@ def chat_stream(
         if client_timezone_invalid:
             thread_event["client_timezone_invalid"] = True
         yield _sse(thread_event)
-        thread.refresh_from_db(fields=["state"])
-        yield _sse({"type": "state", "state": thread.state})
-
-        attachment_cache: dict = {}
 
         try:
+            thread.refresh_from_db(fields=["state"])
+            yield _sse({"type": "state", "state": thread.state})
+
+            attachment_cache: dict = {}
             judge_model = site_get().judge_model
             corrections = 0
             system_prompt = agent.generate_system_prompt(thread_id=thread.id)
@@ -957,6 +964,8 @@ def chat_stream(
                             }
                         )
                 except Exception as error:
+                    if is_pool_timeout(error):
+                        raise
                     bedrock_catalog_invalidate_on_error(error)
                     logger.exception(
                         "chat_engine description generation failed"
@@ -967,7 +976,9 @@ def chat_stream(
         except Exception as error:
             bedrock_catalog_invalidate_on_error(error)
             logger.exception("chat_engine stream failed")
-            yield _sse(_stream_error_event(thread))
+            yield _sse(
+                _stream_error_event(None if is_pool_timeout(error) else thread)
+            )
             yield _sse({"type": "done"})
 
     response = StreamingHttpResponse(

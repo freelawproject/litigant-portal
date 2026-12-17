@@ -1,8 +1,23 @@
 from functools import wraps
 
 from django.core.cache import cache
-from django.db import DEFAULT_DB_ALIAS, connections, transaction
+from django.db import (
+    DEFAULT_DB_ALIAS,
+    OperationalError,
+    connections,
+    transaction,
+)
 from psycopg.pq import TransactionStatus
+
+
+def is_pool_timeout(error: BaseException | None) -> bool:
+    """Django wraps psycopg's checkout timeout in an OperationalError."""
+    if not isinstance(error, OperationalError):
+        return False
+
+    from psycopg_pool import PoolTimeout
+
+    return isinstance(error.__cause__, PoolTimeout)
 
 
 def release_idle_db_connection() -> None:
