@@ -18,6 +18,7 @@ from django.test import (
     Client,
     override_settings,
 )
+from psycopg_pool import ConnectionPool
 
 from litigant_portal.agents.assistant import LitigantAssistant
 from litigant_portal.app.models import (
@@ -291,6 +292,36 @@ def test_wsgi_streams_thread_before_model_call(
     assert remaining == ["state", "content_delta", "done"]
     opening_completion.assert_called_once()
     assert not ChatMessage.objects.filter(data__role="user").exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_pool_timeout_saving_reply_ends_stream_without_a_guide_lookup(
+    single_connection_pool: ConnectionPool,
+    opening_completion: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = Client().post(
+        "/api/agents/assistant/stream/", {"message": "Help"}
+    )
+    assert response.status_code == 200
+    frames = iter(response)
+    thread = json.loads(next(frames).removeprefix(b"data: "))
+    state = {"active_topic_flow": "test/standard"}
+    ChatThread.objects.filter(pk=thread["thread_id"]).update(state=state)
+    assert json.loads(next(frames).removeprefix(b"data: "))["state"] == state
+    assert _event_type(next(frames)) == "content_delta"
+
+    lookup = Mock()
+    monkeypatch.setattr(chat_engine, "topic_flow_from_path", lookup)
+    with single_connection_pool.connection():
+        events = [
+            json.loads(frame.removeprefix(b"data: ")) for frame in frames
+        ]
+
+    assert [event["type"] for event in events] == ["error", "done"]
+    assert events[0]["fallback_url"] == "/"
+    lookup.assert_not_called()
+    assert ChatMessage.objects.get().data["role"] == "user"
 
 
 @pytest.mark.django_db(transaction=True)
