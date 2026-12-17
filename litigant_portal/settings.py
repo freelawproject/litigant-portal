@@ -154,6 +154,7 @@ MIDDLEWARE = [
     "litigant_portal.app.middleware.AnonymousSessionTimeoutMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    "litigant_portal.app.middleware.PoolTimeoutMiddleware",
     "django_ratelimit.middleware.RatelimitMiddleware",
 ]
 
@@ -188,11 +189,8 @@ TEMPLATES = [
     },
 ]
 
-WSGI_APPLICATION = "litigant_portal.main.application"
-
-
 # Database
-DATABASES = {
+DATABASES: dict[str, dict[str, object]] = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.environ.get("POSTGRES_DB", "litigant_portal"),
@@ -200,10 +198,22 @@ DATABASES = {
         "PASSWORD": os.environ.get("POSTGRES_PASSWORD"),
         "HOST": os.environ.get("POSTGRES_HOST", "localhost"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
-        "CONN_MAX_AGE": 600,
-        "CONN_HEALTH_CHECKS": True,
     }
 }
+
+if os.environ.get("LP_WEB_PROCESS") == "1":
+    pool_size = os.environ.get("POSTGRES_POOL_MAX_SIZE", "12")
+    if not pool_size.isdecimal() or int(pool_size) < 1:
+        raise ImproperlyConfigured(
+            "POSTGRES_POOL_MAX_SIZE must be a positive integer"
+        )
+    DATABASES["default"].update(
+        CONN_MAX_AGE=0,
+        CONN_HEALTH_CHECKS=True,
+        OPTIONS={
+            "pool": {"min_size": 0, "max_size": int(pool_size), "timeout": 3}
+        },
+    )
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 CACHES = {

@@ -12,6 +12,40 @@ import litigant_portal.settings
 SECRET = {"SECRET_KEY": "test-secret-key"}
 
 
+def test_pool_size_alone_does_not_enable_pooling_for_commands() -> None:
+    env = {**SECRET, "POSTGRES_POOL_MAX_SIZE": "4"}
+    with mock.patch.dict(os.environ, env, clear=True):
+        config = runpy.run_path(litigant_portal.settings.__file__)
+    assert "pool" not in config["DATABASES"]["default"].get("OPTIONS", {})
+
+
+@pytest.mark.parametrize(("size", "expected"), [(None, 12), ("4", 4)])
+def test_web_worker_pool_settings(size: str | None, expected: int) -> None:
+    env = {**SECRET, "LP_WEB_PROCESS": "1"}
+    if size is not None:
+        env["POSTGRES_POOL_MAX_SIZE"] = size
+    with mock.patch.dict(os.environ, env, clear=True):
+        config = runpy.run_path(litigant_portal.settings.__file__)
+    db = config["DATABASES"]["default"]
+    assert db["CONN_MAX_AGE"] == 0
+    assert db["CONN_HEALTH_CHECKS"] is True
+    assert db["OPTIONS"]["pool"] == {
+        "min_size": 0,
+        "max_size": expected,
+        "timeout": 3,
+    }
+
+
+@pytest.mark.parametrize("size", ["", "0", "-1", "1.5"])
+def test_web_worker_rejects_invalid_pool_size(size: str) -> None:
+    env = {**SECRET, "LP_WEB_PROCESS": "1", "POSTGRES_POOL_MAX_SIZE": size}
+    with (
+        mock.patch.dict(os.environ, env, clear=True),
+        pytest.raises(ImproperlyConfigured, match="POSTGRES_POOL_MAX_SIZE"),
+    ):
+        runpy.run_path(litigant_portal.settings.__file__)
+
+
 class GitShaSettingTests(SimpleTestCase):
     """Tests for the GIT_SHA deploy-provenance setting."""
 
