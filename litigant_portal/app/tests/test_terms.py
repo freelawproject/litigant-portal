@@ -69,3 +69,15 @@ def test_terms_page_has_no_addendum_section_without_an_addendum(client):
     html = client.get(reverse("pages:terms")).content.decode()
 
     assert "Addendum for" not in html
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_signup_page_links_to_the_terms_and_privacy_pages(client, settings):
+    # The court setting: signup has the sentence, not the checkbox.
+    settings.DEPLOYMENT_ENV = "prod"
+
+    html = client.get(reverse("account_signup")).content.decode()
+
+    assert f'href="{reverse("pages:terms")}"' in html
+    assert f'href="{reverse("pages:privacy")}"' in html
