@@ -110,6 +110,16 @@ class UploadValidationError(Exception):
     """A user upload failed validation (bad type or too large)."""
 
 
+def _upload_name(filename: str | None) -> str:
+    """The name stored for an upload.
+
+    Browsers percent-encode a quote in a file name as ``%22``, and Django
+    leaves that encoding in place. Decode it back to a quote. Leave
+    ``%0A`` and ``%0D`` encoded; a newline in a file name is rare.
+    """
+    return (filename or "").replace("%22", '"')
+
+
 # Upload lifecycle (create/delete/serialize) backs the chat upload picker
 
 
@@ -153,7 +163,7 @@ def user_upload_create(
     return UserUpload.objects.create(
         identity=identity,
         file=file,
-        name=file.name,
+        name=_upload_name(file.name),
         content_type=content_type,
         size=file.size,
         pages=pages,
