@@ -1,7 +1,7 @@
 """Tests for the Terms of Use page.
 
-The text guard is DB-free and runs in the fast suite; the page tests are
-postgres-marked.
+The text guard is DB-free and runs in the fast suite; the page and
+acceptance tests are postgres-marked.
 """
 
 import hashlib
@@ -9,9 +9,12 @@ from pathlib import Path
 
 import pytest
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.urls import reverse
+from django.utils import timezone
 
-from litigant_portal.app.models import Site
+from litigant_portal.app.models import Site, UserProfile
+from litigant_portal.app.services.user import user_terms_accept
 from litigant_portal.app.terms import TERMS_VERSION
 
 TERMS_TEXT = (
@@ -81,3 +84,47 @@ def test_signup_page_links_to_the_terms_and_privacy_pages(client, settings):
 
     assert f'href="{reverse("pages:terms")}"' in html
     assert f'href="{reverse("pages:privacy")}"' in html
+
+
+def _user():
+    return get_user_model().objects.create_user(
+        username="new@example.com", email="new@example.com"
+    )
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_accepting_the_terms_stores_the_version_and_the_time():
+    user = _user()
+    before = timezone.now()
+
+    user_terms_accept(user=user, version="2026-12-01")
+
+    profile = UserProfile.objects.get(user=user)
+    assert profile.terms_version == "2026-12-01"
+    assert before <= profile.terms_accepted_at <= timezone.now()
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_accepting_newer_terms_replaces_the_stored_acceptance():
+    user = _user()
+    UserProfile.objects.create(user=user, name="Sam Doe")
+    user_terms_accept(user=user, version="2026-12-01")
+    first = UserProfile.objects.get(user=user).terms_accepted_at
+
+    user_terms_accept(user=user, version="2027-03-15")
+
+    profile = UserProfile.objects.get(user=user)
+    assert profile.terms_version == "2027-03-15"
+    assert profile.terms_accepted_at > first
+    assert profile.name == "Sam Doe"
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_a_profile_starts_with_no_stored_acceptance():
+    profile = UserProfile.objects.create(user=_user())
+
+    assert profile.terms_accepted_at is None
+    assert profile.terms_version == ""
