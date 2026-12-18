@@ -198,6 +198,7 @@ urlpatterns = [
     path("api/logs/", logging_views.browser_log, name="browser_log"),
     path("api/csp-report/", csp.csp_report, name="csp_report"),
     path("api/session/", session.session_status, name="session_status"),
+    path("api/sentry-fail/", errors.sentry_fail, name="sentry_fail"),
     # App Routes
     *i18n_patterns(
         path(
