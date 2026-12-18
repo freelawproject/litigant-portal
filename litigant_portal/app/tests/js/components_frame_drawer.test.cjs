@@ -66,7 +66,7 @@ function fakeElement({ inside = false, attributes = {}, link = null } = {}) {
 
 function mountDrawer({ elementsById = {} } = {}) {
   const context = {
-    window: {},
+    window: { addEventListener() {} },
     console: { error() {} },
     document: {
       addEventListener(name, handler) {

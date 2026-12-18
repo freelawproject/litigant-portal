@@ -19,6 +19,7 @@ from django.http import (
 )
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.cache import add_never_cache_headers
 from django.utils.deprecation import MiddlewareMixin
 from django.utils.functional import SimpleLazyObject
 from django.utils.http import urlencode
@@ -76,6 +77,20 @@ class ASGIStreamingMiddleware:
             and not response.is_async
         ):
             response.streaming_content = _async_chunks(iter(response))
+        return response
+
+
+class NoStoreMiddleware:
+    """Tell the browser not to keep a response that sets no Cache-Control
+    of its own, so Back after a session ends asks the server again."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if not response.has_header("Cache-Control"):
+            add_never_cache_headers(response)
         return response
 
 
