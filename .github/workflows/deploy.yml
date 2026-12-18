@@ -14,10 +14,10 @@ name: Build and Push to Docker Hub
 # chat message, so a page that breaks only at render or asset-load time, or a
 # chat that stops answering, stops the deploy.
 #
-# Migrations are applied in a temporary pod before the web deployment is
-# updated. This catches migration failures before any production pods are
-# replaced. The web entrypoint runs `migrate` again during startup, making it a
-# no-op after a successful deployment.
+# Static files, migrations, corpus sync and the superuser are applied in a
+# temporary pod before the web deployment is updated. This catches failures
+# before any production pods are replaced. The web entrypoint runs none of
+# them, so this job is the only place they happen.
 #
 # That temp pod is reaped at the start of each deploy rather than at the end of
 # a failed one: a failure leaves the pod up so it can be inspected, and a bare
@@ -179,7 +179,7 @@ jobs:
       - name: Reap Stale Temporary Pods
         run: kubectl delete pod -n ${{ env.EKS_NAMESPACE }} -l app=litigant-deploy-temp --ignore-not-found --timeout=60s
 
-      # Sleep-only override bypasses the entrypoint so we control migrate/collectstatic.
+      # Sleep-only override keeps the pod idle so the steps below can exec into it.
       - name: Launch Temporary Pod
         run: |
           kubectl run temp-pod-${{ needs.build.outputs.sha_short }} -n ${{ env.EKS_NAMESPACE }} --labels=app=litigant-deploy-temp --image=freelawproject/litigant-portal:${{ needs.build.outputs.sha_short }}-prod --restart Never --pod-running-timeout=120s --overrides='
@@ -201,7 +201,7 @@ jobs:
         run: kubectl wait pods -n ${{ env.EKS_NAMESPACE }} --for condition=Ready --timeout=90s temp-pod-${{ needs.build.outputs.sha_short }}
 
       - name: Collect Static Assets
-        run: kubectl exec -n ${{ env.EKS_NAMESPACE }} temp-pod-${{ needs.build.outputs.sha_short }} -- manage collectstatic --noinput --clear
+        run: kubectl exec -n ${{ env.EKS_NAMESPACE }} temp-pod-${{ needs.build.outputs.sha_short }} -- manage collectstatic --noinput
       - name: Handle Collectstatic Error
         if: failure()
         run: |
@@ -216,6 +216,14 @@ jobs:
           echo "Migrations failed. Open a shell into pod temp-pod-${{ needs.build.outputs.sha_short }} to investigate."
           echo "It stops running after an hour but is kept around for debugging; the next deploy reaps it."
           exit 1
+
+      # The corpus follows the web rollout: old code must not render new rows.
+      - name: Sync Corpus
+        if: ${{ !contains(needs.get-pr-labels.outputs.labels, 'skip-web-deploy') }}
+        run: kubectl exec -n ${{ env.EKS_NAMESPACE }} temp-pod-${{ needs.build.outputs.sha_short }} -- manage sync_corpus --strict
+
+      - name: Bootstrap Superuser
+        run: kubectl exec -n ${{ env.EKS_NAMESPACE }} temp-pod-${{ needs.build.outputs.sha_short }} -- manage bootstrap_superuser
 
       # No `if:` here on purpose: when an earlier step fails this is skipped, so
       # the pod survives for the debugging the handler above points at. The reap

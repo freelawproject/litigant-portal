@@ -1,11 +1,38 @@
 import time
+from collections.abc import Iterator
 
 import pytest
 from django.core.cache import cache
+from django.db import DEFAULT_DB_ALIAS, connections
+from django.db.backends.postgresql.base import DatabaseWrapper
 from django.test import TransactionTestCase, override_settings
+from psycopg_pool import ConnectionPool
 
 from litigant_portal.app.cache import SITE_CACHE_KEY
 from litigant_portal.app.models import Site
+
+
+@pytest.fixture
+def single_connection_pool(
+    transactional_db: None, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[ConnectionPool]:
+    db = connections[DEFAULT_DB_ALIAS]
+    assert isinstance(db, DatabaseWrapper)
+    db.close()
+    monkeypatch.setitem(db.settings_dict, "CONN_HEALTH_CHECKS", True)
+    monkeypatch.setitem(
+        db.settings_dict["OPTIONS"],
+        "pool",
+        {"min_size": 1, "max_size": 1, "timeout": 0.1},
+    )
+    pool = db.pool
+    try:
+        # Give PostgreSQL time to connect before testing short checkout waits.
+        pool.open(wait=True)
+        yield pool
+    finally:
+        db.close()
+        db.close_pool()
 
 
 @pytest.fixture

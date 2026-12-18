@@ -428,10 +428,8 @@ def user_create_view(request: HttpRequest) -> JsonResponse:
 @ratelimit(key="ip", rate="30/m", method="POST", block=True)
 @app_user_admin_required
 def user_password_view(request: HttpRequest, user_id: int) -> JsonResponse:
-    """Set a new password for an account, on instances that can't email a
-    link instead."""
-    if settings.EMAIL_ENABLED:
-        return JsonResponse({"error": _("Not found")}, status=404)
+    """Set a new password for an account. Open with email on too, for when
+    the email doesn't arrive."""
     target, error_response = _managed_user(request, user_id)
     if error_response:
         return error_response
@@ -439,7 +437,19 @@ def user_password_view(request: HttpRequest, user_id: int) -> JsonResponse:
     if error:
         return JsonResponse({"error": error}, status=400)
     user_password_set(user=target, password=password)
-    return JsonResponse({"id": target.id})
+    lp_logger(
+        type=EVENTS.info,
+        msg="Password set by an admin",
+        context={"actor_id": request.user.pk, "target_id": target.pk},
+        sanitize=False,
+    )
+    return JsonResponse(
+        {
+            **_managed_user_payload(target, viewer=request.user),
+            "notice": _("Password set for %(email)s")
+            % {"email": target.email},
+        }
+    )
 
 
 @require_POST

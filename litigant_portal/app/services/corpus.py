@@ -143,6 +143,7 @@ _SITE_COURT_FIELDS = (
     "official_url",
     "official_resources_url",
     "branding_name",
+    "terms_addendum",
     *_SITE_BRANDING_FILES,
 )
 

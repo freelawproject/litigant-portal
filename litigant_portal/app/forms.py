@@ -2,12 +2,38 @@ import logging
 import smtplib
 
 from allauth.account.forms import ResetPasswordForm
+from allauth.account.forms import SignupForm as AllauthSignupForm
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
+from .features import features
 from .models import UserProfile
+from .services.user import user_terms_accept
+from .terms import TERMS_VERSION
 
 logger = logging.getLogger(__name__)
+
+
+class SignupForm(AllauthSignupForm):
+    """The signup form. Where the new home and terms switch is on, it
+    requires the Terms of Use checkbox and stores the acceptance."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        if features().new_home_and_terms:
+            self.fields["terms"] = forms.BooleanField(
+                error_messages={
+                    "required": _(
+                        "To create an account, agree to the Terms of Use "
+                        "and Privacy Policy."
+                    )
+                }
+            )
+
+    def custom_signup(self, request, user) -> None:
+        super().custom_signup(request, user)
+        if "terms" in self.fields:
+            user_terms_accept(user=user, version=TERMS_VERSION)
 
 
 class PublicResetPasswordForm(ResetPasswordForm):

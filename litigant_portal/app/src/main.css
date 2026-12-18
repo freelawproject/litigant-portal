@@ -564,12 +564,17 @@
      ========================================================================== */
 
   .info-page-body > section > p,
-  .info-page-body > section > ul {
+  .info-page-body > section > ul,
+  .info-page-body > section > ol {
     @apply mt-3 text-greyscale-700;
   }
 
   .info-page-body > section > ul {
     @apply list-disc pl-5 space-y-1;
+  }
+
+  .info-page-body > section > ol {
+    @apply list-decimal pl-5 space-y-1;
   }
 
   /* ==========================================================================
@@ -687,6 +692,18 @@
     100% {
       opacity: 0;
     }
+  }
+
+  .auto-dismiss {
+    animation: auto-dismiss 1500ms ease-in-out forwards;
+  }
+
+  .auto-dismiss-3000 {
+    animation-duration: 3000ms;
+  }
+
+  .auto-dismiss-5000 {
+    animation-duration: 5000ms;
   }
 
   @keyframes typing-bounce {

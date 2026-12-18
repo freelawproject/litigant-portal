@@ -1,81 +1,53 @@
 #!/bin/bash
 set -e
 
-# Docker entrypoint for Litigant Portal
-# Commands: web-dev, web-prod, test
+tailwind=(
+    /tmp/tailwindcss
+    -i /app/litigant_portal/app/src/main.css
+    -o /app/litigant_portal/app/static/css/main.built.css
+)
 
-run_migrations() {
-    echo "Running migrations ..."
-    manage migrate --noinput
-}
-
-run_bootstrap_superuser() {
-    echo "Bootstrapping superuser ..."
-    manage bootstrap_superuser
-}
-
-run_sync_corpus() {
-    echo "Syncing corpus ..."
-    manage sync_corpus --strict
-}
-
-run_collectstatic() {
-    echo "Collecting static files ..."
-    manage collectstatic --noinput --clear
-}
-
-run_compilemessages() {
-    echo "Compiling translation messages ..."
-    manage compilemessages
-}
-
-run_dev_server() {
-    echo "Starting Tailwind watcher and development server..."
-    /tmp/tailwindcss \
-        -i /app/litigant_portal/app/src/main.css \
-        -o /app/litigant_portal/app/static/css/main.built.css \
-        --watch=always & manage runserver 0.0.0.0:8000
-}
-
-run_prod_server() {
-    echo "Starting production server ..."
-    gunicorn litigant_portal.main:application \
-        --bind 0.0.0.0:8000 \
-        --workers "${GUNICORN_WORKERS:-3}" \
-        --threads "${GUNICORN_THREADS:-2}" \
-        --timeout "${GUNICORN_TIMEOUT:-30}" \
-        --access-logfile - \
-        --error-logfile - \
-        --capture-output
+run_server() {
+    # Only the web workers use a connection pool. Startup commands run first.
+    export LP_WEB_PROCESS=1
+    # Django handles the proxy's HTTPS and client address headers.
+    exec uvicorn litigant_portal.asgi:application \
+        --host 0.0.0.0 --port 8000 \
+        --lifespan off --ws none \
+        --no-proxy-headers \
+        --timeout-graceful-shutdown 45 \
+        "$@"
 }
 
 case "$1" in
     web-dev)
-        echo "Starting development server ..."
-        run_compilemessages
-        run_collectstatic
-        run_migrations
-        run_sync_corpus
-        run_bootstrap_superuser
-        run_dev_server
+        # Compose mounts the source over the image's compiled assets.
+        django-admin compilemessages
+        "${tailwind[@]}" --watch=always &
+        manage migrate --noinput
+        manage sync_corpus --strict
+        manage bootstrap_superuser
+        # Access logs include /chat/?q= questions. CI also runs web-dev.
+        access_log_flag=--no-access-log
+        if [[ "${DEPLOYMENT_ENV:-}" == dev ]]; then
+            access_log_flag=--access-log
+        fi
+        run_server "$access_log_flag" --reload --reload-dir litigant_portal \
+            --reload-include '*.html' --reload-include 'email/*.txt'
         ;;
 
     web-prod)
-        echo "Starting production server ..."
-        run_compilemessages
-        run_collectstatic
-        run_migrations
-        run_sync_corpus
-        run_bootstrap_superuser
-        run_prod_server
+        # Deployment applies migrations once, before the web pods start.
+        if ! manage migrate --check; then
+            echo "Migration check failed. Stopping before server startup." >&2
+            exit 1
+        fi
+        run_server --no-access-log
         ;;
 
     test)
-        /tmp/tailwindcss \
-            -i /app/litigant_portal/app/src/main.css \
-            -o /app/litigant_portal/app/static/css/main.built.css \
-            --minify
-        run_collectstatic
+        "${tailwind[@]}" --minify
+        manage collectstatic --noinput --clear
         exec tox "${@:2}"
         ;;
 
