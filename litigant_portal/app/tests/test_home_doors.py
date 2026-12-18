@@ -240,7 +240,10 @@ FOOTER_RE = re.compile(
 
 def test_switch_on_ends_with_the_legal_information_footer(client, new_home):
     footer = FOOTER_RE.search(_home(client))
-    assert _links(footer.group(1)) == [(reverse("pages:privacy"), "Privacy")]
+    assert _links(footer.group(1)) == [
+        (reverse("pages:terms"), "Terms of Use"),
+        (reverse("pages:privacy"), "Privacy"),
+    ]
 
 
 def test_switch_off_has_no_legal_information_footer(client):
