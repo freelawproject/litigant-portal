@@ -70,6 +70,8 @@
           <li><c-atoms.link href="#save-status" variant="unstyled">Save Status</c-atoms.link></li>
           <li><c-atoms.link href="#page-title" variant="unstyled">Page Title</c-atoms.link></li>
           <li><c-atoms.link href="#cross-link" variant="unstyled">Cross Link</c-atoms.link></li>
+          <li><c-atoms.link href="#prompt-list" variant="unstyled">Prompt List</c-atoms.link></li>
+          <li><c-atoms.link href="#door-card" variant="unstyled">Door Card</c-atoms.link></li>
           <li><c-atoms.link href="#user-menu" variant="unstyled">User Menu</c-atoms.link></li>
           <li><c-atoms.link href="#empty-state" variant="unstyled">Empty State</c-atoms.link></li>
           <li><c-atoms.link href="#dialog" variant="unstyled">Dialog</c-atoms.link></li>
@@ -1118,6 +1120,25 @@
             <c-molecules.cross-link text="Have a question?" link_label="Ask the AI assistant" icon="chat-bubble-left-ellipsis" href="#cross-link" align="center" />
           </div>
         </section>
+        <section id="prompt-list" class="mb-12" aria-labelledby="prompt-list-heading">
+          <h3 id="prompt-list-heading" class="mb-4">Prompt List</h3>
+          <p class="text-greyscale-600 mb-6">Suggested questions from the corpus, under the label "Try a question:". With <code>chat_url</code>, each prompt is a link that opens the chat and sends the question (the home page). Without it, each is a button that fills the chat's message box through <code>chatApp</code>'s <code>usePrompt</code>; it does nothing on this page. Renders nothing when the list is empty.</p>
+          <p class="text-sm text-greyscale-500 mb-4">Props: <code>prompts</code> (a list of text), <code>chat_url</code> (optional).</p>
+          <div class="border border-greyscale-200 rounded-lg p-4 mb-6 max-w-sm space-y-6">
+            <c-molecules.prompt-list :prompts="['How much does it cost to change my name?', 'Do I have to publish a notice?']" />
+            <c-molecules.prompt-list :prompts="['How much does it cost to change my name?']" chat_url="#prompt-list" />
+          </div>
+        </section>
+        <section id="door-card" class="mb-12" aria-labelledby="door-card-heading">
+          <h3 id="door-card-heading" class="mb-4">Door Card</h3>
+          <p class="text-greyscale-600 mb-6">One way into help on the new home page: an icon tile, an <code>h2</code> that holds the badge (so heading navigation hears "No AI") and one paragraph. The slot holds the rest, such as prompts and a button.</p>
+          <p class="text-sm text-greyscale-500 mb-4">Props: <code>icon</code>, <code>badge</code>, <code>badge_variant</code> (badge variant, default <code>info</code>), <code>heading</code>, <code>description</code>.</p>
+          <div class="mb-6 max-w-md">
+            <c-molecules.door-card icon="chat-bubble-left-right" badge="AI assistant" heading="Ask a question" description="An AI assistant answers from your court's information. It can be wrong, so check important details.">
+              <c-atoms.button href="#door-card" variant="primary" size="xl" full_width class="justify-center">Ask the AI assistant</c-atoms.button>
+            </c-molecules.door-card>
+          </div>
+        </section>
         <section id="user-menu" class="mb-12" aria-labelledby="user-menu-heading">
           <h3 id="user-menu-heading" class="mb-4">User Menu</h3>
           <p class="text-greyscale-600 mb-6">Header user menu — shows sign-in link for anonymous users, dropdown with profile/logout for authenticated users, plus the Admin link for accounts with admin tabs and the Two-factor sign-in link for staff accounts. Used inside <code>c-organisms.header</code>.</p>
@@ -1287,9 +1308,13 @@
         </section>
         <section id="hero" class="mb-12" aria-labelledby="hero-heading">
           <h3 id="hero-heading" class="mb-4">Hero</h3>
-          <p class="text-greyscale-600 mb-6">Hero section with search.</p>
+          <p class="text-greyscale-600 mb-6">Hero section with search. <code>:search="False"</code> leaves out the search bar, as on the new home page.</p>
+          <p class="text-sm text-greyscale-500 mb-4">Props: <code>heading</code>, <code>subheading</code>, <code>search_placeholder</code>, <code>search</code> (default true).</p>
           <div class="border border-greyscale-200 rounded-lg overflow-hidden mb-6">
             <c-organisms.hero />
+          </div>
+          <div class="border border-greyscale-200 rounded-lg overflow-hidden mb-6">
+            <c-organisms.hero heading="Get help with your court case" subheading="Free legal information for people handling a case on their own. Choose how you want to start." :search="False" />
           </div>
         </section>
         <section id="topic-grid" class="mb-12" aria-labelledby="topic-grid-heading">

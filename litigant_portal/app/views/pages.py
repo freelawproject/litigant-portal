@@ -52,9 +52,11 @@ from litigant_portal.app.views.utils import (
     activity_threads,
     admin_tabs,
     briefcase_answers,
+    new_home_shown,
     role_choices,
     topic_flow_cards,
     topic_flow_row_get,
+    topic_prompts,
 )
 
 
@@ -70,6 +72,8 @@ def home(request):
             "topic_cards": topic_flow_cards(),
             "briefcase_groups": briefcase_answers(request),
             "activity_threads": activity_threads(request),
+            "prompts": topic_prompts(),
+            "new_home": new_home_shown(),
         },
     )
 
@@ -88,6 +92,7 @@ def chat_view(request):
         {
             "briefcase_groups": briefcase_answers(request),
             "guide_url": _guide_url(request.GET.get("guide", "")),
+            "prompts": topic_prompts(),
         },
     )
 

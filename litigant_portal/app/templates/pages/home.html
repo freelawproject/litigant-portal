@@ -15,6 +15,60 @@
 {% endblock frame_left %}
 
 {% block content %}
-  <c-organisms.topic-grid id="guides" />
-  <c-organisms.hero />
+  {% if new_home %}
+    {% trans "Get help with your court case" as hero_heading %}
+    {% trans "Free legal information for people handling a case on their own. Choose how you want to start." as hero_subheading %}
+    <c-organisms.hero heading="{{ hero_heading }}" subheading="{{ hero_subheading }}" :search="False" />
+    {# Side by side only when the content area is wide enough: from xl the frame regions take its sides. #}
+    <div class="@container px-4 py-6">
+      <div class="mx-auto flex max-w-4xl flex-col items-center gap-4 @3xl:flex-row @3xl:items-start @3xl:justify-center">
+        {% url 'pages:chat' as chat_url %}
+        {% trans "Ask the AI assistant" as ask_ai %}
+        {% trans "AI assistant" as ai_badge %}
+        {% trans "Ask a question" as ai_heading %}
+        {% trans "An AI assistant answers from your court's information. It can be wrong, so check important details." as ai_description %}
+        <c-molecules.door-card icon="chat-bubble-left-right" badge="{{ ai_badge }}" heading="{{ ai_heading }}" description="{{ ai_description }}" class="w-full max-w-xl @3xl:max-w-md @3xl:flex-1">
+          <c-molecules.prompt-list :prompts="prompts" chat_url="{{ chat_url }}" class="mb-4" />
+          <c-atoms.button href="{{ chat_url }}" variant="primary" size="xl" full_width class="justify-center">
+            {{ ask_ai }}
+          </c-atoms.button>
+        </c-molecules.door-card>
+        {% if topic_cards %}
+          {% trans "Guide · No AI" as guide_badge %}
+          {% trans "Follow a step-by-step guide" as guide_heading %}
+          {% trans "Plain steps, forms and deadlines from your court's information. Written by people." as guide_description %}
+          {% trans "My problem is not listed." as not_listed %}
+          {# The topic line tells guides apart only when they come from more than one topic. #}
+          {% regroup topic_cards by topic as card_topics %}
+          <c-molecules.door-card id="guides" icon="book-open" badge="{{ guide_badge }}" badge_variant="neutral" heading="{{ guide_heading }}" description="{{ guide_description }}" class="w-full max-w-xl @3xl:max-w-md @3xl:flex-1">
+            {% if topic_cards|length == 1 %}
+              {% with card=topic_cards.0 %}
+                <c-atoms.button href="{{ card.url }}" variant="primary" size="xl" full_width class="mb-4 justify-center text-center">
+                  {% blocktrans with topic=card.topic %}Start the {{ topic }} guide{% endblocktrans %}
+                </c-atoms.button>
+              {% endwith %}
+            {% else %}
+              <p class="mb-2 text-sm text-greyscale-600">{% trans "Choose your situation:" %}</p>
+              <div class="mb-4 flex flex-col gap-3">
+                {% for card in topic_cards %}
+                  <c-molecules.topic-card icon="{{ card.icon }}" title="{{ card.title }}" description="{% if card_topics|length > 1 %}{{ card.topic }}{% endif %}" href="{{ card.url }}" />
+                {% endfor %}
+              </div>
+            {% endif %}
+            <c-molecules.cross-link text="{{ not_listed }}" link_label="{{ ask_ai }}" href="{{ chat_url }}" />
+          </c-molecules.door-card>
+        {% endif %}
+      </div>
+    </div>
+    <footer class="border-t border-greyscale-200 px-4 py-6 text-center text-sm text-greyscale-600">
+      <p>{% trans "This is legal information, not legal advice." %}</p>
+      <p class="mt-2 flex justify-center gap-4">
+        <c-atoms.link href="{% url 'pages:terms' %}">{% trans "Terms of Use" %}</c-atoms.link>
+        <c-atoms.link href="{% url 'pages:privacy' %}">{% trans "Privacy" %}</c-atoms.link>
+      </p>
+    </footer>
+  {% else %}
+    <c-organisms.topic-grid id="guides" />
+    <c-organisms.hero />
+  {% endif %}
 {% endblock content %}

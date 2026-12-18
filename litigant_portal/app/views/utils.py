@@ -1,5 +1,6 @@
 from datetime import timedelta
 from functools import wraps
+from itertools import chain, zip_longest
 
 from django.conf import settings
 from django.contrib.auth.password_validation import (
@@ -30,6 +31,7 @@ from litigant_portal.state.selectors import (
     flow_state,
     topic_flow_find,
     topic_flow_list,
+    topic_list,
 )
 
 # The court switcher's value for "every court" (#886); the service takes it
@@ -66,8 +68,8 @@ def topic_flow_row_get(court, topic, role, *, graph=True):
 
 
 def topic_flow_cards() -> list[dict]:
-    """``{title, description, icon, url}`` per enabled flow with a guided
-    page: the home grid's cards (#1068).
+    """``{title, description, topic, icon, url}`` per enabled flow with a
+    guided page: the home page's guide cards (#1068).
 
     One card per flow, however many a topic has, so merging a topic's flows
     (#930) or splitting one changes the cards with no code change. A topic
@@ -81,11 +83,26 @@ def topic_flow_cards() -> list[dict]:
                 {
                     "title": flow.name,
                     "description": flow.topic.description,
+                    "topic": flow.topic.title,
                     "icon": flow.topic.icon,
                     "url": reverse("pages:topic_flow", kwargs=page),
                 }
             )
     return cards
+
+
+def topic_prompts(limit: int = 2) -> list[str]:
+    """Up to ``limit`` corpus prompts to suggest: the first prompt of each
+    topic in display order, then the second ones, and so on."""
+    rounds = zip_longest(*(topic.prompts for topic in topic_list()))
+    return [p for p in chain.from_iterable(rounds) if p][:limit]
+
+
+def new_home_shown() -> bool:
+    """The new home page shows with its switch on, unless topics from
+    several courts are loaded: QA's all-courts mode keeps today's home."""
+    courts = {topic.court for topic in topic_list() if topic.court}
+    return features().new_home_and_terms and len(courts) < 2
 
 
 def briefcase_answers(

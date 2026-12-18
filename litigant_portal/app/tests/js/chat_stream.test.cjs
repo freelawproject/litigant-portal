@@ -1167,3 +1167,60 @@ test('an opened thread shows its actions only once it holds a question', async (
     assert.equal(app.noQuestion, !expected)
   }
 })
+
+test('a suggested prompt fills the box and enables Send without sending', () => {
+  const posts = []
+  const { app } = makeApp(async (url) => {
+    posts.push(url)
+    throw new Error('offline')
+  })
+  let focused = false
+  let resized = false
+  app.$refs.input = {
+    style: {},
+    scrollHeight: 40,
+    focus() {
+      focused = true
+    },
+  }
+  const resize = app.autoResize.bind(app)
+  app.autoResize = (el) => {
+    resized = el === app.$refs.input
+    resize(el)
+  }
+
+  app.usePrompt({
+    currentTarget: { dataset: { prompt: 'Do I have to publish a notice?' } },
+  })
+
+  assert.equal(app.input, 'Do I have to publish a notice?')
+  assert.equal(app.sendDisabled, false)
+  assert.equal(focused, true)
+  assert.equal(resized, true)
+  assert.equal(app.messages.length, 0)
+  assert.deepEqual(posts, [])
+})
+
+test('suggested prompts stay hidden while a thread loads', async () => {
+  let release
+  const { app } = makeApp(
+    () =>
+      new Promise((resolve) => {
+        release = () =>
+          resolve({
+            ok: true,
+            json: async () => ({
+              id: 'saved',
+              items: [{ kind: 'assistant', content: 'Hello.' }],
+            }),
+          })
+      })
+  )
+  app.sendMessage = async () => {}
+  assert.equal(app.showPrompts, true)
+  const opening = app.openThread('saved')
+  assert.equal(app.showPrompts, false)
+  release()
+  await opening
+  assert.equal(app.showPrompts, true)
+})
