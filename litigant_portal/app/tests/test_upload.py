@@ -572,6 +572,20 @@ class UploadMetadataTests(TestCase):
     def setUp(self):
         self.identity = UserIdentity.objects.create(session_key="abc123")
 
+    def test_percent_encoded_quotes_in_the_name_are_saved_as_quotes(self):
+        # The browser sends " as %22. Newline encodings stay as they are.
+        upload = user_upload_create(
+            identity=self.identity,
+            file=SimpleUploadedFile("my %22court%22 paper.txt", b"hello"),
+        )
+        self.assertEqual(upload.name, 'my "court" paper.txt')
+
+        newlines = user_upload_create(
+            identity=self.identity,
+            file=SimpleUploadedFile("line%0A%0D.txt", b"hello"),
+        )
+        self.assertEqual(newlines.name, "line%0A%0D.txt")
+
     def test_pdf_gets_page_count(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
 
