@@ -60,6 +60,12 @@
         {% endif %}
       </div>
     </div>
+    <footer class="border-t border-greyscale-200 px-4 py-6 text-center text-sm text-greyscale-600">
+      <p>{% trans "This is legal information, not legal advice." %}</p>
+      <p class="mt-2">
+        <c-atoms.link href="{% url 'pages:privacy' %}">{% trans "Privacy" %}</c-atoms.link>
+      </p>
+    </footer>
   {% else %}
     <c-organisms.topic-grid id="guides" />
     <c-organisms.hero />

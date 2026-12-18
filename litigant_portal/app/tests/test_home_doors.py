@@ -229,3 +229,21 @@ def test_switch_off_cards_still_show_the_topic_description(client):
     ).group()
     assert "Help with an eviction case." in card
     assert "Housing &amp; Eviction" not in card
+
+
+FOOTER_RE = re.compile(
+    r"<footer\b[^>]*>\s*<p\b[^>]*>\s*This is legal information, not legal"
+    r" advice\.\s*</p>(.*?)</footer>",
+    re.S,
+)
+
+
+def test_switch_on_ends_with_the_legal_information_footer(client, new_home):
+    footer = FOOTER_RE.search(_home(client))
+    assert _links(footer.group(1)) == [(reverse("pages:privacy"), "Privacy")]
+
+
+def test_switch_off_has_no_legal_information_footer(client):
+    content = _home(client)
+    assert FOOTER_RE.search(content) is None
+    assert "This is legal information, not legal advice." not in content
