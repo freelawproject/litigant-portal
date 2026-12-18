@@ -46,6 +46,13 @@ class ChatMessage(BaseModel):
         related_name="messages",
         on_delete=models.CASCADE,
     )
+    turn = models.ForeignKey(
+        "ChatTurn",
+        related_name="messages",
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+    )
     prompt_artifact = models.ForeignKey(
         PromptArtifact,
         related_name="chat_messages",
