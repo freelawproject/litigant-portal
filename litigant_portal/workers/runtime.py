@@ -1,7 +1,7 @@
 import asyncio
 import json
 import socket
-from collections.abc import Coroutine, Iterator
+from collections.abc import Coroutine, Generator
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
@@ -12,6 +12,7 @@ from procrastinate.contrib.django import app
 from websockets.asyncio.server import ServerConnection, unix_serve
 from websockets.exceptions import ConnectionClosed
 
+from litigant_portal.lp_logger import EVENTS, lp_logger
 from litigant_portal.workers.types import ChatEventType, ChatFlow
 
 # The proxy checks for a route while the turn is queued. Don't keep a
@@ -44,7 +45,7 @@ class ChatRuntime:
         asyncio.run_coroutine_threadsafe(operation, self.loop).result()
 
     @contextmanager
-    def register(self, turn_id: UUID) -> Iterator[ChatFlow]:
+    def register(self, turn_id: UUID) -> Generator[ChatFlow]:
         flow = ChatFlow(turn_id)
         self._on_loop(self._add(flow))
         code = 1011
@@ -78,9 +79,16 @@ class ChatRuntime:
         try:
             async with asyncio.timeout(0.25):
                 await client.send(json.dumps(event))
-        except (ConnectionClosed, TimeoutError):
+        except ConnectionClosed:
+            flow.socket = None
+        except TimeoutError:
             flow.socket = None
             client.transport.abort()
+            lp_logger(
+                source="worker",
+                type=EVENTS.warning,
+                msg="Detached slow chat stream",
+            )
 
     async def attach(self, client: ServerConnection) -> None:
         assert client.request is not None
@@ -96,6 +104,9 @@ class ChatRuntime:
 
         flow.socket = client
         flow.attached.set()
+        lp_logger(
+            source="worker", type=EVENTS.debug, msg="Chat stream attached"
+        )
         try:
             async for message in client:
                 if message != "stop":
@@ -106,6 +117,9 @@ class ChatRuntime:
             pass
         finally:
             flow.socket = None
+            lp_logger(
+                source="worker", type=EVENTS.debug, msg="Chat stream detached"
+            )
 
     async def run(self, concurrency: int) -> None:
         SOCKET_DIR.mkdir(mode=0o700, exist_ok=True)
@@ -117,6 +131,11 @@ class ChatRuntime:
                 ),
                 app.open_async(),
             ):
+                lp_logger(
+                    source="worker",
+                    type=EVENTS.info,
+                    msg="Chat worker started",
+                )
                 await app.run_worker_async(
                     queues=["chat"],
                     concurrency=concurrency,
@@ -124,3 +143,6 @@ class ChatRuntime:
                 )
         finally:
             path.unlink(missing_ok=True)
+            lp_logger(
+                source="worker", type=EVENTS.info, msg="Chat worker stopped"
+            )

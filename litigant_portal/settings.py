@@ -57,9 +57,6 @@ LOGGING = {
         "lp_json": {"()": "litigant_portal.lp_logger.JSONFormatter"},
     },
     "handlers": {
-        "chat_worker": {
-            "class": "litigant_portal.workers.logging.ProcrastinateHandler",
-        },
         "lp_stdout": {
             "class": "litigant_portal.lp_logger.SafeStreamHandler",
             "stream": "ext://sys.stdout",
@@ -77,11 +74,6 @@ LOGGING = {
         },
     },
     "loggers": {
-        "procrastinate.worker": {
-            "handlers": ["chat_worker"],
-            "level": "WARNING",
-            "propagate": False,
-        },
         "litigant_portal.lp_logger": {
             "handlers": ["lp_stdout", "lp_observe", "lp_analytics"],
             "level": "DEBUG" if DEBUG else "INFO",

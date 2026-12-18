@@ -4,6 +4,7 @@ from io import BytesIO
 from asgiref.typing import WebSocketScope
 from django.conf import settings
 from django.contrib.auth import get_user
+from django.contrib.auth.models import User
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.core.handlers.asgi import ASGIRequest
 from django.http import HttpResponse
@@ -42,6 +43,8 @@ def socket_identity(scope: WebSocketScope) -> UserIdentity | None:
     SessionMiddleware(lambda _: HttpResponse()).process_request(request)
     request.user = get_user(request)
     if request.user.is_authenticated:
+        if not isinstance(request.user, User):
+            return None
         if StaffTwoFactorMiddleware.challenge(request) is not None:
             return None
         return user_identity_find(user=request.user)

@@ -5,6 +5,7 @@ from procrastinate import JobContext
 from procrastinate.contrib.django import app
 
 from litigant_portal.app.services.utils import release_idle_db_connection
+from litigant_portal.lp_logger import EVENTS, lp_logger
 from litigant_portal.workers.models import ChatTurn
 from litigant_portal.workers.runtime import (
     ATTACH_SECONDS,
@@ -31,6 +32,7 @@ def chat_probe(context: JobContext, *, turn_id: str) -> None:
         )
         if not claimed:
             raise RuntimeError("Cannot claim queued chat turn")
+        lp_logger(source="worker", type=EVENTS.info, msg="Chat turn started")
         owned = turn.filter(worker_id=runtime.worker_id)
         status = ChatTurnStatus.FAILED
         try:
@@ -59,5 +61,12 @@ def chat_probe(context: JobContext, *, turn_id: str) -> None:
         if not saved:
             raise RuntimeError("Lost chat turn ownership")
         if status == ChatTurnStatus.STOPPED:
+            lp_logger(
+                source="worker", type=EVENTS.info, msg="Chat turn stopped"
+            )
             runtime.publish(flow, {"type": "stopped"})
+        else:
+            lp_logger(
+                source="worker", type=EVENTS.info, msg="Chat turn completed"
+            )
         runtime.publish(flow, {"type": "done"})
