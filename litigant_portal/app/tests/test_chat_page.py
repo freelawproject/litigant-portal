@@ -8,6 +8,7 @@ region on the messages container, and a handful of Tailwind hygiene
 swaps.
 """
 
+import html
 import re
 from pathlib import Path
 from unittest.mock import patch
@@ -20,6 +21,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from litigant_portal.app.permissions import FLP_STAFF_GROUP
+from litigant_portal.state.services import topic_create
 
 TEMPLATE_PATH = Path("litigant_portal/app/templates/pages/chat/index.html")
 MAIN_CSS_PATH = Path("litigant_portal/app/src/main.css")
@@ -347,6 +349,41 @@ def test_home_guide_cards_carry_the_fallback_anchor(client):
         r'<section\b[^>]*id="guides"[^>]*>\s*<h2\b[^>]*>\s*Browse by Topic',
         content,
     )
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_empty_chat_suggests_the_first_prompt_of_each_topic(client):
+    topic_create(
+        title="Housing",
+        prompts=["My landlord isn't making repairs", "Second housing"],
+    )
+    topic_create(title="Name change", prompts=["How much does it cost?"])
+    content = client.get(reverse("pages:chat")).content.decode()
+    prompts = re.search(
+        r'<div\b[^>]*x-show="showPrompts"[^>]*x-cloak[^>]*>'
+        r"\s*<p\b[^>]*>\s*Try a question:\s*</p>(.*?)</ul>",
+        content,
+        re.S,
+    )
+    buttons = re.findall(r"<button\b[^>]*>", prompts.group(1))
+    assert [
+        html.unescape(re.search(r'data-prompt="([^"]*)"', b).group(1))
+        for b in buttons
+    ] == ["My landlord isn't making repairs", "How much does it cost?"]
+    for button in buttons:
+        assert 'type="button"' in button
+        assert 'x-on:click="usePrompt"' in button
+    assert prompts.end() < content.index('for="chat-input"')
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_chat_without_stored_prompts_shows_no_suggestions(client):
+    topic_create(title="Housing", prompts=[])
+    content = client.get(reverse("pages:chat")).content.decode()
+    assert "Try a question" not in content
+    assert "usePrompt" not in content
 
 
 class ChatTemplateHygieneTests(TestCase):

@@ -55,6 +55,7 @@ from litigant_portal.app.views.utils import (
     role_choices,
     topic_flow_cards,
     topic_flow_row_get,
+    topic_prompts,
 )
 
 
@@ -88,6 +89,7 @@ def chat_view(request):
         {
             "briefcase_groups": briefcase_answers(request),
             "guide_url": _guide_url(request.GET.get("guide", "")),
+            "prompts": topic_prompts(),
         },
     )
 

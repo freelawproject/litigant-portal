@@ -70,6 +70,7 @@
           <li><c-atoms.link href="#save-status" variant="unstyled">Save Status</c-atoms.link></li>
           <li><c-atoms.link href="#page-title" variant="unstyled">Page Title</c-atoms.link></li>
           <li><c-atoms.link href="#cross-link" variant="unstyled">Cross Link</c-atoms.link></li>
+          <li><c-atoms.link href="#prompt-list" variant="unstyled">Prompt List</c-atoms.link></li>
           <li><c-atoms.link href="#user-menu" variant="unstyled">User Menu</c-atoms.link></li>
           <li><c-atoms.link href="#empty-state" variant="unstyled">Empty State</c-atoms.link></li>
           <li><c-atoms.link href="#dialog" variant="unstyled">Dialog</c-atoms.link></li>
@@ -1116,6 +1117,14 @@
           <div class="border border-greyscale-200 rounded-lg p-4 mb-6 space-y-6">
             <c-molecules.cross-link text="Want step-by-step instructions?" link_label="Follow the guide" icon="book-open" href="#cross-link" />
             <c-molecules.cross-link text="Have a question?" link_label="Ask the AI assistant" icon="chat-bubble-left-ellipsis" href="#cross-link" align="center" />
+          </div>
+        </section>
+        <section id="prompt-list" class="mb-12" aria-labelledby="prompt-list-heading">
+          <h3 id="prompt-list-heading" class="mb-4">Prompt List</h3>
+          <p class="text-greyscale-600 mb-6">Suggested questions from the corpus, under the label "Try a question:". In the chat each button fills the message box through <code>chatApp</code>'s <code>usePrompt</code>; it does nothing on this page. Renders nothing when the list is empty.</p>
+          <p class="text-sm text-greyscale-500 mb-4">Props: <code>prompts</code> (a list of text).</p>
+          <div class="border border-greyscale-200 rounded-lg p-4 mb-6 max-w-sm">
+            <c-molecules.prompt-list :prompts="['How much does it cost to change my name?', 'Do I have to publish a notice?']" />
           </div>
         </section>
         <section id="user-menu" class="mb-12" aria-labelledby="user-menu-heading">

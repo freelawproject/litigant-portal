@@ -1,5 +1,6 @@
 from datetime import timedelta
 from functools import wraps
+from itertools import chain, zip_longest
 
 from django.conf import settings
 from django.contrib.auth.password_validation import (
@@ -30,6 +31,7 @@ from litigant_portal.state.selectors import (
     flow_state,
     topic_flow_find,
     topic_flow_list,
+    topic_list,
 )
 
 # The court switcher's value for "every court" (#886); the service takes it
@@ -86,6 +88,13 @@ def topic_flow_cards() -> list[dict]:
                 }
             )
     return cards
+
+
+def topic_prompts(limit: int = 2) -> list[str]:
+    """Up to ``limit`` corpus prompts to suggest: the first prompt of each
+    topic in display order, then the second ones, and so on."""
+    rounds = zip_longest(*(topic.prompts for topic in topic_list()))
+    return [p for p in chain.from_iterable(rounds) if p][:limit]
 
 
 def briefcase_answers(

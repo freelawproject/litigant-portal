@@ -982,6 +982,21 @@ document.addEventListener('alpine:init', () => {
       this.$nextTick(() => this.autoResize(this.$refs.input))
     },
 
+    // Not while a thread loads: it may already hold a question.
+    get showPrompts() {
+      return this.noQuestion && !this.loadingThread
+    },
+
+    // A suggested prompt fills the box for the person to edit or send.
+    usePrompt(e) {
+      this.input = e.currentTarget.dataset.prompt
+      this.refreshSendState()
+      this.$nextTick(() => {
+        this.autoResize(this.$refs.input)
+        this.$refs.input?.focus()
+      })
+    },
+
     // Send the composer's text and chips; true when a message went out.
     send() {
       const message = this.input.trim()
