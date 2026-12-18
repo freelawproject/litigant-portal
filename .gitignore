@@ -198,3 +198,6 @@ dmypy.json
 
 # Playwright traces from the smoke suite (scripts/smoke/)
 test-results/
+
+# Personal Claude Code notes for this repo
+CLAUDE.local.md

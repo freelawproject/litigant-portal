@@ -26,7 +26,7 @@ Model families are curated through `MODEL_MAPPING` and `MODEL_CHOICES` in `litig
 
 ## Commands
 
-**`make lint`, `make test`, `make pre-commit`** — sandbox restrictions prevent Claude from running these Docker- and Postgres-backed targets. Mitch runs the full lint/test workflow as part of his own process. A single post-commit mention is plenty; don't re-prompt about it across the commit/PR steps.
+**`make lint`, `make test`, `make pre-commit`** need Docker and Postgres, so they can't run inside Claude Code's sandbox. For DB-free units, use the fast tests below.
 
 **DB-free fast tests** — when `.tox/fast` exists _and_ is current, Claude can run a focused test directly with `SECRET_KEY=x DEBUG=true .tox/fast/bin/pytest <path>`. Both variables mirror `tox.ini`: settings refuse to load without `SECRET_KEY` when `DEBUG` is off, and with `DEBUG` off the HTTPS redirect answers every test request with a 301. **Existence is not enough:** the env is built from `uv.lock`, and a stale one fails at import (`ModuleNotFoundError`) rather than reporting a test failure. After any dependency change, `tox -e fast --recreate`. Use it to run focused tests on non-DB units. Tests marked `postgres` require `make test` and Docker. The fast marker filter is not a complete database-isolation boundary: unmarked tests may still use Django's database, so run only focused tests already known to be DB-free through this path.
 
@@ -75,7 +75,7 @@ Run all hooks manually: `pre-commit run --all-files`
 
 ### Before Committing
 
-Mitch runs this before commits (especially after rebases or batch edits) — it's his routine, not a step Claude needs to prompt:
+Run before committing, especially after rebases or batch edits:
 
 ```bash
 make pre-commit   # lint → test, short-circuits if lint fails/fixes anything
@@ -100,26 +100,6 @@ The rules below apply to everything you author in it:
 - **Dash-prefixed lines** (`- item`) render as visual line-broken lists (not semantic `<ul>`) until #518 adds rich text to info bodies. Links in body prose are not supported yet (#518) — route them through the corpus `resources`/`contacts` sections instead.
 - **Never label resources or forms "official."** Courts reserve "official" for institutionally designated things — ND's own site uses it only for official county newspapers, the official record of the Court, and to disclaim that Self Help Center forms "aren't official court forms" (#646). Attribute instead of anointing: say whose page or form it is ("the North Dakota Legal Self Help Center's name-change page").
 - **Solve directly; escalate to legal aid sparingly.** LP's job is to answer the litigant's question and resolve their issue directly wherever it can (explain the process, the deadlines, how a step works, what to bring). Route to legal aid only when (a) we genuinely can't help — a case-specific legal _judgment_, the UPL boundary ("will this defense win for me") — or (b) the issue is serious enough to require it (illegal lockout, imminent set-out, safety). Don't tell users to "get a lawyer" or "call an attorney": whether legal aid then brings in an attorney is _their_ call, not ours. Our audience is self-represented on a phone precisely because an attorney isn't within reach, so a reflexive "see a lawyer" tells them the tool can't help them (#611).
-
-## Review requests and CODEOWNERS
-
-CODEOWNERS puts **every** owner on **every** PR, but the ruleset requires only **one** approval to land. So a PR showing several pending reviewers is the normal state, not drift.
-
-**Don't flag an unassigned PR for having outstanding reviewers.** Flag it only when:
-
-- Mitch is in the PR's **`assignees`** field — check `assignees`, _not_ `reviewRequests`. CODEOWNERS fills `reviewRequests` on every PR, so it carries no signal; `assignees` means the PR is his to move. Or
-- it has been **waiting on Mitch for more than a day** — his review is the one outstanding and nothing else is blocking it
-
-**Never flag these, even when they match the rules above:**
-
-- **A review another code owner started is theirs to finish.** Once a teammate has reviewed the PR or assigned it to themselves, the other code owners leave it, unless that teammate asks one of them for input directly or the PR has had no activity for 2 work days.
-- **A draft PR is draft on purpose.** No code owner needs to review it until it's marked ready for review, or until the author asks one of them directly.
-
-These are the team's conventions for code owners. Guest devs and volunteers aren't bound by them; they adapt during a short stint.
-
-Everything else is noise. This applies to the morning briefing, board audits, and any PR sweep.
-
-The review hand-off itself — who holds the PR at each step, and who merges — is contributor-facing and lives in [CONTRIBUTING.md](CONTRIBUTING.md#review-the-assignee-is-the-baton). Don't restate it here.
 
 ## Issue creation
 
@@ -186,8 +166,6 @@ Contributor-facing docs are canonical — don't restate them here:
 
 - **Board, iterations, statuses, assignment:** [CONTRIBUTING.md](CONTRIBUTING.md#how-work-is-tracked)
 - **Where priority and size live, and what each size means:** [docs/wiki/issue-conventions.md](docs/wiki/issue-conventions.md#where-priority-and-size-live)
-
-**Sprint mapping.** LP iterations are numbered and dated; the web team names its sprints by letter/artist. When someone references "Sprint F" or an artist name, translate to the matching LP Iteration through the sprint-map crosswalk (JI-team record kept outside the repo; the board/vault tooling holds the current copy), then pull the work from #75 + git. The crosswalk is LP-specific, so it lives here rather than at the org level.
 
 ## Architecture
 
