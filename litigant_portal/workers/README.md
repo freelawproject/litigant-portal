@@ -23,7 +23,11 @@ After `manage migrate`, the `web-dev` and `web-prod` entry points run Uvicorn an
 
 After a worker claims a turn, the chat service builds the assistant, resolves its model and loads the conversation through that turn. The [agent loop](../agents/engine.py) reads LiteLLM events, requests tools and runs any configured review. The service saves completed messages, tool results and review records. The worker sends visible events to the attached browser.
 
-Queued turns enter through `chat.run_turn`. Evaluations and the existing browser view call `chat.run` inline. They share the same agent loop. The browser still uses the SSE endpoint until the cutover.
+The browser submits a turn and the worker calls `chat.run_turn`. Evaluations call `chat.run` inline with the same agent loop.
+
+## Coordinated rollout
+
+Apply migrations before starting the new version. Switch the web replicas, workers and browser assets together. The old `stream/` endpoint has been removed. A page loaded before the switch needs a refresh, and an older replica cannot handle the new browser's turn or WebSocket requests. The public proxy must forward WebSocket upgrades on `/ws/chat/` with the original host, scheme, origin and session cookie.
 
 ## Turn API
 
@@ -35,7 +39,9 @@ Under `/api/agents/assistant/`, use the same session for HTTP and WebSockets. Bo
 
 Open `/ws/chat/{turn_id}` for the chat stream. While a turn is queued, the proxy rechecks access and the route with a delay that grows from 100 ms to one second. The worker waits up to two seconds for the browser to attach. After that, the turn can finish without a browser. Sending `stop` before attachment cancels through the queue. After attachment it signals that turn's flow directly.
 
-The local proxy connects to `~/.lp-chat/{worker_id}.sock`. For a remote turn, it signs the worker ID for that turn and destination, then forwards once to the owning replica on port 8000. Replicas need routable private IPv4 addresses and a shared Django signing key. The prototype uses plain WebSockets on the private network. The signed header authenticates the hop but does not encrypt the chat stream.
+The local proxy connects to `~/.lp-chat/{worker_id}.sock`. For a remote turn, it signs the worker ID for that turn and destination, then forwards once to the owning replica on port 8000. Replicas need routable private IPv4 addresses and a shared Django signing key. The proxy uses plain WebSockets on the private network. The signed header authenticates the hop but does not encrypt the chat stream.
+
+The submitting tab opens one socket. Reloading or losing the socket leaves the job running. The browser uses the thread and turn IDs in the current history entry to restore the conversation, checks outstanding work with the status endpoint and loads the saved messages on completion. Stop uses the socket when connected and the HTTP endpoint otherwise.
 
 ## Turn lifecycle
 

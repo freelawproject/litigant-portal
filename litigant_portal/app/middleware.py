@@ -63,7 +63,7 @@ async def _async_chunks(chunks: Iterator[bytes]) -> AsyncIterator[bytes]:
 
 class ASGIStreamingMiddleware:
     """
-    Keep Django from buffering synchronous chat and file streams under ASGI.
+    Keep Django from buffering synchronous file streams under ASGI.
     """
 
     def __init__(

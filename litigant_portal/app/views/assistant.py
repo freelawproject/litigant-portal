@@ -42,16 +42,6 @@ from litigant_portal.app.views.utils import briefcase_answers, has_identity
 # General chat endpoints
 
 
-@require_POST
-@ratelimit(key="ip", rate="20/m", method="POST", block=True)
-def stream(request: HttpRequest):
-    return chat_engine.stream(
-        request,
-        agent_class=LitigantAssistant,
-        thread_type=USER_CHAT_THREAD_TYPE,
-    )
-
-
 def _turn_endpoint[**P](
     method: Literal["GET", "POST"], *, rate: str
 ) -> Callable[[Callable[P, JsonResponse]], Callable[P, HttpResponseBase]]:

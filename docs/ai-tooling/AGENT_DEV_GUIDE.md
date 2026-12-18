@@ -15,14 +15,14 @@ frontend templates those tools render with). You build new behavior by
 > agent is the script and the cast. You can write an entirely new play — new
 > agent, new tools, new on-screen components — without ever touching the stage.
 
-| The portal provides                          | An agent author provides                |
-| -------------------------------------------- | --------------------------------------- |
-| The streaming loop & tool-calling loop       | `completion_args` (the LLM config)      |
-| Persisting messages & projecting history     | `state_schema` (a Pydantic model)       |
-| SSE events (`content_delta`, `tool_call`, …) | `generate_system_prompt(thread_id)`     |
-| Rendering tool templates → HTML              | `tools = [...]` (Tool subclasses)       |
-| Reloading a thread for the frontend          | tool templates under `templates/tools/` |
-| Calling the per-message lifecycle hook       | `prepare_thread(thread_id)` (optional)  |
+| The portal provides                           | An agent author provides                |
+| --------------------------------------------- | --------------------------------------- |
+| The streaming loop & tool-calling loop        | `completion_args` (the LLM config)      |
+| Persisting messages & projecting history      | `state_schema` (a Pydantic model)       |
+| Chat events (`content_delta`, `tool_call`, …) | `generate_system_prompt(thread_id)`     |
+| Rendering tool templates → HTML               | `tools = [...]` (Tool subclasses)       |
+| Reloading a thread for the frontend           | tool templates under `templates/tools/` |
+| Calling the per-message lifecycle hook        | `prepare_thread(thread_id)` (optional)  |
 
 Chat helpers: [`services/chat_engine.py`](../../litigant_portal/app/services/chat_engine.py) ·
 Abstraction: [`agents/base.py`](../../litigant_portal/agents/base.py) ·
@@ -75,9 +75,9 @@ Set **Judge model** in admin Settings to enable answer review. Leave it disabled
 
 Judge requests contain text only: the candidate answer, textual conversation and tool results, and saved state. Native image/file blocks from every turn are replaced with an exclusion marker; attachment bytes and native file references are never forwarded to the judge. The original conversation is unchanged. The judge cannot inspect excluded attachments; it can use attachment information already represented in the supplied text.
 
-The `judging` SSE event uses the existing waiting indicator. A released final answer is stored before display. Rejected drafts are `meta=True` audit rows, excluded from subsequent conversation history; draft and findings remain in request-local history for up to two corrections. Judge completions have separate meta rows with verdicts, findings, and usage, available in the admin JSON export. Exhaustion releases the last draft; a judge call or parse failure also releases the answer. Both paths log a server warning and show a separate notice: "Warning: This answer could not be fully verified and may contain errors." The released message stores `review_warning: true`, carried through content events and reload items. Display and copying use the current template wording in the page's language, including for older messages that stored a warning string. Markdown exports mark the heading `[unverified]`; JSON exports preserve the stored metadata. The answer text and rejected audit drafts remain unchanged, and the warning metadata is excluded from model input. Database write failures use the existing error path and do not release the answer or notice.
+The `judging` event uses the existing waiting indicator. A released final answer is stored before display. Rejected drafts are `meta=True` audit rows, excluded from subsequent conversation history; draft and findings remain in request-local history for up to two corrections. Judge completions have separate meta rows with verdicts, findings, and usage, available in the admin JSON export. Exhaustion releases the last draft; a judge call or parse failure also releases the answer. Both paths log a server warning and show a separate notice: "Warning: This answer could not be fully verified and may contain errors." The released message stores `review_warning: true`, carried through content events and reload items. Display and copying use the current template wording in the page's language, including for older messages that stored a warning string. Markdown exports mark the heading `[unverified]`; JSON exports preserve the stored metadata. The answer text and rejected audit drafts remain unchanged, and the warning metadata is excluded from model input. Database write failures use the existing error path and do not release the answer or notice.
 
-With judging enabled, `heartbeat` events mark each generation's start and received provider progress, throttled to one progress event every 10 seconds. They clear the previous checking state and reset the browser's 60-second stall watchdog without appending messages or scrolling; `judging` restores the checking state and keeps that watchdog armed. Generations and judge calls use a 45-second provider timeout with no retries, not a total turn deadline. Generation failures use the guided fallback. Judge failures retain `error: "judge_failed"` and include `error_category` (`timeout`, `provider_error`, or `invalid_output`) in the admin JSON export. Verdict parsing accepts one surrounding bare or JSON code fence, including whitespace around the boundary fences, while retaining strict validation and the original audit content. Correction messages are labeled as internal review feedback.
+With judging enabled, `heartbeat` events mark each generation's start and received provider progress, throttled to one progress event every 10 seconds. They clear the previous checking state and reset the browser's 60-second stall watchdog without appending messages or scrolling; `judging` restores the checking state and keeps that watchdog armed. After 60 seconds of silence the browser switches to checking turn status. Queued generations and judge calls use a 45-second provider timeout with retries disabled. Generation failures use the guided fallback. Judge failures retain `error: "judge_failed"` and include `error_category` (`timeout`, `provider_error`, or `invalid_output`) in the admin JSON export. Verdict parsing accepts one surrounding bare or JSON code fence, including whitespace around the boundary fences, while retaining strict validation and the original audit content. Correction messages are labeled as internal review feedback.
 
 Both the waiting copy and the warning copy for exhausted corrections or judge failures are provisional pending team agreement. Jessica's fail-open sign-off remains a team decision; do not enable judged chat for a pilot court before that sign-off. For the comparison, use the existing eval `current` system in separate runs with the Site judge setting off and on, keeping cases, references, and grading fixed. The eval config's `judge_model` selects the external grader, not this runtime judge.
 
@@ -183,13 +183,15 @@ The engine always passes both `thread_id` and `time_context` as keyword argument
 
 The engine creates fresh time context once per turn and passes the same object to every identity-prompt refresh during that turn. A tool's `refresh_system_prompt=True` refreshes facts and instructions without advancing the timestamp or elapsed interval. Keep this conversation-specific timing in the identity prompt, outside the shared `PromptArtifact`. The litigant assistant converts UTC to client-local time for presentation and keeps numeric offsets and conversion details internal. If the browser timezone is missing, empty, unknown, or malformed, chat continues with UTC. The fallback prompt instructs the assistant to append `(UTC)` when stating the current date or time from that context, without describing it as the user's local time.
 
-The stream POST and `chat_stream` accept `intent="message"` (default) or `intent="open"`. Openings carry no message text or attachments. Entering chat or selecting New chat generates a brief greeting; returning to a conversation regenerates its current applicable facts and flow projection before replying. A supplied `?q=` message takes precedence. Repeated clicks on the selected conversation and browser-tab focus do not generate additional replies. Rejoining a running response reattaches its buffer; when another conversation is responding, only the latest selected opening waits for it to finish.
+The turn endpoint and `chat.run` accept `intent="message"` (default) or `intent="open"`. An opening carries no message text or attachments. Entering chat or selecting New chat generates a brief greeting. A supplied `?q=` message takes precedence. Returning to a conversation refreshes the applicable facts and flow projection. Repeated clicks on the selected conversation and browser-tab focus do not generate additional replies.
+
+Switching back to a live conversation in the same page displays its current buffer. Only the most recent selection waits for an opening. Reloading restores saved messages and follows outstanding turns without submitting an opening or replaying text.
 
 Opening turns execute no tools and persist only assistant output with its normal usage and privacy-filtered identity snapshot. The model receives a transient, labeled application event; it is never stored as a user's statement. Historical tool records become labeled text only in tools-disabled model requests, leaving the transcript intact. Assistant-first histories receive a transient application-event prefix for provider compatibility. Thread title generation waits for an actual user message. Failed openings use the existing fallback without automatic retries.
 
 Manual QA: start a new chat and check for one short, open greeting; send a message and confirm the normal tool-enabled conversation works. Return to a flow-backed conversation after changing answers in the guided interface, checking that the next step reflects current progress. Repeat after a short gap, a longer gap, completed progress, and a retired flow; check that the tone is natural and the assistant neither repeats completed steps nor assumes an unavailable flow. Also switch conversations during a reply and verify only the final selection gets an opening. Automated tests mock model output; they do not establish greeting quality or legal accuracy.
 
-For an unusable supplied timezone, the view passes `client_timezone_invalid=True` to `chat_stream`; its default is `False`. The engine adds the flag to the initial `thread` event only when true; normal events omit it. The flag stays outside the time context and saved conversation data. On receiving `True`, the browser calls `lpLogger` once with a fixed warning and continues the reply, even if the conversation is not currently displayed. The logger writes to the browser console and attempts a sanitized server report; the view does not also log the warning. No raw timezone or exception details are sent. Missing or empty metadata emits no warning. Reporting remains best effort, subject to connectivity and the browser logging endpoint's rate limit.
+For an unusable supplied timezone, the submission response includes `client_timezone_invalid: true`. The browser calls `lpLogger` once with a fixed warning and continues the reply. Missing or empty metadata emits no warning. The flag stays outside the prompt and saved conversation.
 
 ### Optional: the per-message hook — `prepare_thread(thread_id)`
 
@@ -277,7 +279,7 @@ agent doesn't have renders nothing too.
 
 The call template receives `{ args }` (the tool's inputs); the result template
 receives `{ data }` (the tool's `render_data`). The engine renders them to HTML
-server-side and ships the HTML in the SSE event, so a custom template is just
+server-side and ships the HTML in the WebSocket event, so a custom template is just
 ordinary Django + cotton.
 
 > The **call** card is transient — the frontend shows it only while that tool is
@@ -293,59 +295,13 @@ that turn, both while streaming and on reload. `ReviewFacts` is the example.
 
 ## Registering an agent: thread types and view surfaces
 
-Import the agent directly from its module, then give it a **surface**: a thin view module that binds the generic chat views to this agent. Keep concrete agents out of `agents/__init__.py` so standalone tools can import the shared Bedrock catalog without Django.
+Import the agent directly from its module. Keep concrete agents out of `agents/__init__.py` so standalone tools can import the Bedrock catalog without Django.
 
-Two pieces make this work:
+The [assistant views](../../litigant_portal/app/views/assistant.py) handle HTTP methods, rate limits and uploads. They bind the [thread views](../../litigant_portal/app/views/chat_engine.py) to `USER_CHAT_THREAD_TYPE` and use `LitigantAssistant` to render saved messages. Each thread query checks ownership and thread type.
 
-- **`thread_type`** — a string column on `ChatThread` (indexed, e.g.
-  `"user_chat"`). Every thread query in the engine — list, get, stream,
-  delete — is scoped by it, so each surface sees only its own threads.
-- **Generic views** — [`views/chat_engine.py`](../../litigant_portal/app/views/chat_engine.py)
-  provides `stream`, `thread_list`, `message_list`, `thread_usage`, and
-  `thread_delete` as abstract views. Each takes the surface's bindings as
-  keyword args: `agent_class` and `thread_type`. Streaming resolves the
-  site's model preference in the service.
+For a new turn, `turn_submit` calls `chat.submit`. The service saves the input and queues the turn ID in one transaction. The browser receives the conversation and turn IDs and connects to `/ws/chat/{turn_id}`. The worker calls `chat.run_turn`, which currently constructs `LitigantAssistant` and resolves the site model. A new surface also needs an execution path that selects its agent from the saved thread type.
 
-A surface module fills in those blanks and adds the HTTP concerns (method
-decorators, rate limits) plus any surface-specific endpoints.
-[`views/assistant.py`](../../litigant_portal/app/views/assistant.py) is the live
-example — it binds `LitigantAssistant` and adds the upload endpoints:
-
-```python
-# litigant_portal/app/views/assistant.py
-from litigant_portal.agents.assistant import LitigantAssistant
-from litigant_portal.app.models.chat_engine import USER_CHAT_THREAD_TYPE
-
-
-@require_POST
-@ratelimit(key="ip", rate="20/m", method="POST", block=True)
-def stream(request: HttpRequest):
-    return chat_engine.stream(
-        request,
-        agent_class=LitigantAssistant,
-        thread_type=USER_CHAT_THREAD_TYPE,
-    )
-
-
-@require_GET
-@ratelimit(key="ip", rate="60/m", method="GET", block=True)
-def thread_list(request: HttpRequest) -> JsonResponse:
-    return chat_engine.thread_list(request, thread_type=USER_CHAT_THREAD_TYPE)
-```
-
-Mount the surface under its own URL namespace in `urls.py`:
-
-```python
-path(
-    "api/agents/assistant/",
-    include(
-        (assistant_patterns, "litigant_portal.app"), namespace="assistant"
-    ),
-)
-```
-
-So a new agent surface is one view module of thin wrappers plus one URL
-include — no engine or generic-view edits.
+See the [turn API and lifecycle](../../litigant_portal/workers/README.md#turn-api) for the submission fields, Stop and recovery.
 
 ---
 
@@ -357,11 +313,7 @@ You won't edit this, but it helps to know the contract.
   content, accumulates any tool calls, persists the assistant message, runs each
   tool, persists each tool result, and repeats until the model stops calling
   tools (bounded by `MAX_STEPS`).
-- **It streams SSE events** the frontend already knows how to render:
-  `thread`, `content_delta`, `tool_call`, `tool_response`, `state`, `done`,
-  `error`. The `tool_call`/`tool_response` events carry a render directive —
-  `render_mode` (`default` | `custom` | `skip`) plus `render_html` for custom
-  templates — so **new tools render with zero new frontend code**.
+- **The WebSocket carries JSON events.** The worker sends `content_delta`, `tool_call`, `tool_response` and `state` during a turn. Tool events specify `render_mode` (`custom` or `skip`) and include `render_html` for custom templates. A successful turn ends with `done` after commit. A stopped turn sends `stopped` before `done`. A failed turn can send `error` or close early.
 - **State is pushed to the browser** via the `state` event after any step that
   ran tools, and returned on reload — which is how the artifact sidebar stays in
   sync.
@@ -396,7 +348,7 @@ projection with two flags (`exclude_hidden`, `exclude_meta`):
 | Projection              | Call                                        | Used for                                     |
 | ----------------------- | ------------------------------------------- | -------------------------------------------- |
 | Accounting (everything) | `chat_message_list(thread=…)`               | `chat_thread_usage` token/cost totals        |
-| LLM history             | `…(exclude_meta=True)`                      | what `chat_stream` feeds to litellm          |
+| LLM history             | `…(exclude_meta=True)`                      | history for the agent loop                   |
 | Render view             | `…(exclude_hidden=True, exclude_meta=True)` | `chat_thread_render_items`, sidebar snippets |
 
 ### Hidden messages
@@ -485,12 +437,5 @@ engine already uses for tool data and hidden messages.
    state through the thread.
 5. (Optional) Add `templates/tools/*.html` for custom call/result cards;
    without them the tool runs with nothing shown.
-6. Subclass `Agent`, set `completion_args`, `state_schema`, and `tools`
-   (each imported by its module path under `tools/`); export the agent from
-   `agents/__init__.py`.
-7. Give it a surface: a view module that binds the generic `views/chat_engine.py`
-   views with your `agent_class` and a unique `thread_type` (see
-   `views/assistant.py`), mounted under `api/agents/<name>/` in `urls.py`.
-
-No engine edits. No frontend edits (unless you _want_ custom cards). That's the
-point.
+6. Subclass `Agent`, set `completion_args`, `state_schema` and `tools`, and import the agent directly from its module.
+7. For a new chat surface, bind the thread views to its thread type and wire that type to the correct agent in the chat service.

@@ -336,7 +336,6 @@ The reproduction fixes the first turn at **November 23, 2026, 02:30 UTC**, suppl
 
 ```bash
 docker compose exec -T django manage shell <<'PY'
-import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -348,7 +347,7 @@ from django.test import override_settings
 from litigant_portal.agents.assistant import LitigantAssistant
 from litigant_portal.app.models import ChatThread, UserIdentity
 from litigant_portal.app.selectors.site import site_get
-from litigant_portal.app.services.chat_engine import chat_stream
+from litigant_portal.app.services import chat
 
 session_key = uuid4().hex
 start = datetime(2026, 11, 23, 2, 30, tzinfo=UTC)
@@ -376,7 +375,6 @@ with override_settings(
     site = site_get()
     print("Assistant setting:", site.assistant_model or "site default")
     print("Runtime judge:", site.judge_model or "disabled")
-    responses = []
     try:
         with transaction.atomic():
             identity = UserIdentity.objects.create(session_key=session_key)
@@ -387,7 +385,7 @@ with override_settings(
                 turn_time = start + timedelta(seconds=30 * index)
                 print(f"\nTurn {index + 1}, user: {message}", flush=True)
                 with patch("django.utils.timezone.now", return_value=turn_time):
-                    response = chat_stream(
+                    events = chat.run(
                         identity=identity,
                         message=message,
                         agent_class=LitigantAssistant,
@@ -395,12 +393,8 @@ with override_settings(
                         thread_id=str(thread.id),
                         client_timezone=ZoneInfo("America/New_York"),
                     )
-                    responses.append(response)
                     done = False
-                    for frame in response.streaming_content:
-                        event = json.loads(
-                            frame.decode().removeprefix("data: ")
-                        )
+                    for event in events:
                         if event["type"] == "content_delta":
                             print(event["content"], end="", flush=True)
                         elif event["type"] == "error":
@@ -425,9 +419,6 @@ with override_settings(
                 ))
             transaction.set_rollback(True)
     finally:
-        # Response cleanup signals must run after leaving the transaction.
-        for response in responses:
-            response.close()
         if UserIdentity.objects.filter(session_key=session_key).exists():
             raise RuntimeError("Temporary identity was not removed.")
         print("Temporary identity removed; database writes rolled back.")

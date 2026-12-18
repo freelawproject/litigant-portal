@@ -41,7 +41,6 @@ from litigant_portal.workers.types import (
     ChatTurnStatus,
     ContentDeltaEventType,
     FinishTurn,
-    ThreadEventType,
 )
 
 
@@ -253,11 +252,10 @@ def run(
     thread_id: str | None = None,
     attachment_ids: list[str] | None = None,
     client_timezone: ZoneInfo | None = None,
-    client_timezone_invalid: bool = False,
     intent: Literal["message", "open"] = "message",
 ) -> Iterator[ChatEventType]:
     """
-    Run inline for evaluations and the existing streaming view.
+    Run the agent inline for evaluations.
     Resolve the model before creating a thread or returning the stream.
     """
     if intent not in {"message", "open"} or (
@@ -287,13 +285,10 @@ def run(
         )
 
     def events() -> Iterator[ChatEventType]:
-        initial: ThreadEventType = {
+        yield {
             "type": "thread",
             "thread_id": str(thread.id),
         }
-        if client_timezone_invalid:
-            initial["client_timezone_invalid"] = True
-        yield initial
         try:
             yield from _execute(
                 thread=thread,

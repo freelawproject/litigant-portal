@@ -49,7 +49,6 @@ class ChatFlow:
 class ThreadEventType(TypedDict):
     type: Literal["thread"]
     thread_id: str
-    client_timezone_invalid: NotRequired[bool]
 
 
 class StateEventType(TypedDict):

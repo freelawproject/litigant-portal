@@ -2,14 +2,13 @@ import hashlib
 import json
 from collections.abc import Callable
 from datetime import UTC
-from typing import Any, Literal, cast
+from typing import Any, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import litellm
 from django.conf import settings
 from django.db import transaction
-from django.http import StreamingHttpResponse
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
@@ -264,11 +263,6 @@ def chat_thread_generate_description(
         thread.description = description
         thread.save(update_fields=["description", "updated_at"])
     return description
-
-
-def _sse(payload: object) -> str:
-    """Serialize a payload as a single SSE ``data:`` frame."""
-    return f"data: {json.dumps(payload)}\n\n"
 
 
 def _to_llm_message(msg: dict[str, Any]) -> dict[str, Any]:
@@ -624,39 +618,3 @@ def turn_time(
             else None
         ),
     )
-
-
-def chat_stream(
-    *,
-    identity: UserIdentity,
-    message: str,
-    agent_class: type[Agent],
-    thread_type: str,
-    model: str | None = None,
-    thread_id: str | None = None,
-    attachment_ids: list[str] | None = None,
-    client_timezone: ZoneInfo | None = None,
-    client_timezone_invalid: bool = False,
-    intent: Literal["message", "open"] = "message",
-) -> StreamingHttpResponse:
-    """Stream an agent's reply for ``message``, running the tool loop."""
-    from litigant_portal.app.services import chat
-
-    events = chat.run(
-        identity=identity,
-        message=message,
-        agent_class=agent_class,
-        thread_type=thread_type,
-        model=model,
-        thread_id=thread_id,
-        attachment_ids=attachment_ids,
-        client_timezone=client_timezone,
-        client_timezone_invalid=client_timezone_invalid,
-        intent=intent,
-    )
-    response = StreamingHttpResponse(
-        (_sse(event) for event in events), content_type="text/event-stream"
-    )
-    response["Cache-Control"] = "no-cache"
-    response["X-Accel-Buffering"] = "no"
-    return response

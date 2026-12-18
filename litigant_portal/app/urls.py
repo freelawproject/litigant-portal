@@ -101,7 +101,6 @@ app_patterns = [
 ]
 
 assistant_patterns = [
-    path("stream/", assistant.stream, name="stream"),
     path("turns/", assistant.turn_submit, name="turn_submit"),
     path("turns/<uuid:turn_id>/", assistant.turn_status, name="turn_status"),
     path("turns/<uuid:turn_id>/stop/", assistant.turn_stop, name="turn_stop"),
