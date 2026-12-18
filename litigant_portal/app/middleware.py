@@ -27,7 +27,10 @@ from django.utils.translation import gettext_noop
 from django_ratelimit.core import is_ratelimited
 
 from litigant_portal.app.models import UserIdentity
-from litigant_portal.app.services.user import user_identity_ensure
+from litigant_portal.app.services.user import (
+    user_identity_anonymous_ensure,
+    user_identity_ensure,
+)
 from litigant_portal.app.services.utils import is_pool_timeout
 from litigant_portal.app.session import (
     ANONYMOUS_SESSION_KEY,
@@ -316,10 +319,9 @@ def resolve_identity(request) -> UserIdentity:
         return user_identity_ensure(user=request.user)
     if not request.session.session_key:
         request.session.create()
-    identity, _ = UserIdentity.objects.get_or_create(
-        user=None, session_key=request.session.session_key
+    return user_identity_anonymous_ensure(
+        session_key=request.session.session_key
     )
-    return identity
 
 
 class IdentityRequest(HttpRequest):

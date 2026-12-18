@@ -1,7 +1,7 @@
 import json
 import re
 
-from django.db.models import Exists, OuterRef, QuerySet, Subquery, Sum
+from django.db.models import Exists, F, OuterRef, Q, QuerySet, Subquery, Sum
 from django.db.models.fields.json import KT
 
 from litigant_portal.app.models import ChatMessage, ChatThread, UserIdentity
@@ -16,7 +16,7 @@ def chat_thread_list(
     """
     visible = ChatMessage.objects.filter(
         thread=OuterRef("pk"), hidden=False, meta=False
-    ).order_by("-created_at")
+    ).order_by(F("turn__sequence").desc(nulls_last=True), "-created_at")
     snippet_source = visible.filter(
         data__role__in=["user", "assistant"]
     ).exclude(data__content="")
@@ -54,13 +54,22 @@ def chat_thread_identity_get(*, thread_id) -> UserIdentity:
 def chat_message_list(
     *,
     thread: ChatThread,
+    through_sequence: int | None = None,
     exclude_hidden: bool = False,
     exclude_meta: bool = False,
 ) -> QuerySet[ChatMessage]:
     """A thread's messages, oldest first. The unfiltered default is the
     accounting view (usage sums everything); exclude_meta gives the LLM
     history; exclude_hidden + exclude_meta gives the frontend render view."""
-    messages = thread.messages.order_by("created_at")
+    # A second input can arrive before the first reply. Keep legacy
+    # messages first and each turn's input, tools and reply together.
+    messages = ChatMessage.objects.filter(thread=thread).order_by(
+        F("turn__sequence").asc(nulls_first=True), "created_at"
+    )
+    if through_sequence is not None:
+        messages = messages.filter(
+            Q(turn__isnull=True) | Q(turn__sequence__lte=through_sequence)
+        )
     if exclude_hidden:
         messages = messages.filter(hidden=False)
     if exclude_meta:

@@ -1,9 +1,24 @@
+from collections.abc import Callable
+from functools import wraps
+from typing import Literal
 from uuid import UUID
 
-from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBase,
+    JsonResponse,
+)
 from django.shortcuts import render
+from django.utils.translation import get_language
 from django.utils.translation import gettext as _
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import (
+    require_GET,
+    require_http_methods,
+    require_POST,
+)
 from django_ratelimit.decorators import ratelimit
 
 from litigant_portal.agents.assistant import LitigantAssistant
@@ -13,12 +28,14 @@ from litigant_portal.app.models import ChatThread, UserUpload
 from litigant_portal.app.models.chat_engine import USER_CHAT_THREAD_TYPE
 from litigant_portal.app.selectors.chat_engine import chat_thread_get
 from litigant_portal.app.selectors.upload import user_upload_list
+from litigant_portal.app.services import chat
 from litigant_portal.app.services.upload import (
     UploadValidationError,
     user_upload_create,
     user_upload_delete,
     user_upload_serialize,
 )
+from litigant_portal.app.session import not_activity
 from litigant_portal.app.views import chat_engine
 from litigant_portal.app.views.utils import briefcase_answers, has_identity
 
@@ -33,6 +50,64 @@ def stream(request: HttpRequest):
         agent_class=LitigantAssistant,
         thread_type=USER_CHAT_THREAD_TYPE,
     )
+
+
+def _turn_endpoint[**P](
+    method: Literal["GET", "POST"], *, rate: str
+) -> Callable[[Callable[P, JsonResponse]], Callable[P, HttpResponseBase]]:
+    def decorate(
+        view: Callable[P, JsonResponse],
+    ) -> Callable[P, HttpResponseBase]:
+        @wraps(view)
+        def respond(*args: P.args, **kwargs: P.kwargs) -> JsonResponse:
+            try:
+                return view(*args, **kwargs)
+            except chat.InvalidInput as error:
+                return JsonResponse({"error": str(error)}, status=400)
+            except chat.NotFound as error:
+                return JsonResponse({"error": str(error)}, status=404)
+            except chat.Conflict as error:
+                return JsonResponse({"error": str(error)}, status=409)
+            except chat.Unavailable:
+                return JsonResponse(
+                    {"error": _("The assistant is temporarily unavailable.")},
+                    status=503,
+                )
+
+        limited: Callable[P, JsonResponse] = ratelimit(
+            key="ip", rate=rate, method=method, block=True
+        )(respond)
+        return require_http_methods([method])(limited)
+
+    return decorate
+
+
+@_turn_endpoint("POST", rate="20/m")
+def turn_submit(request: IdentityRequest) -> JsonResponse:
+    result = chat.submit(
+        identity=request.identity,
+        fields=request.POST,
+        language=get_language(),
+    )
+    return JsonResponse(result, status=202)
+
+
+@not_activity
+@never_cache
+@_turn_endpoint("GET", rate="60/m")
+def turn_status(request: IdentityRequest, turn_id: UUID) -> JsonResponse:
+    if not has_identity(request):
+        raise chat.NotFound(_("Turn not found"))
+    return JsonResponse(
+        chat.status(identity=request.identity, turn_id=turn_id)
+    )
+
+
+@_turn_endpoint("POST", rate="30/m")
+def turn_stop(request: IdentityRequest, turn_id: UUID) -> JsonResponse:
+    if not has_identity(request):
+        raise chat.NotFound(_("Turn not found"))
+    return JsonResponse(chat.stop(identity=request.identity, turn_id=turn_id))
 
 
 @require_GET

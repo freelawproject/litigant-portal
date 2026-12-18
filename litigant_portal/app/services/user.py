@@ -4,6 +4,8 @@ from allauth.account.forms import ResetPasswordForm
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
 from django.contrib.auth.models import Group, User
+from django.contrib.sessions.exceptions import SessionInterrupted
+from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import QuerySet
@@ -106,6 +108,29 @@ def user_delete(*, user: User) -> None:
     included. Permanent."""
     user_identities_delete(identities=UserIdentity.objects.filter(user=user))
     user.delete()
+
+
+def user_identity_anonymous_ensure(*, session_key: str) -> UserIdentity:
+    """
+    Return the session's anonymous identity, creating it if needed.
+
+    Raise SessionInterrupted if the session no longer exists when we
+    try to create the identity.
+    """
+    identity = user_identity_anonymous_find(session_key=session_key)
+    if identity is not None:
+        return identity
+
+    # Lock the session row so two simultaneous requests can't create
+    # separate identities for the same session.
+    with transaction.atomic():
+        session = Session.objects.select_for_update().filter(pk=session_key)
+        if not session.exists():
+            raise SessionInterrupted
+        identity, _ = UserIdentity.objects.get_or_create(
+            user=None, session_key=session_key
+        )
+        return identity
 
 
 def user_identity_ensure(*, user) -> UserIdentity:

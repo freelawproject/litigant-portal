@@ -15,8 +15,8 @@ from websockets.asyncio.client import ClientConnection, connect, unix_connect
 from websockets.exceptions import WebSocketException
 
 from litigant_portal.app.chat_socket import socket_identity
-from litigant_portal.app.models.chat_engine import USER_CHAT_THREAD_TYPE
 from litigant_portal.lp_logger import lp_logger
+from litigant_portal.workers import services
 from litigant_portal.workers.models import ChatTurn
 from litigant_portal.workers.runtime import socket_path, worker_host
 from litigant_portal.workers.types import ChatTurnStatus
@@ -26,17 +26,16 @@ HOP_TIMEOUT = 5
 
 
 @sync_to_async(thread_sensitive=False)
-def _authorized_turn(scope: WebSocketScope, turn_id: UUID) -> ChatTurn | None:
+def _authorized_turn(
+    scope: WebSocketScope, turn_id: UUID, *, stop: bool = False
+) -> ChatTurn | None:
     try:
         identity = socket_identity(scope)
         if identity is None:
             return None
-        return ChatTurn.objects.filter(
-            pk=turn_id,
-            thread__identity=identity,
-            thread__thread_type=USER_CHAT_THREAD_TYPE,
-            status__in=[ChatTurnStatus.QUEUED, ChatTurnStatus.RUNNING],
-        ).first()
+        if stop:
+            return services.stop(identity_id=identity.pk, turn_id=turn_id)
+        return services.status(identity_id=identity.pk, turn_id=turn_id)
     finally:
         # No Django request_finished signal on this path.
         connections.close_all()
@@ -135,7 +134,10 @@ async def chat_socket(
             )
         else:
             turn = await _authorized_turn(scope, turn_id)
-            if turn is None:
+            if turn is None or turn.status not in (
+                ChatTurnStatus.QUEUED,
+                ChatTurnStatus.RUNNING,
+            ):
                 return
 
         await send(
@@ -143,17 +145,29 @@ async def chat_socket(
         )
         if turn is not None:
             # Check quickly for an idle worker, then back off while queued.
-            # Recheck ownership before attaching. No DB reads during relay.
             delay = 0.1
             while turn.status == ChatTurnStatus.QUEUED:
                 try:
-                    await asyncio.wait_for(receive(), delay)
-                    return
+                    event = await asyncio.wait_for(receive(), delay)
                 except TimeoutError:
                     delay = min(1, delay * 2)
-                turn = await _authorized_turn(scope, turn_id)
-                if turn is None:
+                    turn = await _authorized_turn(scope, turn_id)
+                    if turn is None:
+                        return
+                    continue
+                # Before attachment there is no upstream socket for Stop.
+                if (
+                    event["type"] != "websocket.receive"
+                    or event["text"] != "stop"
+                ):
                     return
+                stopped = await _authorized_turn(scope, turn_id, stop=True)
+                if stopped is not None:
+                    code = 1000
+                return
+            if turn.status != ChatTurnStatus.RUNNING:
+                code = 1000
+                return
             if turn.worker_id is None:
                 return
             host, worker_id = turn.worker_host, turn.worker_id
@@ -161,8 +175,10 @@ async def chat_socket(
         async with _upstream(turn_id, host, worker_id) as upstream:
             await _relay(upstream, receive, send)
             code = 1000
-    except (BadSignature, DisallowedHost, ValueError):
+    except (BadSignature, DisallowedHost, ValueError, ChatTurn.DoesNotExist):
         pass
+    except (services.StopConflict, services.QueueUnavailable):
+        code = 1011
     except (OSError, DatabaseError, WebSocketException) as error:
         code = 1011
         lp_logger(type=error, msg="Chat stream unavailable")

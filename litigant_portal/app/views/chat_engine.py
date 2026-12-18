@@ -13,6 +13,7 @@ from litigant_portal.app.selectors.chat_engine import (
     chat_thread_usage,
 )
 from litigant_portal.app.selectors.upload import user_upload_list
+from litigant_portal.app.services import chat
 from litigant_portal.app.services.chat_engine import (
     chat_stream,
     chat_thread_delete,
@@ -128,6 +129,7 @@ def message_list(
         {
             "id": str(thread.id),
             "description": thread.description,
+            "outstanding_turns": chat.outstanding(thread=thread),
             "items": chat_thread_render_items(
                 thread=thread, agent_class=agent_class
             ),
