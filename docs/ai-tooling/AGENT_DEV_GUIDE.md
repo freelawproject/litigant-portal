@@ -1,9 +1,10 @@
 # Agent Developer Guide
 
-This portal runs on a **general-purpose chat engine**. The engine knows how to
-stream a conversation, call tools in a loop, persist history, and push render
-data to the browser. It knows _nothing_ about legal triage or
-any specific behavior.
+The [agent loop](../../litigant_portal/agents/engine.py) calls the model,
+runs tools and reviews answers. The [chat service](../../litigant_portal/app/services/chat.py)
+prepares the agent, supplies conversation history and saves completed messages.
+[Workers](../../litigant_portal/workers/README.md) run queued turns and deliver
+the chat stream. Evaluations call the same service inline.
 
 Everything domain-specific lives in an **agent**: a small bundle of config,
 a state schema, a system-prompt function, and some tools (plus, optionally, the
@@ -14,7 +15,7 @@ frontend templates those tools render with). You build new behavior by
 > agent is the script and the cast. You can write an entirely new play — new
 > agent, new tools, new on-screen components — without ever touching the stage.
 
-| The engine owns (don't touch)                | An agent author provides                |
+| The portal provides                          | An agent author provides                |
 | -------------------------------------------- | --------------------------------------- |
 | The streaming loop & tool-calling loop       | `completion_args` (the LLM config)      |
 | Persisting messages & projecting history     | `state_schema` (a Pydantic model)       |
@@ -23,7 +24,7 @@ frontend templates those tools render with). You build new behavior by
 | Reloading a thread for the frontend          | tool templates under `templates/tools/` |
 | Calling the per-message lifecycle hook       | `prepare_thread(thread_id)` (optional)  |
 
-Engine code: [`services/chat_engine.py`](../../litigant_portal/app/services/chat_engine.py) ·
+Chat helpers: [`services/chat_engine.py`](../../litigant_portal/app/services/chat_engine.py) ·
 Abstraction: [`agents/base.py`](../../litigant_portal/agents/base.py) ·
 Active agent: [`agents/assistant.py`](../../litigant_portal/agents/assistant.py) ·
 Tools: [`agents/tools/`](../../litigant_portal/agents/tools/) ·
@@ -70,7 +71,7 @@ Read it as a loop:
 
 ## Optional answer review
 
-Set **Judge model** in admin Settings to enable answer review; leave it disabled to retain token streaming. The engine reads `site_get().judge_model` directly. It buffers each generation, releases tool-bearing prose before dispatching tools, and sends final candidates to `agents/judge.py`. That module adapts the prototype verdict contract: schema-in-prompt JSON, validated with Pydantic, without a provider-specific structured-output mode.
+Set **Judge model** in admin Settings to enable answer review. Leave it disabled to retain token streaming. The chat service reads `site_get().judge_model` when the turn starts. With review enabled, the engine buffers each generation, releases tool-bearing prose before dispatching tools and sends final candidates to `agents/judge.py`. The judge requests JSON in the prompt and validates the verdict with Pydantic.
 
 Judge requests contain text only: the candidate answer, textual conversation and tool results, and saved state. Native image/file blocks from every turn are replaced with an exclusion marker; attachment bytes and native file references are never forwarded to the judge. The original conversation is unchanged. The judge cannot inspect excluded attachments; it can use attachment information already represented in the supplied text.
 
@@ -99,7 +100,7 @@ completion_args = {"max_tokens": 1000}
 ```
 
 These are spread into `litellm.completion(...)`. **Don't put `model` here** — you'll get an error if you try.
-The engine resolves the site's assistant preference through `site_get_model_target`, returning a concrete route from the families curated in `agents/bedrock.py`. Setting `model` in `completion_args` raises. The HTTP wrapper uses site defaults; direct service callers such as evaluations may pass a model string to `chat_stream` for a strict override. The engine adds no default chat token limit, so an agent's explicit limit is preserved and an omitted limit uses provider behavior.
+The chat service resolves the site's assistant preference through `site_get_model_target`, returning a concrete route from the families curated in `agents/bedrock.py`. Setting `model` in `completion_args` raises. Queued turns use site defaults. Evaluations can pass a model string to `chat.run` for a strict override. The engine adds no default chat token limit, so an agent's explicit limit is preserved and an omitted limit uses provider behavior.
 
 Unset assistant/fast roles use the first available Balanced/Economy model, currently GPT Terra/GPT Luna instead of the previous GPT Luna/Claude Haiku defaults. An unset assistant can fall back from Balanced to Economy; the fast role stays in Economy. Judging remains disabled until selected. Admin labels include the resolved release: family selections can advance when discovery refreshes and can differ across accounts. `AWS_REGION` is optional and defaults to `us-east-1`, while `BEDROCK_ALLOWED_GEOGRAPHY` is optional and defaults to `US`.
 
@@ -192,9 +193,9 @@ For an unusable supplied timezone, the view passes `client_timezone_invalid=True
 
 ### Optional: the per-message hook — `prepare_thread(thread_id)`
 
-The engine calls `prepare_thread(thread_id=...)` **once per turn, including openings**,
-after the thread is resolved and before the message is stored or the first
-model call is made. The default is a no-op. Override it to reconcile state
+The chat service calls `prepare_thread(thread_id=...)` **once per turn, including openings**,
+before building the first prompt. A queued message is already stored at
+that point. The default is a no-op. Override it to reconcile state
 against the current world before the turn starts — e.g. the litigant
 assistant clears its `active_topic_flow` when the flow it names has been
 renamed, disabled, or deleted. This is the place for state writes with a

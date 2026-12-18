@@ -11,6 +11,7 @@ from django.core.management.base import (
 from procrastinate.contrib.django import app
 from procrastinate.contrib.django.django_connector import DjangoConnector
 
+from litigant_portal.app.services import chat
 from litigant_portal.lp_logger import EVENTS, lp_logger
 from litigant_portal.workers.runtime import ChatRuntime
 
@@ -65,4 +66,4 @@ class Command(BaseCommand):
                 raise CommandError("Chat worker failed") from None
 
     async def _run(self, concurrency: int) -> None:
-        await ChatRuntime().run(concurrency)
+        await ChatRuntime(chat.run_turn).run(concurrency)

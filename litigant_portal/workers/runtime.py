@@ -8,16 +8,28 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+from asgiref.sync import sync_to_async
+from django.db import connections
+from django.utils import timezone
 from procrastinate.contrib.django import app
+from procrastinate.exceptions import ProcrastinateException
+from procrastinate.jobs import Status
 from websockets.asyncio.server import ServerConnection, unix_serve
 from websockets.exceptions import ConnectionClosed
 
 from litigant_portal.lp_logger import EVENTS, lp_logger
-from litigant_portal.workers.types import ChatEventType, ChatFlow
+from litigant_portal.workers.models import ChatTurn
+from litigant_portal.workers.types import (
+    ChatEventType,
+    ChatFlow,
+    ChatTurnStatus,
+    RunTurn,
+)
 
 # The proxy checks for a route while the turn is queued. Don't keep a
 # worker thread waiting indefinitely if the browser has already gone away.
 ATTACH_SECONDS = 2
+RECOVERY_INTERVAL_SECONDS = 30
 SOCKET_DIR = Path.home() / ".lp-chat"
 
 
@@ -30,13 +42,85 @@ def socket_path(worker_id: UUID) -> Path:
     return SOCKET_DIR / f"{worker_id}.sock"
 
 
+@sync_to_async(thread_sensitive=False)
+def _reconcile(job_id: int) -> Status:
+    try:
+        turns = ChatTurn.objects.filter(job_id=job_id)
+        turns.filter(
+            status__in=[
+                ChatTurnStatus.QUEUED,
+                ChatTurnStatus.RUNNING,
+                ChatTurnStatus.STOPPING,
+            ]
+        ).update(
+            status=ChatTurnStatus.INTERRUPTED,
+            worker_id=None,
+            worker_host="",
+            updated_at=timezone.now(),
+        )
+        # The process can die after the reply commits and before the
+        # queue acknowledges the job. Never repeat the model or tools.
+        status = turns.values_list("status", flat=True).first()
+        if status == ChatTurnStatus.COMPLETED:
+            return Status.SUCCEEDED
+        if status == ChatTurnStatus.STOPPED:
+            return Status.ABORTED
+        return Status.FAILED
+    finally:
+        connections.close_all()
+
+
+async def _recover_job(job_id: int) -> None:
+    # Resolve the turn before releasing its place in the conversation.
+    status = await _reconcile(job_id)
+    try:
+        await app.job_manager.finish_job_by_id_async(
+            job_id, status, delete_job=False
+        )
+    except ProcrastinateException:
+        # Another replica may have handled the same stale job.
+        if await app.job_manager.get_job_status_async(job_id) == Status.DOING:
+            raise
+    else:
+        lp_logger(
+            source="worker",
+            type=EVENTS.warning,
+            msg="Recovered stalled chat job",
+        )
+
+
+async def _recover_stalled() -> None:
+    """
+    Check worker heartbeats regardless of how long inference takes.
+    """
+    while True:
+        try:
+            stalled = await app.job_manager.get_stalled_jobs(queue="chat")
+        except Exception as error:
+            lp_logger(source="worker", type=error, msg="Chat recovery failed")
+        else:
+            for job in stalled:
+                if job.id is None:
+                    continue
+                try:
+                    await _recover_job(job.id)
+                except Exception as error:
+                    lp_logger(
+                        source="worker",
+                        type=error,
+                        msg="Chat job recovery failed",
+                    )
+        await asyncio.sleep(RECOVERY_INTERVAL_SECONDS)
+
+
 class ChatRuntime:
     """
     One registry per process. Only the listener loop touches the registry,
     sockets and drafts. Procrastinate calls register and publish from threads.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, execute: RunTurn) -> None:
+        self.execute = execute
         self.worker_id = uuid4()
         self.loop = asyncio.get_running_loop()
         self.flows: dict[UUID, ChatFlow] = {}
@@ -130,17 +214,22 @@ class ChatRuntime:
                     self.attach, path, compression=None, close_timeout=1
                 ),
                 app.open_async(),
+                asyncio.TaskGroup() as tasks,
             ):
                 lp_logger(
                     source="worker",
                     type=EVENTS.info,
                     msg="Chat worker started",
                 )
-                await app.run_worker_async(
-                    queues=["chat"],
-                    concurrency=concurrency,
-                    additional_context={"runtime": self},
-                )
+                recovery = tasks.create_task(_recover_stalled())
+                try:
+                    await app.run_worker_async(
+                        queues=["chat"],
+                        concurrency=concurrency,
+                        additional_context={"runtime": self},
+                    )
+                finally:
+                    recovery.cancel()
         finally:
             path.unlink(missing_ok=True)
             lp_logger(

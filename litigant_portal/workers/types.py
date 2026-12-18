@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from threading import Event
 from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
@@ -10,6 +11,8 @@ from pydantic import JsonValue
 
 if TYPE_CHECKING:
     from websockets.asyncio.server import ServerConnection
+
+    from litigant_portal.workers.models import ChatTurn
 
 
 class ChatIntent(TextChoices):
@@ -106,3 +109,8 @@ type ChatEventType = (
     | ErrorEventType
     | SignalEventType
 )
+
+type FinishTurn = Callable[[ChatTurnStatus], ChatTurnStatus]
+type RunTurn = Callable[
+    [ChatTurn, Callable[[], bool], FinishTurn], Generator[ChatEventType]
+]

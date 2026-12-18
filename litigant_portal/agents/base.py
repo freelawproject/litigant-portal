@@ -115,10 +115,9 @@ class Agent:
     def prepare_thread(self, *, thread_id) -> None:
         """Reconcile thread state before a turn starts.
 
-        The engine calls this once per turn, including openings, after the
-        thread is resolved and before the message is stored or the first model call
-        is made. Override it to bring state in line with the current
-        world.
+        The chat service calls this once per turn, including openings,
+        before building the first prompt. A queued message is already
+        stored by the time its turn starts.
         """
 
     def generate_system_prompt(self, *, thread_id) -> str:

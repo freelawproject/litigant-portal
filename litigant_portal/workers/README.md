@@ -17,11 +17,13 @@ Views call the [chat service](../app/services/chat.py) to submit a message, chec
 
 Access follows `ChatThread.identity` when an anonymous visitor signs in and merges their answers. The [state module](../state/README.md) owns case facts and projection.
 
-## Worker prototype
+## Running a worker
 
 After `manage migrate`, the `web-dev` and `web-prod` entry points run Uvicorn and `manage chat_worker` as siblings. The separate commands are `web-only` and `manage chat_worker --concurrency 2`. Two slots let us observe two simultaneous turns and a third queued turn. The worker loads changes on restart.
 
-The `chat` task emits 50 numbered chunks at 100 ms intervals. The new endpoints save real inputs and turn status. The synthetic reply is discarded. Model selection, token counting and saving replies come with real chat execution. The browser still uses the existing chat engine.
+After a worker claims a turn, the chat service builds the assistant, resolves its model and loads the conversation through that turn. The [agent loop](../agents/engine.py) reads LiteLLM events, requests tools and runs any configured review. The service saves completed messages, tool results and review records. The worker sends visible events to the attached browser.
+
+Queued turns enter through `chat.run_turn`. Evaluations and the existing browser view call `chat.run` inline. They share the same agent loop. The browser still uses the SSE endpoint until the cutover.
 
 ## Turn API
 
@@ -41,6 +43,8 @@ Save the input, turn and queue job in one transaction. A retry uses the original
 
 Assign the sequence under the conversation lock. If B arrives while A runs, the input for B can be saved before the reply to A. Read messages in turn order, then by creation time within each turn. Include earlier history and the current turn only when building model context. Existing messages without a turn keep their original order.
 
-Several turns can be queued in one conversation. Only one can be running or stopping. A queued turn can stop immediately. A running turn can complete, fail, or enter stopping while the worker saves the visible partial reply. Losing the worker interrupts unfinished work.
+Several turns can be queued in one conversation. Only one can be running or stopping. A queued turn can stop immediately. The worker checks Stop between model reads and tool calls. It saves visible partial text and discards any draft awaiting review.
 
-The event loop owns the socket and draft. A disconnect detaches the browser. Explicit Stop signals the worker thread. Commit the final reply and status before sending `done`. Release the route and flow on every exit. Reconnect reads saved messages, turn status and current case facts without replaying the chat stream or repeating tools.
+The event loop owns the socket and draft. A disconnect detaches the browser. The worker commits the final reply and status together before sending `done`. If the write fails, the browser receives an error. Reconnect reads saved messages, turn status and current case facts.
+
+Every 30 seconds each worker checks Procrastinate for jobs whose worker stopped sending heartbeats. Recovery keeps committed replies and marks unfinished turns interrupted before releasing the next job in the conversation. It never repeats inference or tools. Incomplete tool requests stay in the audit export. Only calls with results appear in subsequent prompts and the conversation view.
