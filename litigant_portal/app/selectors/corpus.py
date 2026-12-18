@@ -366,6 +366,8 @@ class CourtSchema(BaseSchema):
     state: State | Literal[""] = ""
     official_url: str = ""
     official_resources_url: str = ""
+    # The court's own addition to the Terms of Use. One line per paragraph.
+    terms_addendum: str = ""
     contacts: list[ContactSchema] = []
     resources: list[ResourceSchema] = []
     branding: BrandingSchema = Field(default_factory=BrandingSchema)

@@ -53,6 +53,7 @@ def _make_corpus(
     alpha_handoff=None,
     alpha_contacts=None,
     alpha_branding=None,
+    alpha_terms_addendum=None,
 ):
     """A small valid corpus: two courts, two forms, one gated variable."""
     variables = {
@@ -123,6 +124,8 @@ def _make_corpus(
     }
     if alpha_branding is not None:
         courts["alpha"]["branding"] = alpha_branding
+    if alpha_terms_addendum is not None:
+        courts["alpha"]["terms_addendum"] = alpha_terms_addendum
     topics = {("alpha", "pets"): {"title": "Pets"}}
     flows = {
         ("alpha", "pets", "standard"): {
@@ -339,6 +342,23 @@ class CourtScopingTests(CorpusSyncTests):
             set(Topic.objects.values_list("slug", flat=True)), {"pets"}
         )
         self.assertEqual(Site.objects.get().court_name, "Alpha District Court")
+
+    def test_court_terms_addendum_is_stored_on_the_site(self):
+        self._sync(
+            _make_corpus(alpha_terms_addendum="Alpha local rules apply."),
+            court="alpha",
+        )
+        self.assertEqual(
+            Site.objects.get().terms_addendum, "Alpha local rules apply."
+        )
+
+    def test_dropping_the_terms_addendum_from_the_court_clears_it(self):
+        self._sync(
+            _make_corpus(alpha_terms_addendum="Alpha local rules apply."),
+            court="alpha",
+        )
+        self._sync(_make_corpus(), court="alpha")
+        self.assertEqual(Site.objects.get().terms_addendum, "")
 
     def test_court_unset_imports_everything_but_the_site(self):
         court_name = Site.objects.get().court_name
@@ -733,6 +753,7 @@ class CourtSwitchTests(CorpusSyncTests):
             state="AZ",
             official_url="https://alpha.test",
             official_resources_url="https://alpha.test/help",
+            terms_addendum="Alpha local rules apply.",
         )
         self._switch(corpus, court=None)
         site = Site.objects.get()
@@ -747,6 +768,7 @@ class CourtSwitchTests(CorpusSyncTests):
             "official_url",
             "official_resources_url",
             "branding_name",
+            "terms_addendum",
         ):
             self.assertEqual(getattr(site, field), "", field)
         self.assertFalse(site.logo)

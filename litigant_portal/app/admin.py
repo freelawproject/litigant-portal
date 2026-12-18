@@ -24,6 +24,7 @@ from .selectors.chat_engine import (
 class UserProfileAdmin(admin.ModelAdmin):
     list_display = ["user", "name", "state", "county", "created_at"]
     search_fields = ["user__email", "name", "county"]
+    readonly_fields = ["terms_accepted_at", "terms_version"]
 
 
 @admin.register(UserIdentity)
