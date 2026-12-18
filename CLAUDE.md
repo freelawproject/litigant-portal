@@ -51,7 +51,7 @@ make docker-up-build        # Rebuild the image, then start — after a dependen
 
 **`make docker-down` does not rebuild.** It stops containers; the next `make docker` reuses the same image. When `uv.lock` or `pyproject.toml` has moved (a pull, a branch switch), use `make docker-up-build` — the Dockerfile installs dependencies in an early layer keyed on those two files, so nothing picks up a lockfile change without it. Symptom of skipping it is the same `ModuleNotFoundError` the stale tox env gives. `make docker-clean` is **not** the fix — it drops volumes and takes the Postgres data with them.
 
-**Dev URL:** `http://localhost` (or `http://portal.localhost`). Caddy runs on port 80 — **not** `:8000`. The `:8000` is the container-internal gunicorn/runserver port that Caddy proxies to (see `docker/caddy/Caddyfile`).
+**Dev URL:** `http://localhost` (or `http://portal.localhost`). Caddy listens on port 80 and proxies requests to the Django container on port 8000 (see `docker/caddy/Caddyfile`).
 
 ### Testing & Linting
 

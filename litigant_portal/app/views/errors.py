@@ -1,18 +1,41 @@
 import logging
+import sys
 
 from django.conf import settings
 from django.contrib.auth.decorators import permission_required
-from django.http import HttpResponse, HttpResponseServerError
+from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.template.loader import render_to_string
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET
 
+from litigant_portal.app.services.utils import is_pool_timeout
+
 logger = logging.getLogger(__name__)
 
 
-def server_error(request):
-    """The 500 page. It runs after something already failed, so it reads
-    only the request and settings, never the database."""
+def server_error(request: HttpRequest) -> HttpResponse:
+    # Django calls handler500 without an exception argument for failures
+    # outside the view, including errors while rendering a 404.
+    if is_pool_timeout(sys.exception()):
+        return service_unavailable(request)
+    return _error_page(request, status=500)
+
+
+def service_unavailable(request: HttpRequest) -> HttpResponse:
+    if request.path_info.startswith("/api/"):
+        return JsonResponse(
+            {
+                "error": _(
+                    "Sorry, there is a problem with this site. Try again later."
+                )
+            },
+            status=503,
+        )
+    return _error_page(request, status=503)
+
+
+def _error_page(request: HttpRequest, *, status: int) -> HttpResponse:
+    """Use only the request and settings, never the database."""
     timeout = settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS
     # Retrying a form post as a link would send a GET the view may refuse.
     retry_url = ""
@@ -23,17 +46,20 @@ def server_error(request):
         html = render_to_string(
             "500.html",
             {
+                "status_code": status,
                 "retry_url": retry_url,
                 "timeout_minutes": timeout // 60,
             },
         )
     except Exception:
-        logger.exception("The 500 page failed to render")
+        logger.exception("The error page failed to render")
         text = _("Sorry, there is a problem with this site. Try again later.")
         return HttpResponse(
-            text + "\n", status=500, content_type="text/plain; charset=utf-8"
+            text + "\n",
+            status=status,
+            content_type="text/plain; charset=utf-8",
         )
-    return HttpResponseServerError(html)
+    return HttpResponse(html, status=status)
 
 
 class SentryTestError(Exception):
@@ -42,6 +68,6 @@ class SentryTestError(Exception):
 
 @require_GET
 @permission_required("app.manage_site", raise_exception=True)
-def sentry_fail(request):
+def sentry_fail(request: HttpRequest) -> HttpResponse:
     """Fail on purpose, so staff can check that errors reach Sentry."""
     raise SentryTestError
