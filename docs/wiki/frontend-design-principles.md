@@ -42,7 +42,10 @@ Three tools a component framework hands you, that we build or replace by hand.
 
 **The workbench.** `/style-guide/` stands in for Storybook. The difference that matters is coupling: a Storybook story lives next to its component, so a deleted or broken one shows up as a build failure. Ours is a page someone remembers to update.
 
-**The formatter.** There is no Cotton-aware formatter. djlint's mangled template tags inside HTML attributes, so it runs lint-only and the conventions are manual (see the `django-templates` skill). `prettier-plugin-django-cotton` is the replacement, in progress, and this repo is its home. (#204, #215)
+**The formatter.** djlint's formatter mangled template tags inside HTML attributes, so djlint runs lint-only. A Cotton-aware Prettier plugin exists ([prettier-plugin-django-cotton](https://github.com/mitch-mitchel/prettier-plugin-django-cotton)), but LP's pre-commit doesn't run it on templates yet (#848), and FLP's front-end team is still agreeing on its rules. Until then, match the surrounding templates. Two conventions aren't style, they change the output:
+
+- **Template tags inside an HTML attribute stay on one line.** A line break inside `class="{% block x %}…{% endblock x %}"` renders as literal whitespace in the attribute.
+- **No `{% trans %}` inside a Cotton prop.** Its quotes break the attribute (djlint T002). Translate into a variable first, `{% trans "Check your email" as heading %}`, then pass `heading="{{ heading }}"`.
 
 **Accessibility tooling.** Storybook has a11y addons; we audit instead. Our floor is enforced in the primitives and checked by review and audit passes, not by a tool watching every render. (See [WCAG strategy](wcag-strategy.md).)
 
@@ -66,7 +69,7 @@ Enough to settle the recurring questions without a meeting.
 
 **Deleting a component means deleting its style-guide entry.** Same commit, along with every reference to it. A dangling `<c-...>` reference is a runtime error on whatever page renders it, and it will not surface until someone opens that page.
 
-**Alpine is reactivity, not rendering.** Structure and content are Django and Cotton's job; Alpine toggles, binds, and transitions. The CSP-build constraints that follow from this are in `CLAUDE.md`.
+**Alpine is reactivity, not rendering.** Structure and content are Django and Cotton's job; Alpine toggles, binds, and transitions. The CSP-build constraints that follow from this are under [Alpine's CSP build](#alpines-csp-build).
 
 ### Where the Alpine boundary bites
 
@@ -79,3 +82,15 @@ Enough to settle the recurring questions without a meeting.
 **The counter-example, which proves the boundary is reachable:** tool call and result cards travel the same SSE stream under the same constraints, and Django renders them server-side before shipping the HTML. Same stream, markup stayed in templates. Point at that, not at an abstraction.
 
 Worth naming why the slope is slippery rather than treating each instance as carelessness. Once a JS component owns the state, emitting a string is three lines and threading the data back into a template is a plumbing exercise. A rule that only says "don't" loses to that every time.
+
+### Alpine's CSP build
+
+The CSP build resolves every directive value as a plain property, method or dot-path, with no expression evaluator. Anything that would be an expression moves into the `Alpine.data()` component as a getter or method, and the template binds the result. What that looks like in practice, learned during the CSP migration:
+
+- **Ternaries become getters.** `role === 'user' ? 'bubble-user' : 'bubble-assistant'` becomes `msg.bubbleClass`.
+- **No `!` in templates.** `x-show="!isOpen"` fails; add `get isClosed()`.
+- **No optional chaining.** `caseInfo?.court_info?.phone` becomes a flat getter, `get courtPhone()`.
+- **No `x-model`.** The CSP build can't evaluate the setter. Bind `x-bind:value="prop"` and `x-on:input="updateProp"`, where the method reads `e.target.value`.
+- **No `x-effect`.** Put the side effect in the method that changes the state (`openMenu()` loads the timeline).
+- **CSS over Alpine for animation.** `@keyframes` with `x-on:animationend` replaces `x-transition` plus `setTimeout`; native `<details>` with `grid-rows-[0fr]/[1fr]` replaces `x-collapse`.
+- **Spreading flattens getters.** `{ ...createChat() }` calls each getter once and copies the value. A component composed this way re-defines the reactive getters it needs after the spread.

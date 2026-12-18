@@ -71,7 +71,7 @@ Pre-commit runs automatically on commit. Key hooks:
 
 Run all hooks manually: `pre-commit run --all-files`
 
-**Note:** djlint runs in **lint-only mode** (no auto-formatter). Its formatter was mangling template tags inside HTML attributes — the manual conventions that replace it live in the global `django-templates` skill (see Template Formatting below).
+**Note:** djlint runs in **lint-only mode** (no auto-formatter). Its formatter was mangling template tags inside HTML attributes — see Template Formatting below.
 
 ### Before Committing
 
@@ -85,7 +85,7 @@ Equivalent to `make lint && make test`. If lint auto-fixes files, the target sto
 
 ### Template Formatting
 
-No auto-formatter for `.html` templates — djlint runs lint-only. **Load the global `django-templates` skill before writing or editing any template**; it holds the full Prettier-inspired conventions (attribute wrapping, template-tags-stay-on-one-line, self-closing, quotes, blank lines). A custom Prettier/Cotton plugin is a WIP to replace the manual rules — LP is its home.
+No formatter runs on `.html` templates yet — djlint is lint-only, and the Cotton-aware Prettier plugin isn't wired into pre-commit (#848). Match the surrounding templates; the two conventions that change rendered output are under "The formatter" in [`docs/wiki/frontend-design-principles.md`](docs/wiki/frontend-design-principles.md#what-the-stack-doesnt-give-us-and-what-we-build-instead).
 
 ## Content style (user-facing copy)
 
@@ -267,7 +267,7 @@ Chat, home and the topic flow share one frame (`frame_base.html` → `c-organism
 - **Mobile-first and responsive**, but layout stability for WCAG always wins over visual flair. Buttons, links, and navigation stay in predictable locations across all views and states.
 - **Inputs flow with content** — don't pin chat inputs to the viewport bottom. Follow conversation UX: the input lives at the end of the message flow.
 
-**Patterns from the CSP migration** — promoted to the org level; see `~/flp/CLAUDE.md` Alpine section (pre-compute getters, CSS-over-Alpine animation, flat getters, no `!`/`x-model`, spread-flattens-getters).
+**Patterns from the CSP migration** (no `!`, no `x-model`, no optional chaining, spread flattens getters) are in [`docs/wiki/frontend-design-principles.md`](docs/wiki/frontend-design-principles.md#alpines-csp-build).
 
 ### Component System (Django Cotton + Atomic Design)
 
