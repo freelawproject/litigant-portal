@@ -73,7 +73,7 @@ To budget web connections, multiply the pool size by the number of workers per c
 
 **Client address behind CloudFront:** with `TRUST_CLOUDFRONT_VIEWER_ADDRESS=true`, per-IP rate limits count the address in the `CloudFront-Viewer-Address` header. Set it only where CloudFront's origin request policy forwards that header and the load balancer accepts traffic only from CloudFront. See [Login Rate Limits](docs/wiki/SECURITY.md#login-rate-limits).
 
-**Anonymous session timeout (optional):** `ANONYMOUS_SESSION_TIMEOUT_SECONDS` ends a visitor's session after this many seconds with no request, when they are not logged in. The default is 300 (5 minutes). `0` turns it off. Logged-in users are not affected.
+**Anonymous session timeout (optional):** `ANONYMOUS_SESSION_TIMEOUT_SECONDS` ends a visitor's session after this many seconds with no request, when they are not logged in. The default is 1800 (30 minutes). `0` turns it off. Logged-in users are not affected.
 
 FLP curates model families in `litigant_portal/agents/bedrock.py`. `MODEL_MAPPING` names supported families, and the ordered Economy, Balanced, and Best lists in `MODEL_CHOICES` enable them. Dropdowns show available models with their resolved version and tier. An unset fast model uses the first available Economy choice; an unset assistant uses the first available Balanced choice, falling back only to Economy. Economy includes GPT Luna, Claude Haiku, and GLM Flash in that order. Judging stays disabled until selected. With the current curation, assistant/fast defaults are GPT Terra/GPT Luna, replacing the previous GPT Luna/Claude Haiku defaults. Saved selections are retained when unavailable or when discovery cannot confirm availability.
 

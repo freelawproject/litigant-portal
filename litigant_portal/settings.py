@@ -521,7 +521,7 @@ CORPUS_COURT = os.environ.get("CORPUS_COURT") or None
 # An anonymous session with no request for this many seconds is ended, so
 # the next person on a shared device does not see it. 0 turns it off.
 ANONYMOUS_SESSION_TIMEOUT_SECONDS = int(
-    os.environ.get("ANONYMOUS_SESSION_TIMEOUT_SECONDS", "").strip() or 300
+    os.environ.get("ANONYMOUS_SESSION_TIMEOUT_SECONDS", "").strip() or 1800
 )
 
 # Audit window: cleanup_sessions keeps chat activity this many days.
