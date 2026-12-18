@@ -1,9 +1,9 @@
 import asyncio
 import json
 import socket
-from collections.abc import Callable, Coroutine, Generator
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import copy_context
 from functools import cache
 from pathlib import Path
@@ -261,7 +261,12 @@ class ChatRuntime:
                 source="worker", type=EVENTS.debug, msg="Chat stream detached"
             )
 
-    async def run(self, concurrency: int) -> None:
+    @asynccontextmanager
+    async def serve(self, *, recover: bool) -> AsyncGenerator[None]:
+        """
+        Keep the chat thread and listener alive until the queue drains.
+        The warm process handles stalled jobs for the whole replica.
+        """
         SOCKET_DIR.mkdir(mode=0o700, exist_ok=True)
         path = socket_path(self.worker_id)
         warm = ThreadPoolExecutor(
@@ -283,15 +288,14 @@ class ChatRuntime:
                     type=EVENTS.info,
                     msg="Chat worker started",
                 )
-                recovery = tasks.create_task(_recover_stalled())
+                recovery = (
+                    tasks.create_task(_recover_stalled()) if recover else None
+                )
                 try:
-                    await app.run_worker_async(
-                        queues=["chat"],
-                        concurrency=concurrency,
-                        additional_context={"runtime": self},
-                    )
+                    yield
                 finally:
-                    recovery.cancel()
+                    if recovery:
+                        recovery.cancel()
         finally:
             self._warm_thread = None
             warm.shutdown(wait=False)

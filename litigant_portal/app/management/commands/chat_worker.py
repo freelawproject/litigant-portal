@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from argparse import SUPPRESS
 from contextlib import ExitStack
 from typing import Any
 
@@ -14,6 +15,7 @@ from procrastinate.contrib.django.django_connector import DjangoConnector
 from litigant_portal.app.services import chat
 from litigant_portal.lp_logger import EVENTS, lp_logger
 from litigant_portal.workers.runtime import ChatRuntime
+from litigant_portal.workers.scaling import WorkerPool
 
 
 def _library_event(record: logging.LogRecord) -> bool:
@@ -39,11 +41,36 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("--concurrency", type=int, default=2)
+        parser.add_argument(
+            "--max-processes",
+            type=int,
+            default=1,
+            help="Maximum local chat processes, including the warm worker.",
+        )
+        parser.add_argument(
+            "--idle-seconds",
+            type=int,
+            default=30,
+            help="Retire extra processes after this many idle seconds.",
+        )
+        parser.add_argument("--parent-fd", type=int, help=SUPPRESS)
 
     def handle(self, *args: Any, **options: Any) -> None:
-        concurrency = options["concurrency"]
-        if concurrency < 1:
-            raise CommandError("--concurrency must be positive")
+        for name in ("concurrency", "max_processes", "idle_seconds"):
+            if options[name] < 1:
+                raise CommandError(
+                    f"--{name.replace('_', '-')} must be positive"
+                )
+        if options["parent_fd"] is not None and (
+            options["parent_fd"] < 3 or options["max_processes"] != 1
+        ):
+            raise CommandError("Invalid chat worker parent configuration")
+        pool = WorkerPool(
+            concurrency=options["concurrency"],
+            max_processes=options["max_processes"],
+            idle_seconds=options["idle_seconds"],
+            parent_fd=options["parent_fd"],
+        )
         connector = app.connector
         if not isinstance(connector, DjangoConnector):
             raise CommandError("Chat requires the Django queue connector")
@@ -58,12 +85,12 @@ class Command(BaseCommand):
                 stack.callback(library.removeFilter, _library_event)
             try:
                 with app.replace_connector(connector.get_worker_connector()):
-                    asyncio.run(self._run(concurrency))
+                    asyncio.run(self._run(pool))
             except Exception as error:
                 lp_logger(
                     source="worker", type=error, msg="Chat worker failed"
                 )
                 raise CommandError("Chat worker failed") from None
 
-    async def _run(self, concurrency: int) -> None:
-        await ChatRuntime(chat.run_turn).run(concurrency)
+    async def _run(self, pool: WorkerPool) -> None:
+        await pool.run(ChatRuntime(chat.run_turn))
