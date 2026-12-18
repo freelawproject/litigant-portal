@@ -57,6 +57,13 @@ All `size:` labels share `#cfd3d7`. Sizing is metadata, not urgency. Uniform gre
 | `size: L`  | `#cfd3d7` |
 | `size: XL` | `#cfd3d7` |
 
+What each size means, measured with AI help:
+
+- **XS** about 1–2 hours · **S** half a day · **M** 1–2 days · **L** 3–4 days. The board turns these into Estimate points (0.5, 1, 3, 5).
+- **Size the work, not the diff.** A one-line fix after three days of debugging isn't an XS, and a 600-line mechanical rename can be. For an incident, size the diagnosis. Count work outside the repo too: content, infra, verification.
+- **XL means split it.** Break it into sub-issues before it goes into a sprint.
+- **When in doubt, size smaller,** say why on the issue, and let iteration review correct it. An estimate is a forecast, not a promise.
+
 ### Component / area
 
 Each surface area gets its own distinct hue so multi-label issues are scannable.
