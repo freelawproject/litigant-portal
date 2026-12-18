@@ -201,7 +201,7 @@ The compact rules (sizing history, anchors, and calibration records are JI-team 
 
 ## Architecture
 
-**Open contracts:** design partner-facing data surfaces (corpus schemas, file formats, API shapes) around explicit validated contracts, never around a particular producer or tool. Validation at the boundary enforces conformance; how the data was produced stays on the producer's side. The worked example is the Topic Flow corpus — see the `topic_flow/schema.py` module docstring. Apply the same pattern to new surfaces (ingestion, search).
+**Open contracts:** design partner-facing data surfaces (corpus schemas, file formats, API shapes) around explicit validated contracts, never around a particular producer or tool. Validation at the boundary enforces conformance; how the data was produced stays on the producer's side. The worked example is the corpus — see the `app/selectors/corpus.py` module docstring. Apply the same pattern to new surfaces (ingestion, search).
 
 ### Code Layout: domain below, surface above
 

@@ -1,3 +1,16 @@
+"""Load and check the corpus in ``litigant_portal/corpus/``.
+
+The models below are the rules every corpus must follow: which fields each
+file may have, what each field must hold, and which ids must point at
+something that exists. Fields not in a model are rejected too, so a typo
+fails instead of being ignored.
+
+LP doesn't care how a corpus was written: by hand, by a partner's own tool,
+or with AI. If it follows these rules, LP can use it. If it breaks any of
+them, the ``corpus`` system check in ``app/checks/corpus.py`` stops the app
+at startup with the error, so a bad corpus never reaches a user.
+"""
+
 from __future__ import annotations
 
 import re
