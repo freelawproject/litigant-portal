@@ -36,6 +36,7 @@ class ChatFlow:
 
     turn_id: UUID
     draft: list[str] = field(default_factory=list, init=False, repr=False)
+    attached: Event = field(default_factory=Event, init=False)
     stop_requested: Event = field(default_factory=Event, init=False)
     socket: ServerConnection | None = field(
         default=None, init=False, repr=False

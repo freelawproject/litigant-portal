@@ -216,7 +216,9 @@ class StaffTwoFactorMiddleware:
 
     def __call__(self, request):
         try:
-            response = self._respond(request)
+            response = self.challenge(request)
+            if response is None:
+                response = self.get_response(request)
         except OperationalError as error:
             if is_pool_timeout(error):
                 return service_unavailable(request)
@@ -230,10 +232,11 @@ class StaffTwoFactorMiddleware:
             return render(request, "mfa/recovery_codes/unreadable.html")
         return response
 
-    def _respond(self, request):
+    @staticmethod
+    def challenge(request: HttpRequest) -> HttpResponseBase | None:
         user = request.user
         if not user.is_authenticated:
-            return self.get_response(request)
+            return None
         staff = needs_two_factor(user)
         if (
             not staff
@@ -246,7 +249,7 @@ class StaffTwoFactorMiddleware:
             or not staff
             or request.path.startswith(_two_factor_exempt_paths())
         ):
-            return self.get_response(request)
+            return None
         api = request.path.startswith("/api/")
         if not is_mfa_enabled(user, [Authenticator.Type.TOTP]):
             if api:
@@ -256,7 +259,7 @@ class StaffTwoFactorMiddleware:
                 )
             return redirect("mfa_activate_totp")
         if _used_a_code(request):
-            return self.get_response(request)
+            return None
         if api:
             return JsonResponse(
                 {"error": _("Type your two-factor code first.")}, status=403

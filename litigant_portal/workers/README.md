@@ -16,6 +16,16 @@ One `ChatTurn` records a submission in Postgres. One `ChatFlow` lives in the wor
 
 The application validates requests and authorizes access through `ChatThread.identity`. The [state module](../state/README.md) owns case facts and projection.
 
+## Worker prototype
+
+After `manage migrate`, the `web-dev` and `web-prod` entry points run Uvicorn and `manage chat_worker` as siblings. The separate commands are `web-only` and `manage chat_worker --concurrency 2`. Two slots let us observe two simultaneous turns and a third queued turn. The worker loads changes on restart.
+
+The only task so far is `chat_probe`. It emits 50 numbered chunks at 100 ms intervals for synthetic turns. It has no public submission endpoint and saves only status. The browser still uses the existing chat engine.
+
+The browser opens `/ws/chat/{turn_id}`. While a turn is queued, the proxy rechecks access and the route with a delay that grows from 100 ms to one second. The worker waits up to two seconds for the browser to attach. After that, the turn can finish without a browser. Sending the text `stop` on an attached socket signals just that turn.
+
+The local proxy connects to `~/.lp-chat/{worker_id}.sock`. For a remote turn, it signs the worker ID for that turn and destination, then forwards once to the owning replica on port 8000. Replicas need routable private IPv4 addresses and a shared Django signing key. The prototype uses plain WebSockets on the private network. The signed header authenticates the hop but does not encrypt the chat stream.
+
 ## Turn lifecycle
 
 Save the input, turn and queue job in one transaction. A retry uses the original submitter and submission ID, even when the first request created the conversation. An opening has no user message.
