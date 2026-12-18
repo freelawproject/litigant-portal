@@ -9,6 +9,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib import messages
 from django.core.handlers.asgi import ASGIRequest
+from django.db import OperationalError
 from django.http import (
     Http404,
     HttpRequest,
@@ -19,6 +20,7 @@ from django.http import (
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers
+from django.utils.deprecation import MiddlewareMixin
 from django.utils.functional import SimpleLazyObject
 from django.utils.http import urlencode
 from django.utils.translation import gettext as _
@@ -27,13 +29,26 @@ from django_ratelimit.core import is_ratelimited
 
 from litigant_portal.app.models import UserIdentity
 from litigant_portal.app.services.user import user_identity_ensure
+from litigant_portal.app.services.utils import is_pool_timeout
 from litigant_portal.app.session import (
     ANONYMOUS_SESSION_KEY,
     anonymous_session_timeout,
     session_is_expired,
     session_touch,
 )
+from litigant_portal.app.views.errors import service_unavailable
 from litigant_portal.app.views.utils import needs_two_factor
+
+
+class PoolTimeoutMiddleware(MiddlewareMixin):
+    """Handle view failures before Django renders a debug traceback."""
+
+    def process_exception(
+        self, request: HttpRequest, exception: Exception
+    ) -> HttpResponseBase | None:
+        if is_pool_timeout(exception):
+            return service_unavailable(request)
+        return None
 
 
 async def _async_chunks(chunks: Iterator[bytes]) -> AsyncIterator[bytes]:
@@ -215,7 +230,12 @@ class StaffTwoFactorMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        response = self._respond(request)
+        try:
+            response = self._respond(request)
+        except OperationalError as error:
+            if is_pool_timeout(error):
+                return service_unavailable(request)
+            raise
         if getattr(
             request, "two_factor_unreadable", False
         ) and request.path in (

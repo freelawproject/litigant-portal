@@ -80,6 +80,10 @@ class UserProfile(models.Model):
     )
     county = models.CharField(max_length=100, blank=True)
 
+    # The Terms of Use this user agreed to, and when. Empty until they do.
+    terms_accepted_at = models.DateTimeField(null=True, blank=True)
+    terms_version = models.CharField(max_length=32, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

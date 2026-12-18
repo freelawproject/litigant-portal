@@ -13,6 +13,7 @@ from litigant_portal.app.services.upload import (
     user_upload_prompt_name,
     user_upload_reader_limit_error,
 )
+from litigant_portal.app.services.utils import release_idle_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +119,7 @@ class QueryDocument(Tool):
         """
         Make one reader call and return the answer and its cost.
         """
+        release_idle_db_connection()
         response = litellm.completion(
             **model.invocation_options(small_task=True),
             api_key=settings.BEDROCK_API_KEY,

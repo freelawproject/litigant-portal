@@ -41,8 +41,8 @@ dependencies = [
     "django-cotton>=1.0",
     "django-linear-migrations>=2.19",
     "django-pydantic-field>=0.5.1",
-    "gunicorn>=23.0",
     "heroicons>=2.0",
+    "uvicorn[standard]>=0.57.0",
     # AI Chat — 1.98 adds the bedrock_mantle/* model ids
     "litellm[mcp]>=1.98",
     "boto3>=1.43.41",
@@ -58,7 +58,7 @@ dependencies = [
     "pygments>=2.20.0",
     "requests>=2.33.0",
     # PostgreSQL driver
-    "psycopg[binary]>=3.2",
+    "psycopg[binary,pool]>=3.2",
     "redis>=5.0",
     "django-storages[s3]>=1.14",
     # Rate limiting
@@ -69,6 +69,8 @@ dependencies = [
     "openpyxl>=3.1",
     # Token counting for attachment-size gates
     "tiktoken>=0.8",
+    # Error reporting. 3.x collects user data by default
+    "sentry-sdk[django]>=2.78,<3",
 ]
 
 [project.optional-dependencies]

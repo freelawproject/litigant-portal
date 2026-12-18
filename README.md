@@ -9,7 +9,7 @@ cp .env.example .env            # Add your AWS_BEARER_TOKEN_BEDROCK
 make docker                     # Start dev environment
 ```
 
-Visit: http://localhost (Caddy serves on port 80).
+Visit http://localhost (Caddy serves on port 80). The development container runs the Django ASGI application with automatic reload for Python and template changes. Tailwind watches for CSS changes, and Django serves local static files directly.
 
 ## Documentation
 
@@ -33,7 +33,20 @@ Visit: http://localhost (Caddy serves on port 80).
 
 ## Production
 
-**Image:** built from `docker/django/Dockerfile`. Run it with the `web-prod` command — it compiles translations and serves gunicorn on port **8000**. It does not set up the instance: on each deploy, run `manage collectstatic --noinput`, `manage migrate --noinput`, `manage sync_corpus --strict` and `manage bootstrap_superuser` once in a container of the new image before starting the web containers.
+Build the image with `docker/django/Dockerfile`. The build compiles Tailwind CSS and translation catalogs. Before starting the web containers, run these commands once per deployment in a temporary container using the new image.
+
+```sh
+manage collectstatic --noinput
+manage migrate --noinput
+manage sync_corpus --strict
+manage bootstrap_superuser
+```
+
+The default command, `web-prod`, checks for unapplied migrations with `manage migrate --check`. If the check passes, it serves the Django ASGI application on port **8000**. Each container runs one server process by default. Set `WEB_CONCURRENCY` to run more processes per container.
+
+Each web worker opens PostgreSQL connections on demand, up to `POSTGRES_POOL_MAX_SIZE` (a positive integer, default `12`). When the pool is full, a request that needs the database waits up to 3 seconds for a connection. Chats return idle connections to the pool before inference, so other requests can reuse them. PostgreSQL may still show those sessions as idle.
+
+To budget web connections, multiply the pool size by the number of workers per container and the peak number of containers, including overlap during deployments. Leave room for management commands and other database clients, which run outside these pools.
 
 **Deployment principles:** the deploying court is a client too — minimize what a partner must operate. A partner points **one CNAME** at the app (`portal.theircourt.gov`) and everything serves under it: LP at `/`, add-on services by path (e.g. docassemble at `/interview/`), never a new subdomain — each subdomain is another DNS ticket for a court's IT. New add-on services claim a path, not a hostname. The portal is fully self-hostable; nothing may depend on infrastructure only we can run. Partner-facing data surfaces are validated contracts, not tool bindings — a conformant Topic Flow corpus works identically whether hand-authored, exported from a CMS, or AI-generated.
 
@@ -60,7 +73,7 @@ Visit: http://localhost (Caddy serves on port 80).
 
 **Client address behind CloudFront:** with `TRUST_CLOUDFRONT_VIEWER_ADDRESS=true`, per-IP rate limits count the address in the `CloudFront-Viewer-Address` header. Set it only where CloudFront's origin request policy forwards that header and the load balancer accepts traffic only from CloudFront. See [Login Rate Limits](docs/wiki/SECURITY.md#login-rate-limits).
 
-**Anonymous session timeout (optional):** `ANONYMOUS_SESSION_TIMEOUT_SECONDS` ends a visitor's session after this many seconds with no request, when they are not logged in. The default is 300 (5 minutes). `0` turns it off. Logged-in users are not affected.
+**Anonymous session timeout (optional):** `ANONYMOUS_SESSION_TIMEOUT_SECONDS` ends a visitor's session after this many seconds with no request, when they are not logged in. The default is 1800 (30 minutes). `0` turns it off. Logged-in users are not affected.
 
 FLP curates model families in `litigant_portal/agents/bedrock.py`. `MODEL_MAPPING` names supported families, and the ordered Economy, Balanced, and Best lists in `MODEL_CHOICES` enable them. Dropdowns show available models with their resolved version and tier. An unset fast model uses the first available Economy choice; an unset assistant uses the first available Balanced choice, falling back only to Economy. Economy includes GPT Luna, Claude Haiku, and GLM Flash in that order. Judging stays disabled until selected. With the current curation, assistant/fast defaults are GPT Terra/GPT Luna, replacing the previous GPT Luna/Claude Haiku defaults. Saved selections are retained when unavailable or when discovery cannot confirm availability.
 

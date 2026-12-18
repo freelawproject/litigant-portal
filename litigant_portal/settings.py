@@ -3,11 +3,13 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import sentry_sdk
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 from django.utils.csp import CSP
 
 from litigant_portal.app.features import parse_deployment_env, parse_pilot
+from litigant_portal.sentry import sentry_options
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +41,19 @@ FEEDBACK_EMAIL = os.environ.get("FEEDBACK_EMAIL") or "LpFeedback@free.law"
 GIT_SHA = os.environ.get("GIT_SHA", "unknown")
 GIT_BRANCH = os.environ.get("GIT_BRANCH", "")
 APP_BUILD_TIME = os.environ.get("BUILD_TIME", "")
+
+# Error reporting. Off without a DSN; litigant_portal/sentry.py strips
+# every event down to the error type, code locations and route.
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "").strip()
+SENTRY_ENVIRONMENT = (
+    os.environ.get("SENTRY_ENVIRONMENT", "").strip() or DEPLOYMENT_ENV
+)
+if SENTRY_DSN:
+    sentry_sdk.init(
+        **sentry_options(
+            dsn=SENTRY_DSN, environment=SENTRY_ENVIRONMENT, release=GIT_SHA
+        )
+    )
 
 LOGGING = {
     "version": 1,
@@ -155,6 +170,7 @@ MIDDLEWARE = [
     "litigant_portal.app.middleware.AnonymousSessionTimeoutMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    "litigant_portal.app.middleware.PoolTimeoutMiddleware",
     "django_ratelimit.middleware.RatelimitMiddleware",
 ]
 
@@ -189,11 +205,8 @@ TEMPLATES = [
     },
 ]
 
-WSGI_APPLICATION = "litigant_portal.main.application"
-
-
 # Database
-DATABASES = {
+DATABASES: dict[str, dict[str, object]] = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.environ.get("POSTGRES_DB", "litigant_portal"),
@@ -201,10 +214,22 @@ DATABASES = {
         "PASSWORD": os.environ.get("POSTGRES_PASSWORD"),
         "HOST": os.environ.get("POSTGRES_HOST", "localhost"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
-        "CONN_MAX_AGE": 600,
-        "CONN_HEALTH_CHECKS": True,
     }
 }
+
+if os.environ.get("LP_WEB_PROCESS") == "1":
+    pool_size = os.environ.get("POSTGRES_POOL_MAX_SIZE", "12")
+    if not pool_size.isdecimal() or int(pool_size) < 1:
+        raise ImproperlyConfigured(
+            "POSTGRES_POOL_MAX_SIZE must be a positive integer"
+        )
+    DATABASES["default"].update(
+        CONN_MAX_AGE=0,
+        CONN_HEALTH_CHECKS=True,
+        OPTIONS={
+            "pool": {"min_size": 0, "max_size": int(pool_size), "timeout": 3}
+        },
+    )
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 CACHES = {
@@ -342,6 +367,7 @@ SITE_ID = 1
 ACCOUNT_ADAPTER = "litigant_portal.app.adapters.AccountAdapter"
 ACCOUNT_FORMS = {
     "reset_password": "litigant_portal.app.forms.PublicResetPasswordForm",
+    "signup": "litigant_portal.app.forms.SignupForm",
 }
 ACCOUNT_LOGIN_METHODS = {"email"}  # Email-based login (not username)
 ACCOUNT_SIGNUP_FIELDS = [
@@ -512,7 +538,7 @@ CORPUS_COURT = os.environ.get("CORPUS_COURT") or None
 # An anonymous session with no request for this many seconds is ended, so
 # the next person on a shared device does not see it. 0 turns it off.
 ANONYMOUS_SESSION_TIMEOUT_SECONDS = int(
-    os.environ.get("ANONYMOUS_SESSION_TIMEOUT_SECONDS", "").strip() or 300
+    os.environ.get("ANONYMOUS_SESSION_TIMEOUT_SECONDS", "").strip() or 1800
 )
 
 # Audit window: cleanup_sessions keeps chat activity this many days.

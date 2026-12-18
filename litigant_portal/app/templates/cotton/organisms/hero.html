@@ -2,11 +2,14 @@
 
 <c-vars heading="{% trans 'How can we help you today?' %}"
         subheading="{% trans 'Free legal help for self-represented litigants' %}"
-        search_placeholder="{% trans 'What do you need help with?' %}" />
+        search_placeholder="{% trans 'What do you need help with?' %}"
+        :search="True" />
 <section class="hero {{ class }}" {{ attrs }}>
   <div class="hero-content">
     <h1 class="hero-heading">{{ heading }}</h1>
     <p class="hero-subheading">{{ subheading }}</p>
-    <c-molecules.search-bar placeholder="{{ search_placeholder }}" action="/chat/" />
+    {% if search %}
+      <c-molecules.search-bar placeholder="{{ search_placeholder }}" action="/chat/" />
+    {% endif %}
   </div>
 </section>

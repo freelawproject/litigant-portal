@@ -16,7 +16,7 @@ is decided, wrap strings opportunistically; don't sweep, and don't churn
 make translation-files   # Update the .po files with new and changed strings, all languages
 ```
 
-The `.mo` files Django serves are compiled from the `.po` files on every container start, so there's no command for that.
+After editing a `.po` file locally, run `docker compose restart django` to compile and load the updated translations.
 
 ## How It Works
 
@@ -24,7 +24,7 @@ The `.mo` files Django serves are compiled from the `.po` files on every contain
 - **Templates**: `{% trans %}` / `{% blocktrans %}` marks strings
 - **JavaScript**: `gettext()` / `interpolate()` via `JavaScriptCatalog`
 - **Extraction**: `makemessages` scans code → `.po` files
-- **Compilation**: `compilemessages` compiles `.po` → `.mo` (binary, gitignored) when the container starts
+- **Compilation**: `compilemessages` compiles `.po` → `.mo` (binary, gitignored)
 
 ## Adding a New Language
 
@@ -89,4 +89,4 @@ next path for everything else.
 
 ## Build Integration
 
-`docker/django/entrypoint.sh` runs `compilemessages` on every `web-dev` and `web-prod` start (on `web-dev`, before `collectstatic`). The `.mo` files are gitignored (binary build artifacts). After editing a `.po` file locally, restart the container to compile it.
+The Dockerfile runs `django-admin compilemessages` to compile the Django and JavaScript catalogs. Production uses the compiled files in the image. Compose mounts the local source tree over those files, so `web-dev` runs the same command at startup.

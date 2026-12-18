@@ -1,0 +1,13 @@
+<c-vars title="" label="" label_variant="plain" />
+{# The tinted band that opens a page: its h1 and an optional badge after it. #}
+{# The badge sits outside the h1, so the heading stays the plain title. #}
+{# The slot, when given, is a full-width line under them. #}
+<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-greyscale-100 bg-primary-50 px-4 py-4 {{ class }}" {{ attrs }}>
+  <h1 class="text-xl font-bold text-greyscale-900">{{ title }}</h1>
+  {% if label %}
+    <p><c-atoms.badge variant="{{ label_variant }}">{{ label }}</c-atoms.badge></p>
+  {% endif %}
+  {% if slot %}
+    <div class="basis-full">{{ slot }}</div>
+  {% endif %}
+</div>
