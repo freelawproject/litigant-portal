@@ -1,4 +1,3 @@
-import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -11,10 +10,10 @@ import pytest
 from botocore.exceptions import ClientError, ReadTimeoutError
 from django.core.cache import cache, caches
 from django.core.files.base import ContentFile
-from django.test import RequestFactory
 from openai import APIConnectionError
 
 from litigant_portal.agents import bedrock
+from litigant_portal.agents.assistant import LitigantAssistant
 from litigant_portal.agents.bedrock import (
     BedrockCatalog,
     BedrockDiscoveryError,
@@ -29,6 +28,7 @@ from litigant_portal.agents.bedrock import (
 from litigant_portal.app.cache import SITE_CACHE_KEY, bedrock_catalog_cache_key
 from litigant_portal.app.models import (
     ChatThread,
+    ChatTurn,
     Site,
     UserIdentity,
     UserUpload,
@@ -38,11 +38,11 @@ from litigant_portal.app.selectors.bedrock import (
     bedrock_model_target,
     bedrock_policy,
 )
+from litigant_portal.app.services import chat
 from litigant_portal.app.services import chat_engine as engine
 from litigant_portal.app.services.bedrock import (
     bedrock_catalog_invalidate_on_error,
 )
-from litigant_portal.app.views.assistant import stream
 
 OLD_MODEL = "anthropic.claude-haiku-4-5-20251001-v1:0"
 NEW_MODEL = "anthropic.claude-haiku-5-5"
@@ -787,7 +787,7 @@ def test_gpt_title_budget_and_empty_or_truncated_diagnostics(
 
 
 @pytest.mark.parametrize("handler_fails", [False, True])
-def test_invalid_configuration_fails_before_discovery_without_creating_a_thread(
+def test_invalid_configuration_fails_before_discovery_and_keeps_worker_error_safe(
     loaded_catalog, settings, caplog, handler_fails
 ):
     def capture(record):
@@ -796,25 +796,34 @@ def test_invalid_configuration_fails_before_discovery_without_creating_a_thread(
             raise OSError("Synthetic sink failure")
 
     settings.AWS_REGION = ""
-    request = RequestFactory().post("/", {"message": "Help"})
-    request.identity = Mock()
+    turn = ChatTurn(thread=ChatThread(), language="en")
     with (
         patch.object(ChatThread.objects, "create") as create_thread,
         patch.object(engine, "chat_message_create") as create_message,
         patch("litigant_portal.lp_logger._logger.handle", side_effect=capture),
     ):
-        response = stream(request)
-    assert response.status_code == 503
-    assert json.loads(response.content) == {
-        "error": "The assistant is temporarily unavailable."
-    }
+        with pytest.raises(BedrockModelUnavailable):
+            chat.run(
+                identity=Mock(),
+                message="Help",
+                agent_class=LitigantAssistant,
+                thread_type="user_chat",
+            )
+        events = chat.run_turn(turn, lambda: False, Mock())
+        error = next(events)
+        assert error["type"] == "error"
+        assert error["fallback_url"] == "/"
+        assert "temporarily unavailable" in error["message"]
+        with pytest.raises(BedrockModelUnavailable):
+            next(events)
     records = [
         record
         for record in caplog.records
         if record.name == "litigant_portal.lp_logger"
     ]
     assert len(records) == 1
-    assert records[0].context == {"status_code": 503}
+    assert records[0].source == "worker"
+    assert records[0].context == {}
     assert records[0].exc_info is None
     create_thread.assert_not_called()
     create_message.assert_not_called()
@@ -848,6 +857,7 @@ def test_description_uses_discovered_model_and_books_usage(
     inject_meta.assert_called_once_with(
         thread_id=thread.id,
         kind="thread_description",
+        turn=None,
         model=resolved,
         num_tokens=16,
         cost=0.001,
