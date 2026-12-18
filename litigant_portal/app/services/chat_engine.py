@@ -498,8 +498,10 @@ def _stream_error_event(thread: ChatThread | None) -> dict[str, str]:
                 "with the step-by-step guide instead."
             )
             url, label, message = guided_url, guided_label, guided_message
-    except Exception:
-        logger.exception("chat_engine stream fallback resolution failed")
+    except Exception as error:
+        lp_logger(
+            type=error, msg="chat_engine stream fallback resolution failed"
+        )
     return {
         "type": "error",
         "message": message,
@@ -747,10 +749,10 @@ def chat_stream(
                         try:
                             cost = target.completion_cost(usage)
                             completion_tokens = usage.completion_tokens
-                        except Exception:
-                            logger.exception(
-                                "Chat cost/usage extraction failed (model=%s)",
-                                model,
+                        except Exception as error:
+                            lp_logger(
+                                type=error,
+                                msg="Chat cost/usage extraction failed",
                             )
                     if not chunk.choices:
                         continue
@@ -984,15 +986,23 @@ def chat_stream(
                     if is_pool_timeout(error):
                         raise
                     bedrock_catalog_invalidate_on_error(error)
-                    logger.exception(
-                        "chat_engine description generation failed"
+                    lp_logger(
+                        type=error,
+                        msg="chat_engine description generation failed",
+                        context={
+                            "status_code": getattr(error, "status_code", None)
+                        },
                     )
 
             thread.save(update_fields=["updated_at"])
             yield _sse({"type": "done"})
         except Exception as error:
             bedrock_catalog_invalidate_on_error(error)
-            logger.exception("chat_engine stream failed")
+            lp_logger(
+                type=error,
+                msg="chat_engine stream failed",
+                context={"status_code": getattr(error, "status_code", None)},
+            )
             yield _sse(
                 _stream_error_event(None if is_pool_timeout(error) else thread)
             )

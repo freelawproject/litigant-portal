@@ -1,6 +1,5 @@
 import base64
 import io
-import logging
 import re
 import unicodedata
 import zipfile
@@ -16,8 +15,7 @@ from django.utils.translation import gettext as _
 from pypdf import PdfReader
 
 from litigant_portal.app.models import UserIdentity, UserUpload
-
-logger = logging.getLogger(__name__)
+from litigant_portal.lp_logger import lp_logger
 
 ALLOWED_UPLOAD_TYPES = {
     ".pdf": "application/pdf",
@@ -293,8 +291,8 @@ def _extract_text(content_type: str, data: bytes) -> str | None:
                         "\t".join("" if v is None else str(v) for v in row)
                     )
             return "\n".join(lines)
-    except Exception:
-        logger.exception("Attachment text extraction failed")
+    except Exception as error:
+        lp_logger(type=error, msg="Attachment text extraction failed")
     return None
 
 
@@ -302,8 +300,8 @@ def _pdf_page_count(data: bytes) -> int | None:
     """Page count of a PDF, or None if it can't be parsed."""
     try:
         return len(PdfReader(io.BytesIO(data)).pages)
-    except Exception:
-        logger.exception("PDF page count failed")
+    except Exception as error:
+        lp_logger(type=error, msg="PDF page count failed")
         return None
 
 
