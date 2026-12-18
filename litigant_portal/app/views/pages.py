@@ -14,7 +14,7 @@ from django.http import (
     HttpResponseNotAllowed,
 )
 from django.shortcuts import redirect, render, resolve_url
-from django.urls import reverse, reverse_lazy
+from django.urls import Resolver404, resolve, reverse, reverse_lazy
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.clickjacking import xframe_options_sameorigin
@@ -54,6 +54,7 @@ from litigant_portal.app.views.utils import (
     briefcase_answers,
     role_choices,
     topic_flow_cards,
+    topic_flow_row_get,
 )
 
 
@@ -84,8 +85,34 @@ def chat_view(request):
     return render(
         request,
         "pages/chat/index.html",
-        {"briefcase_groups": briefcase_answers(request)},
+        {
+            "briefcase_groups": briefcase_answers(request),
+            "guide_url": _guide_url(request.GET.get("guide", "")),
+        },
     )
+
+
+def _guide_url(path):
+    """The guide page at ``path``, rebuilt from its route, or the home
+    page's guide cards when ``path`` is not an enabled guide here."""
+    fallback = reverse("pages:home") + "#guides"
+    try:
+        parts = urlsplit(path)
+    except ValueError:
+        return fallback
+    if parts.scheme or parts.netloc or not parts.path.startswith("/"):
+        return fallback
+    try:
+        match = resolve(parts.path)
+    except Resolver404:
+        return fallback
+    if match.view_name != "pages:topic_flow":
+        return fallback
+    try:
+        topic_flow_row_get(**match.kwargs, graph=False)
+    except Http404:
+        return fallback
+    return reverse("pages:topic_flow", kwargs=match.kwargs)
 
 
 def start_over(request):

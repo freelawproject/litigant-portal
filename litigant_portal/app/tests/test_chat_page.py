@@ -231,6 +231,124 @@ def test_message_bubble_and_copy_row_show_only_with_text(client):
     assert 'x-show="message.notTool"' not in content
 
 
+AI_NOTICE = (
+    "AI can make mistakes. This is legal information, not legal advice."
+)
+
+
+def _textarea(content):
+    return re.search(r"<textarea\b[^<>]*>", content).group()
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_chat_page_is_headed_ask_a_question_and_labelled_ai_assistant(client):
+    content = client.get(reverse("pages:chat")).content.decode()
+    assert re.findall(r"<h1\b[^>]*>\s*(.*?)\s*</h1>", content, re.S) == [
+        "Ask a question"
+    ]
+    assert re.search(
+        r"</h1>\s*<p\b[^>]*>\s*<span\b[^>]*>\s*AI assistant\s*</span>\s*</p>",
+        content,
+    )
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_message_box_has_a_visible_label_and_the_ai_notice(client):
+    content = client.get(reverse("pages:chat")).content.decode()
+    textarea = _textarea(content)
+    assert re.search(
+        r'<label\b[^>]*for="chat-input"[^>]*>\s*Your message\s*</label>',
+        content,
+    )
+    assert 'id="chat-input"' in textarea
+    assert re.search(
+        rf'<p\b[^>]*id="chat-input-help"[^>]*>\s*{re.escape(AI_NOTICE)}\s*</p>',
+        content,
+    )
+    assert 'aria-describedby="chat-input-help"' in textarea
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "guide",
+    [
+        None,
+        "https://evil.example/",
+        "//evil.example",
+        "/chat/",
+        "/t/nowhere/missing/guide/",
+        "javascript:alert(1)",
+        "https://[",
+    ],
+    ids=[
+        "no-guide",
+        "outside-url",
+        "scheme-relative-url",
+        "page-that-is-not-a-guide",
+        "guide-that-does-not-exist",
+        "javascript-url",
+        "malformed-url",
+    ],
+)
+def test_follow_the_guide_falls_back_to_home(client, guide):
+    query = {} if guide is None else {"guide": guide}
+    content = client.get(reverse("pages:chat"), query).content.decode()
+    hrefs = [
+        href
+        for href, inner in re.findall(
+            r'<a\b[^>]*href="([^"]*)"[^>]*>(.*?)</a>', content, re.S
+        )
+        if re.sub(r"<[^>]+>|\s+", " ", inner).strip() == "Follow the guide"
+    ]
+    assert hrefs == [reverse("pages:home") + "#guides"]
+    assert "evil.example" not in content
+    assert "alert(1)" not in content
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_toolbar_shows_delete_and_new_chat_only_after_a_question(client):
+    content = client.get(reverse("pages:chat")).content.decode()
+    assert "Thread actions" not in content
+    assert 'role="menu"' not in content
+    assert re.search(
+        r'<p\b[^>]*x-show="noQuestion"[^>]*>\s*New conversation\s*</p>',
+        content,
+    )
+    assert re.search(
+        r'<h2\b[^>]*x-show="hasQuestion"[^>]*x-text="threadTitle"', content
+    )
+    delete = re.search(
+        r'<button\b[^>]*x-on:click="deleteThread"[^>]*>(.*?)</button>',
+        content,
+        re.S,
+    )
+    assert 'x-show="hasQuestion"' in delete.group()
+    assert (
+        re.sub(
+            r"<svg.*?</svg>|<[^>]+>|\s+", " ", delete.group(1), flags=re.S
+        ).strip()
+        == "Delete"
+    )
+    new_chat = re.search(
+        r'<button\b[^>]*x-on:click="newChat"[^>]*>', content
+    ).group()
+    assert 'x-show="hasQuestion"' in new_chat
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_home_guide_cards_carry_the_fallback_anchor(client):
+    content = client.get(reverse("pages:home")).content.decode()
+    assert re.search(
+        r'<section\b[^>]*id="guides"[^>]*>\s*<h2\b[^>]*>\s*Browse by Topic',
+        content,
+    )
+
+
 class ChatTemplateHygieneTests(TestCase):
     """Source-level checks for Tailwind hygiene: contrast, min-h tokens, and arbitrary text-size values."""
 

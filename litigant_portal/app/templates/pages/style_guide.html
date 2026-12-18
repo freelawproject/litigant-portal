@@ -68,6 +68,8 @@
           <li><c-atoms.link href="#auth-status" variant="unstyled">Auth Status</c-atoms.link></li>
           <li><c-atoms.link href="#toast-container" variant="unstyled">Toast Container</c-atoms.link></li>
           <li><c-atoms.link href="#save-status" variant="unstyled">Save Status</c-atoms.link></li>
+          <li><c-atoms.link href="#page-title" variant="unstyled">Page Title</c-atoms.link></li>
+          <li><c-atoms.link href="#cross-link" variant="unstyled">Cross Link</c-atoms.link></li>
           <li><c-atoms.link href="#user-menu" variant="unstyled">User Menu</c-atoms.link></li>
           <li><c-atoms.link href="#empty-state" variant="unstyled">Empty State</c-atoms.link></li>
           <li><c-atoms.link href="#dialog" variant="unstyled">Dialog</c-atoms.link></li>
@@ -616,6 +618,7 @@
             <c-atoms.badge variant="completed">Completed</c-atoms.badge>
             <c-atoms.badge variant="info">Info</c-atoms.badge>
             <c-atoms.badge variant="neutral">Neutral</c-atoms.badge>
+            <c-atoms.badge variant="plain" class="border border-greyscale-200">Plain</c-atoms.badge>
           </div>
           <h4 class="mb-3">Sizes</h4>
           <div class="flex flex-wrap items-center gap-3 mb-6">
@@ -1093,6 +1096,26 @@
           <p class="text-sm text-greyscale-500 mb-4">Props: <code>messages</code>, a list of short texts. Requires the <code>saveStatus</code> Alpine.js component.</p>
           <div class="border border-greyscale-200 rounded-lg p-4 mb-6">
             <c-molecules.save-status :messages="['Saved']" />
+          </div>
+        </section>
+        <section id="page-title" class="mb-12" aria-labelledby="page-title-heading">
+          <h3 id="page-title-heading" class="mb-4">Page Title</h3>
+          <p class="text-greyscale-600 mb-6">The tinted band that opens a page: its <code>h1</code> and an optional badge saying what kind of page it is. The badge sits in a <code>&lt;p&gt;</code> after the heading, not inside it, so a screen reader's heading list shows only the title. The badge sits at the end of the line; a long title pushes it to the next line. The slot, when given, is a full-width line under them, so a short page link needs no strip of its own. Used by the guide and chat pages.</p>
+          <p class="text-sm text-greyscale-500 mb-4">Props: <code>title</code>, <code>label</code> (optional), <code>label_variant</code> (a <code>c-atoms.badge</code> variant, default <code>plain</code>, white on the tinted band). Slot: optional.</p>
+          <div class="border border-greyscale-200 rounded-lg overflow-hidden mb-6 space-y-4">
+            <c-molecules.page-title title="Name change for an adult" label="Guide · No AI" />
+            <c-molecules.page-title title="Ask a question" label="AI assistant" label_variant="info">
+              <c-molecules.cross-link text="Want step-by-step instructions?" link_label="Follow the guide" icon="book-open" href="#page-title" class="" />
+            </c-molecules.page-title>
+          </div>
+        </section>
+        <section id="cross-link" class="mb-12" aria-labelledby="cross-link-heading">
+          <h3 id="cross-link-heading" class="mb-4">Cross Link</h3>
+          <p class="text-greyscale-600 mb-6">A short question and one link that answers it, for moving between the guide and the AI assistant. By default the link sits after the question and wraps under it on a narrow screen. <code>align="center"</code> stacks the link under the question, both centred: each guide section ends with one.</p>
+          <p class="text-sm text-greyscale-500 mb-4">Props: <code>text</code>, <code>link_label</code>, <code>href</code>, <code>icon</code> (optional, a heroicon name shown inside the link), <code>align</code> (<code>start</code> or <code>center</code>, default <code>start</code>).</p>
+          <div class="border border-greyscale-200 rounded-lg p-4 mb-6 space-y-6">
+            <c-molecules.cross-link text="Want step-by-step instructions?" link_label="Follow the guide" icon="book-open" href="#cross-link" />
+            <c-molecules.cross-link text="Have a question?" link_label="Ask the AI assistant" icon="chat-bubble-left-ellipsis" href="#cross-link" align="center" />
           </div>
         </section>
         <section id="user-menu" class="mb-12" aria-labelledby="user-menu-heading">
