@@ -52,6 +52,7 @@ from litigant_portal.app.views.utils import (
     activity_threads,
     admin_tabs,
     briefcase_answers,
+    new_home_shown,
     role_choices,
     topic_flow_cards,
     topic_flow_row_get,
@@ -71,6 +72,8 @@ def home(request):
             "topic_cards": topic_flow_cards(),
             "briefcase_groups": briefcase_answers(request),
             "activity_threads": activity_threads(request),
+            "prompts": topic_prompts(),
+            "new_home": new_home_shown(),
         },
     )
 

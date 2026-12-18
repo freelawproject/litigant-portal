@@ -1,0 +1,16 @@
+<c-vars icon="" badge="" badge_variant="info" heading="" description="" class="" />
+{# One way into help on the home page: an icon tile, a badge, the heading and one paragraph. The slot holds the rest. The badge sits inside the h2 so heading navigation hears it. #}
+<section class="rounded-xl border border-greyscale-200 bg-white p-4 md:p-6 {{ class }}" {{ attrs }}>
+  <div class="mb-3 flex items-start gap-4">
+    <div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600">
+      <c-atoms.icon name="{{ icon }}" class="h-6 w-6" />
+    </div>
+    <h2 class="flex flex-col items-start gap-1 text-lg font-semibold text-greyscale-900">
+      <c-atoms.badge variant="{{ badge_variant }}" size="md">{{ badge }}</c-atoms.badge>
+      <span class="sr-only">,</span>
+      <span>{{ heading }}</span>
+    </h2>
+  </div>
+  <p class="mb-4 text-greyscale-600">{{ description }}</p>
+  {{ slot }}
+</section>

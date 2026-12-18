@@ -15,6 +15,28 @@
 {% endblock frame_left %}
 
 {% block content %}
-  <c-organisms.topic-grid id="guides" />
-  <c-organisms.hero />
+  {% if new_home %}
+    {% trans "Get help with your court case" as hero_heading %}
+    {% trans "Free legal information for people handling a case on their own. Choose how you want to start." as hero_subheading %}
+    <c-organisms.hero heading="{{ hero_heading }}" subheading="{{ hero_subheading }}" :search="False" />
+    {# Side by side only when the content area is wide enough: from xl the frame regions take its sides. #}
+    <div class="@container px-4 py-6">
+      <div class="mx-auto flex max-w-4xl flex-col items-center gap-4 @3xl:flex-row @3xl:items-start @3xl:justify-center">
+        {% url 'pages:chat' as chat_url %}
+        {% trans "Ask the AI assistant" as ask_ai %}
+        {% trans "AI assistant" as ai_badge %}
+        {% trans "Ask a question" as ai_heading %}
+        {% trans "An AI assistant answers from your court's information. It can be wrong, so check important details." as ai_description %}
+        <c-molecules.door-card icon="chat-bubble-left-right" badge="{{ ai_badge }}" heading="{{ ai_heading }}" description="{{ ai_description }}" class="w-full max-w-xl @3xl:max-w-md @3xl:flex-1">
+          <c-molecules.prompt-list :prompts="prompts" chat_url="{{ chat_url }}" class="mb-4" />
+          <c-atoms.button href="{{ chat_url }}" variant="primary" size="xl" full_width class="justify-center">
+            {{ ask_ai }}
+          </c-atoms.button>
+        </c-molecules.door-card>
+      </div>
+    </div>
+  {% else %}
+    <c-organisms.topic-grid id="guides" />
+    <c-organisms.hero />
+  {% endif %}
 {% endblock content %}

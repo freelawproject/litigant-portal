@@ -97,6 +97,13 @@ def topic_prompts(limit: int = 2) -> list[str]:
     return [p for p in chain.from_iterable(rounds) if p][:limit]
 
 
+def new_home_shown() -> bool:
+    """The new home page shows with its switch on, unless topics from
+    several courts are loaded: QA's all-courts mode keeps today's home."""
+    courts = {topic.court for topic in topic_list() if topic.court}
+    return features().new_home_and_terms and len(courts) < 2
+
+
 def briefcase_answers(
     request, *, flow=None, current: FlowStateType | None = None
 ) -> list[dict]:

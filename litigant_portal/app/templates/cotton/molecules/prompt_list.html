@@ -1,15 +1,21 @@
-<c-vars prompts="" class="" />
+<c-vars prompts="" chat_url="" class="" />
 {% load i18n %}
-{# Suggested questions from the corpus. Each button fills the chat's message box through chatApp's usePrompt. Renders nothing without prompts. #}
+{# Suggested questions from the corpus. With chat_url each one links to the chat with the question; without it each is a button that fills the chat's message box through chatApp's usePrompt. Renders nothing without prompts. #}
 {% if prompts %}
   <div class="{{ class }}" {{ attrs }}>
     <p class="mb-2 text-sm text-greyscale-600">{% trans "Try a question:" %}</p>
     <ul class="flex flex-col gap-2 list-none pl-0">
       {% for prompt in prompts %}
         <li>
-          <c-atoms.button variant="outline" full_width class="text-left" data-prompt="{{ prompt }}" x-on:click="usePrompt">
-            {{ prompt }}
-          </c-atoms.button>
+          {% if chat_url %}
+            <c-atoms.button variant="outline" full_width class="text-left" href="{{ chat_url }}?q={{ prompt|urlencode:'' }}">
+              {{ prompt }}
+            </c-atoms.button>
+          {% else %}
+            <c-atoms.button variant="outline" full_width class="text-left" data-prompt="{{ prompt }}" x-on:click="usePrompt">
+              {{ prompt }}
+            </c-atoms.button>
+          {% endif %}
         </li>
       {% endfor %}
     </ul>
