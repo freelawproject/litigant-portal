@@ -23,9 +23,9 @@ TERMS_TEXT = (
 )
 # The version and the text it names. A change to the wording needs a new
 # TERMS_VERSION, then both values here. A markup-only change needs the hash.
-PINNED_VERSION = "2026-12-01"
+PINNED_VERSION = "2026-12-18"
 PINNED_TEXT_SHA256 = (
-    "8daf8158c147560b4521e092a82955dcdfb8ee8d9addea63ea23da07b1bb9c56"
+    "530c14e448a55557acff6c41b7be9a67d1cda48ca62e88684b5ee735500ce8e9"
 )
 
 
