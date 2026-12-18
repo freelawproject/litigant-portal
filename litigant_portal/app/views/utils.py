@@ -68,8 +68,8 @@ def topic_flow_row_get(court, topic, role, *, graph=True):
 
 
 def topic_flow_cards() -> list[dict]:
-    """``{title, description, icon, url}`` per enabled flow with a guided
-    page: the home grid's cards (#1068).
+    """``{title, description, topic, icon, url}`` per enabled flow with a
+    guided page: the home page's guide cards (#1068).
 
     One card per flow, however many a topic has, so merging a topic's flows
     (#930) or splitting one changes the cards with no code change. A topic
@@ -83,6 +83,7 @@ def topic_flow_cards() -> list[dict]:
                 {
                     "title": flow.name,
                     "description": flow.topic.description,
+                    "topic": flow.topic.title,
                     "icon": flow.topic.icon,
                     "url": reverse("pages:topic_flow", kwargs=page),
                 }
