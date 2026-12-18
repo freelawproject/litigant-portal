@@ -15,6 +15,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from pydantic import ValidationError
 
 from litigant_portal.agents.base import (
     Agent,
@@ -52,6 +53,7 @@ from litigant_portal.app.services.utils import (
     is_pool_timeout,
     release_idle_db_connection,
 )
+from litigant_portal.lp_logger import lp_logger
 
 logger = logging.getLogger(__name__)
 
@@ -445,15 +447,30 @@ def _execute_tool(
     *, tool_class, args: dict, thread_id, name: str
 ) -> ToolOutput:
     """Run a tool, normalizing unknown tools and errors into a ToolOutput."""
+    if tool_class is None:
+        return ToolOutput(result=f"Error: Unknown tool: {name}")
     try:
-        if tool_class is None:
-            raise ValueError(f"Unknown tool: {name}")
         return tool_class(**args)(thread_id=thread_id)
     except Exception as e:
         if is_pool_timeout(e):
             raise
-        logger.exception("chat_engine tool %s failed", name)
-        return ToolOutput(result=f"Error: {e}")
+        lp_logger(type=e, msg="Chat tool failed")
+        if isinstance(e, ValidationError):
+            summary = _validation_summary(e, fields=tool_class.model_fields)
+            return ToolOutput(result=f"Error: {summary}")
+        return ToolOutput(
+            result=f"Error: the tool failed ({type(e).__name__})."
+        )
+
+
+def _validation_summary(error: ValidationError, *, fields) -> str:
+    """Name each bad field and its error type, never text from the input."""
+    parts = {}
+    for detail in error.errors(include_input=False, include_url=False):
+        loc = detail["loc"]
+        field = loc[0] if loc and loc[0] in fields else "arguments"
+        parts[f"{field}: {detail['type']}"] = None
+    return "; ".join(parts)
 
 
 def _stream_error_event(thread: ChatThread | None) -> dict[str, str]:
