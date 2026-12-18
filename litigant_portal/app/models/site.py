@@ -38,6 +38,8 @@ class Site(BaseModel):
     name_image = models.FileField(
         upload_to="branding/", storage=_public_storage, blank=True
     )
+    # Written by sync_corpus; shown at the end of the Terms of Use page.
+    terms_addendum = models.TextField(blank=True)
     fast_model = models.CharField(
         max_length=128,
         blank=True,

@@ -525,8 +525,9 @@ document.addEventListener('alpine:init', () => {
     },
 
     async setUserPassword(e) {
+      const userId = this.userDialogId
       const { ok, data } = await this.postUserForm(
-        '/api/admin/users/' + this.userDialogId + '/password/',
+        '/api/admin/users/' + userId + '/password/',
         new FormData(e.currentTarget)
       )
       if (!ok) {
@@ -534,6 +535,9 @@ document.addEventListener('alpine:init', () => {
         return
       }
       this.closeUserDialogs()
+      this.patchUser(userId, data)
+      this.usersActionError = ''
+      this.usersActionNotice = data.notice
     },
 
     async sendPasswordLink() {

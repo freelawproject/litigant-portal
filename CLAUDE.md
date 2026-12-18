@@ -51,7 +51,7 @@ make docker-up-build        # Rebuild the image, then start — after a dependen
 
 **`make docker-down` does not rebuild.** It stops containers; the next `make docker` reuses the same image. When `uv.lock` or `pyproject.toml` has moved (a pull, a branch switch), use `make docker-up-build` — the Dockerfile installs dependencies in an early layer keyed on those two files, so nothing picks up a lockfile change without it. Symptom of skipping it is the same `ModuleNotFoundError` the stale tox env gives. `make docker-clean` is **not** the fix — it drops volumes and takes the Postgres data with them.
 
-**Dev URL:** `http://localhost` (or `http://portal.localhost`). Caddy runs on port 80 — **not** `:8000`. The `:8000` is the container-internal gunicorn/runserver port that Caddy proxies to (see `docker/caddy/Caddyfile`).
+**Dev URL:** `http://localhost` (or `http://portal.localhost`). Caddy listens on port 80 and proxies requests to the Django container on port 8000 (see `docker/caddy/Caddyfile`).
 
 ### Testing & Linting
 
@@ -91,7 +91,7 @@ No auto-formatter for `.html` templates — djlint runs lint-only. **Load the gl
 
 Rules for authoring user-facing content — corpus YAML, UI strings, and prompt layers that shape chat output.
 
-**The corpus is one tree, `litigant_portal/corpus/`.** It is read by `app/selectors/corpus.py` and synced into database rows by `sync_corpus`; the public flow pages and the chat assistant both render from those rows. It is a court-scoped tree plus a shared variable glossary and `forms/`, hand-maintained and validated at startup by the `checks.corpus` Django system check. A `corpus/` change reaches the page only after `sync_corpus` runs (the Docker entrypoint runs it at startup).
+**The corpus is one tree, `litigant_portal/corpus/`.** It is read by `app/selectors/corpus.py` and synced into database rows by `sync_corpus`; the public flow pages and the chat assistant both render from those rows. It is a court-scoped tree plus a shared variable glossary and `forms/`, hand-maintained and validated at startup by the `checks.corpus` Django system check. A `corpus/` change reaches the page only after `sync_corpus` runs (locally the Docker entrypoint runs it at startup; on deployed instances the deploy workflow runs it).
 
 The rules below apply to everything you author in it:
 

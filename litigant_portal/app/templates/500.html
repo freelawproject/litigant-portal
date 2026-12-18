@@ -24,7 +24,7 @@
     </header>
     <main id="main-content" tabindex="-1" class="flex-1 focus:outline-none">
       {% trans "Sorry, there is a problem with this site" as heading %}
-      <c-molecules.error-page heading="{{ heading }}" code="500">
+      <c-molecules.error-page heading="{{ heading }}" code="{{ status_code }}">
         <p>{% trans "Try again later." %}</p>
         {% if timeout_minutes %}
           <p>

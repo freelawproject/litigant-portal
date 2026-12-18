@@ -1,10 +1,8 @@
 name: Deploy to Court Accounts
 
+# Court deploys run only by hand: a merge to main deploys prod, and the courts
+# get a release when a maintainer runs this workflow (weekly, Friday afternoons).
 on:
-  workflow_run:
-    workflows: ['Build and Push to Docker Hub']
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       image_tag:
@@ -14,10 +12,13 @@ on:
         description: Comma-separated court names, or all
         required: true
         default: all
+      skip_web_deploy:
+        description: Run migrations only and leave litigant-web on its current image
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  pull-requests: read
   id-token: write
 
 env:
@@ -26,49 +27,27 @@ env:
 
 jobs:
   plan:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       skip_web: ${{ steps.tag.outputs.skip_web }}
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
-      - name: Read merged PR labels
-        id: labels
-        if: ${{ github.event_name == 'workflow_run' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          LABELS=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/pulls" --jq '[.[].labels[].name] | join(",")')
-          echo "labels=$LABELS" >> "$GITHUB_OUTPUT"
-          echo "Labels: $LABELS"
-
       - name: Resolve image tag
         id: tag
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_TAG: ${{ github.event.inputs.image_tag }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          LABELS: ${{ steps.labels.outputs.labels }}
+          TAG: ${{ github.event.inputs.image_tag }}
+          SKIP_WEB: ${{ github.event.inputs.skip_web_deploy }}
         run: |
-          if [[ ",$LABELS," == *",skip-deploy,"* ]]; then
-            echo "::notice::skip-deploy label: no image was published, nothing to deploy"
-            exit 0
-          fi
-          if [[ ",$LABELS," == *",skip-web-deploy,"* ]]; then
-            echo "::notice::skip-web-deploy label: migrations only, litigant-web keeps its image"
+          if [ "$SKIP_WEB" = "true" ]; then
+            echo "::notice::skip_web_deploy: migrations only, litigant-web keeps its image"
             echo "skip_web=true" >> "$GITHUB_OUTPUT"
           fi
-          if [ -n "$INPUT_TAG" ]; then
-            TAG="$INPUT_TAG"
-            STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/$TAG...main" --jq .status || true)
-            if [ "$STATUS" != "ahead" ] && [ "$STATUS" != "identical" ]; then
-              echo "::error::$TAG is not a commit on main"
-              exit 1
-            fi
-          else
-            TAG="${HEAD_SHA::7}"
+          STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/$TAG...main" --jq .status || true)
+          if [ "$STATUS" != "ahead" ] && [ "$STATUS" != "identical" ]; then
+            echo "::error::$TAG is not a commit on main"
+            exit 1
           fi
           for attempt in 1 2 3; do
             if docker manifest inspect "$IMAGE:$TAG-prod" > /dev/null; then
@@ -115,7 +94,7 @@ jobs:
               MATRIX=$(jq -c --argjson e "$ENTRY" '. + [$e]' <<< "$MATRIX")
             done
           fi
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$MATRIX" = "[]" ]; then
+          if [ "$MATRIX" = "[]" ]; then
             echo "::error::no court has an AWS account ID variable"
             exit 1
           fi
@@ -174,10 +153,18 @@ jobs:
         run: kubectl wait pods -n "$EKS_NAMESPACE" --for condition=Ready --timeout=300s "$TEMP_POD"
 
       - name: Collect static assets
-        run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage collectstatic --noinput --clear
+        run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage collectstatic --noinput
 
       - name: Apply migrations
         run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage migrate --noinput
+
+      # The corpus follows the web rollout: old code must not render new rows.
+      - name: Sync corpus
+        if: ${{ needs.plan.outputs.skip_web != 'true' }}
+        run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage sync_corpus --strict
+
+      - name: Bootstrap superuser
+        run: kubectl exec -n "$EKS_NAMESPACE" "$TEMP_POD" -- manage bootstrap_superuser
 
       - name: Delete temporary pod
         run: kubectl delete pod -n "$EKS_NAMESPACE" "$TEMP_POD"

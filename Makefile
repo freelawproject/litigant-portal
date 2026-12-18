@@ -2,7 +2,7 @@
 	   css css-watch css-minify clean \
 	   check migrate shell collectstatic superuser translation-files \
 	   docker docker-build docker-up-build docker-down docker-logs docker-bash docker-clean \
-	   docassemble-up docassemble-down \
+	   docassemble docassemble-down \
 	   file-issue screenshots build-image push-image
 
 # Guard for commands that require the Docker container to be running
@@ -146,7 +146,7 @@ docker-bash: ## Open a bash shell in the Django container
 docker-clean: ## Remove containers, volumes, and images
 	docker compose down -v --rmi local
 
-docassemble-up: ## Start local docassemble (http://localhost:8100)
+docassemble: ## Start local docassemble (http://localhost:8100)
 	docker compose -f docker-compose.docassemble.yml up -d
 
 docassemble-down: ## Stop local docassemble
