@@ -1,8 +1,10 @@
 import asyncio
 import json
 import socket
-from collections.abc import Coroutine, Generator
+from collections.abc import Callable, Coroutine, Generator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from contextvars import copy_context
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -113,10 +115,25 @@ async def _recover_stalled() -> None:
         await asyncio.sleep(RECOVERY_INTERVAL_SECONDS)
 
 
+async def _wait_for_turn(turn: asyncio.Future[None]) -> None:
+    # Procrastinate sets the abort reason before cancelling the task.
+    # Keep the conversation lock until the thread observes Stop, saves
+    # the reply and releases the socket, even if cancelled again.
+    cancelled = False
+    while not turn.done():
+        try:
+            await asyncio.shield(turn)
+        except asyncio.CancelledError:
+            cancelled = True
+    turn.result()
+    if cancelled:
+        raise asyncio.CancelledError
+
+
 class ChatRuntime:
     """
-    One registry per process. Only the listener loop touches the registry,
-    sockets and drafts. Procrastinate calls register and publish from threads.
+    The event loop owns the threads, flow registry, sockets and drafts.
+    Chat threads call register and publish while executing their turns.
     """
 
     def __init__(self, execute: RunTurn) -> None:
@@ -124,6 +141,45 @@ class ChatRuntime:
         self.worker_id = uuid4()
         self.loop = asyncio.get_running_loop()
         self.flows: dict[UUID, ChatFlow] = {}
+        self._warm_thread: ThreadPoolExecutor | None = None
+        self._warm_jobs = 0
+
+    async def run_in_thread(self, work: Callable[[], None]) -> None:
+        """
+        Procrastinate limits concurrent jobs. Give the first job the warm
+        thread and retire each additional thread when its turn finishes.
+        """
+        context = copy_context()
+        warm = self._warm_thread
+        if warm is None or self._warm_jobs:
+            extra = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="chat-extra"
+            )
+            try:
+                turn = self.loop.run_in_executor(extra, context.run, work)
+            except RuntimeError as error:
+                if warm is None:
+                    raise
+                # The queue already handed us this turn. If the OS refuses
+                # another thread, let the warm thread take it when free.
+                lp_logger(
+                    source="worker",
+                    type=error,
+                    msg="Chat thread unavailable, waiting for warm thread",
+                )
+            else:
+                await _wait_for_turn(turn)
+                return
+            finally:
+                extra.shutdown(wait=False)
+
+        self._warm_jobs += 1
+        try:
+            await _wait_for_turn(
+                self.loop.run_in_executor(warm, context.run, work)
+            )
+        finally:
+            self._warm_jobs -= 1
 
     def _on_loop(self, operation: Coroutine[Any, Any, None]) -> None:
         asyncio.run_coroutine_threadsafe(operation, self.loop).result()
@@ -208,7 +264,13 @@ class ChatRuntime:
     async def run(self, concurrency: int) -> None:
         SOCKET_DIR.mkdir(mode=0o700, exist_ok=True)
         path = socket_path(self.worker_id)
+        warm = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="chat-warm"
+        )
         try:
+            # Executors start threads lazily. Start this one before claiming jobs.
+            await self.loop.run_in_executor(warm, lambda: None)
+            self._warm_thread = warm
             async with (
                 unix_serve(
                     self.attach, path, compression=None, close_timeout=1
@@ -231,6 +293,8 @@ class ChatRuntime:
                 finally:
                     recovery.cancel()
         finally:
+            self._warm_thread = None
+            warm.shutdown(wait=False)
             path.unlink(missing_ok=True)
             lp_logger(
                 source="worker", type=EVENTS.info, msg="Chat worker stopped"

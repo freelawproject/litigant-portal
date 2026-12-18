@@ -43,12 +43,16 @@ def _finish(
 
 
 @app.task(queue="chat", pass_context=True)
-def chat(context: JobContext, *, turn_id: str) -> None:
+async def chat(context: JobContext, *, turn_id: str) -> None:
     """
-    Claim a turn and stream it from the worker thread. Only the turn ID
-    crosses the queue. The worker command supplies the local runner.
+    Only the turn ID crosses the queue. The worker supplies the runtime
+    and chooses a chat thread for the blocking work.
     """
     runtime: ChatRuntime = context.additional_context["runtime"]
+    await runtime.run_in_thread(lambda: _run_turn(runtime, context, turn_id))
+
+
+def _run_turn(runtime: ChatRuntime, context: JobContext, turn_id: str) -> None:
     turns = ChatTurn.objects.filter(pk=turn_id, job_id=context.job.id)
     with runtime.register(UUID(turn_id)) as flow:
         outcome = None
