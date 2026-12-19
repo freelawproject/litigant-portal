@@ -12,18 +12,37 @@ Views call the [chat service](../app/services/chat.py) to submit a message, chec
 | `models.py`   | Turn order, submission identity, execution status and worker route.     |
 | `services.py` | Enqueue work, look up status and outstanding turns, and request Stop.   |
 | `tasks.py`    | Claim a turn, run it, save its status and release its route.            |
-| `runtime.py`  | Run the worker and keep a process-local registry of active flows.       |
+| `runtime.py`  | Manage chat threads, active flows and the private WebSocket listener.   |
+| `scaling.py`  | Run Procrastinate and start or retire workers in this replica.          |
 | `sockets.py`  | Route `/ws/chat/{turn_id}` to the owning worker and attach the browser. |
 
 Access follows `ChatThread.identity` when an anonymous visitor signs in and merges their answers. The [state module](../state/README.md) owns case facts and projection.
 
 ## Running a worker
 
-After `manage migrate`, the `web-dev` and `web-prod` entry points run Uvicorn and `manage chat_worker` as siblings. The separate commands are `web-only` and `manage chat_worker --concurrency 2`. Two slots let us observe two simultaneous turns and a third queued turn. The worker loads changes on restart.
+After `manage migrate`, the `web-dev` and `web-prod` entry points start Uvicorn and `manage chat_worker` as siblings. To run them separately, use `web-only` and `manage chat_worker`. Restart the worker to load changes.
+
+Each replica keeps one worker process and one chat thread ready. Overlapping turns get extra threads that exit when their turns finish. Each process has its own private WebSocket listener. Each turn gets a fresh `ChatFlow` and browser connection.
+
+When all local slots are busy, the warm process checks for runnable chats immediately and every 250 ms while another process is allowed. A follow-up waiting on the current conversation cannot trigger scale-up. An independent chat can. Extra processes claim jobs from the same PostgreSQL queue. After the idle interval they stop taking jobs, finish any turn claimed in the meantime and exit.
+
+| Environment variable        | Command option    | Default | Scope                                                     |
+| --------------------------- | ----------------- | ------: | --------------------------------------------------------- |
+| `CHAT_WORKER_MAX_THREADS`   | `--concurrency`   |      24 | Simultaneous turns per process, including the warm thread |
+| `CHAT_WORKER_MAX_PROCESSES` | `--max-processes` |       2 | Processes per replica, including the warm process         |
+| `CHAT_WORKER_IDLE_SECONDS`  | `--idle-seconds`  |      30 | Idle time before retiring an extra process                |
+
+Use positive integers. Command options override the environment. Set `CHAT_WORKER_MAX_PROCESSES=1` to keep thread scaling within a single process. At capacity, additional turns stay queued.
 
 After a worker claims a turn, the chat service builds the assistant, resolves its model and loads the conversation through that turn. The [agent loop](../agents/engine.py) reads LiteLLM events, requests tools and runs any configured review. The service saves completed messages, tool results and review records. The worker sends visible events to the attached browser.
 
 The browser submits a turn and the worker calls `chat.run_turn`. Evaluations call `chat.run` inline with the same agent loop.
+
+## Database connections
+
+Chat workers use connections outside the web pool. With the locked dependencies, each worker uses four Procrastinate pool connections and one listener. Allow one more connection per busy chat thread and one per replica for recovery. Threads release idle database connections before inference.
+
+At the defaults, budget `2 × (4 + 1 + 24) + 1 = 59` chat connections per replica. One Uvicorn process with the default pool adds 12, bringing the estimate to 71. Check the court’s actual connection limit and peak replica count before rollout.
 
 ## Coordinated rollout
 
@@ -53,4 +72,4 @@ Several turns can be queued in one conversation. Only one can be running or stop
 
 The event loop owns the socket and draft. A disconnect detaches the browser. The worker commits the final reply and status together before sending `done`. If the write fails, the browser receives an error. Reconnect reads saved messages, turn status and current case facts.
 
-Every 30 seconds each worker checks Procrastinate for jobs whose worker stopped sending heartbeats. Recovery keeps committed replies and marks unfinished turns interrupted before releasing the next job in the conversation. It never repeats inference or tools. Incomplete tool requests stay in the audit export. Only calls with results appear in subsequent prompts and the conversation view.
+Every 30 seconds the warm process in each replica checks Procrastinate for jobs whose worker stopped sending heartbeats. This interval is independent of the idle timeout. Recovery keeps committed replies and marks unfinished turns interrupted before releasing the next job in the conversation. It never repeats inference or tools. Incomplete tool requests stay in the audit export. Only calls with results appear in subsequent prompts and the conversation view.

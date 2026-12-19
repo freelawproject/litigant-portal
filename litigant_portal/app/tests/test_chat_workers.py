@@ -34,7 +34,7 @@ from litigant_portal.app.selectors.chat_engine import chat_thread_export_data
 from litigant_portal.app.services import chat, chat_engine
 from litigant_portal.app.session import LAST_ACTIVITY_KEY
 from litigant_portal.app.tests.test_prompt_artifacts import _chunk
-from litigant_portal.workers import runtime, tasks
+from litigant_portal.workers import runtime, scaling, tasks
 from litigant_portal.workers.sockets import chat_socket
 from litigant_portal.workers.types import (
     ChatEventType,
@@ -51,6 +51,28 @@ def submit(client, **fields):
     response = client.post(TURNS, {"submission_id": uuid4(), **fields})
     assert response.status_code == 202
     return response.json()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_scaling_ignores_follow_ups_locked_by_a_running_turn(client):
+    first = submit(client, message="First")
+    submit(client, message="Next", thread_id=first["thread_id"])
+    submit(client, message="Independent")
+
+    async def check_demand():
+        with app.replace_connector(DjangoConnector().get_worker_connector()):
+            async with app.open_async():
+                worker_id = await app.job_manager.register_worker()
+                try:
+                    # One independent chat is runnable after the first claim.
+                    await app.job_manager.fetch_job(["chat"], worker_id)
+                    assert await scaling._has_waiting_chat()
+                    await app.job_manager.fetch_job(["chat"], worker_id)
+                    assert not await scaling._has_waiting_chat()
+                finally:
+                    await app.job_manager.unregister_worker(worker_id)
+
+    asyncio.run(check_demand())
 
 
 def test_retry_reuses_the_original_thread_message_and_job(client):

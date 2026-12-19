@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from argparse import SUPPRESS
 from contextlib import ExitStack
 from typing import Any
@@ -40,17 +41,22 @@ class Command(BaseCommand):
     help = "Run the chat queue and its private WebSocket listener."
 
     def add_arguments(self, parser: CommandParser) -> None:
-        parser.add_argument("--concurrency", type=int, default=2)
+        parser.add_argument(
+            "--concurrency",
+            type=int,
+            default=os.environ.get("CHAT_WORKER_MAX_THREADS", "24"),
+            help="Maximum simultaneous chat turns per worker process.",
+        )
         parser.add_argument(
             "--max-processes",
             type=int,
-            default=1,
+            default=os.environ.get("CHAT_WORKER_MAX_PROCESSES", "2"),
             help="Maximum local chat processes, including the warm worker.",
         )
         parser.add_argument(
             "--idle-seconds",
             type=int,
-            default=30,
+            default=os.environ.get("CHAT_WORKER_IDLE_SECONDS", "30"),
             help="Retire extra processes after this many idle seconds.",
         )
         parser.add_argument("--parent-fd", type=int, help=SUPPRESS)

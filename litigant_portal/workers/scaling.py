@@ -198,6 +198,8 @@ class WorkerPool:
         local, remote = socket.socketpair()
         try:
             with remote:
+                # Pass the resolved limits so inherited environment values
+                # cannot override the command line. Only the parent scales.
                 process = await asyncio.create_subprocess_exec(
                     sys.executable,
                     "-m",
@@ -205,6 +207,10 @@ class WorkerPool:
                     "chat_worker",
                     "--concurrency",
                     str(self.concurrency),
+                    "--max-processes",
+                    "1",
+                    "--idle-seconds",
+                    str(self.idle_seconds),
                     "--parent-fd",
                     str(remote.fileno()),
                     pass_fds=(remote.fileno(),),
