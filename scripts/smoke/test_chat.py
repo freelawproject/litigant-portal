@@ -30,7 +30,7 @@ def test_chat_streams_reply(page: Page) -> None:
         page.goto("/chat/")
     check_reply(page, opening.value, events)
 
-    page.get_by_role("textbox", name="Type your message...").fill("Hello")
+    page.get_by_role("textbox", name="Your message").fill("Hello")
     with page.expect_response(is_submission) as message:
         page.get_by_role("button", name="Send", exact=True).click()
     check_reply(page, message.value, events)

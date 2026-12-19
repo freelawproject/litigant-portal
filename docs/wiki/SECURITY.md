@@ -84,6 +84,50 @@ The ignore list is the only override. Do not add a skip label, mark the job `con
 
 ---
 
+## Error Reporting (Sentry)
+
+Unhandled errors, in a request or in a management command, and ERROR log records from `litigant_portal.*` loggers go to Sentry, one Sentry project per instance. Almost every request carries litigant data, so an event keeps only what locates the bug, and no values. The `before_send` hook in `litigant_portal/sentry.py` strips each event, and `litigant_portal/app/tests/test_sentry.py` proves it.
+
+What an event contains:
+
+| Field       | Example                                                    |
+| ----------- | ---------------------------------------------------------- |
+| Error type  | `KeyError`                                                 |
+| Frames      | File, function, line number and the source lines around it |
+| Route       | `/t/<slug:court>/<slug:topic>/<slug:role>/`, not the URL   |
+| Method      | `POST`                                                     |
+| Log message | The message template, for an event from a log record       |
+| Environment | `SENTRY_ENVIRONMENT`, or `DEPLOYMENT_ENV` when unset       |
+| Release     | `GIT_SHA`                                                  |
+| Server name | The pod's hostname                                         |
+
+What is never sent:
+
+- Exception messages. A `KeyError` shows its file and line, but not the key.
+- Local variables in frames.
+- The request body, query string, cookies and headers.
+- The real URL. Invite, email verification and password reset links carry a token in the path, so only the route pattern is sent.
+- User id, email and IP address.
+- Breadcrumbs (earlier log lines, SQL, outgoing requests).
+- The values filled into a log message, and a log record's `extra` fields.
+- Log records from other packages. LiteLLM's error text can repeat a prompt.
+- Log records from the browser (`/api/logs/`), which take free text from any visitor.
+
+The SDK is pinned below 3.0, because 3.x collects bodies, cookies, frame variables and AI inputs by default. Only the Django, logging, excepthook and atexit integrations run, so the SDK turns on nothing for the other packages it finds (OpenAI, boto3, Redis, httpx). Tracing is off.
+
+### Configuration
+
+| Variable             | Default          | Purpose                                         |
+| -------------------- | ---------------- | ----------------------------------------------- |
+| `SENTRY_DSN`         | empty            | The instance's Sentry project. Empty sends none |
+| `SENTRY_ENVIRONMENT` | `DEPLOYMENT_ENV` | The environment name on each event              |
+
+### Testing
+
+Sign in as FLP Staff and open `/api/sentry-fail/`. It fails on purpose with a 500 page. Within a minute, a `SentryTestError` event is in the instance's Sentry project, with the environment and release set. Everyone else gets a 403.
+
+---
+
 ## Content Security Policy (CSP)
 
 CSP prevents XSS attacks by controlling which resources can load.

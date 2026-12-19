@@ -14,7 +14,7 @@ from django.http import (
     HttpResponseNotAllowed,
 )
 from django.shortcuts import redirect, render, resolve_url
-from django.urls import reverse, reverse_lazy
+from django.urls import Resolver404, resolve, reverse, reverse_lazy
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.clickjacking import xframe_options_sameorigin
@@ -52,8 +52,11 @@ from litigant_portal.app.views.utils import (
     activity_threads,
     admin_tabs,
     briefcase_answers,
+    new_home_shown,
     role_choices,
     topic_flow_cards,
+    topic_flow_row_get,
+    topic_prompts,
 )
 
 
@@ -69,6 +72,8 @@ def home(request):
             "topic_cards": topic_flow_cards(),
             "briefcase_groups": briefcase_answers(request),
             "activity_threads": activity_threads(request),
+            "prompts": topic_prompts(),
+            "new_home": new_home_shown(),
         },
     )
 
@@ -84,8 +89,35 @@ def chat_view(request):
     return render(
         request,
         "pages/chat/index.html",
-        {"briefcase_groups": briefcase_answers(request)},
+        {
+            "briefcase_groups": briefcase_answers(request),
+            "guide_url": _guide_url(request.GET.get("guide", "")),
+            "prompts": topic_prompts(),
+        },
     )
+
+
+def _guide_url(path):
+    """The guide page at ``path``, rebuilt from its route, or the home
+    page's guide cards when ``path`` is not an enabled guide here."""
+    fallback = reverse("pages:home") + "#guides"
+    try:
+        parts = urlsplit(path)
+    except ValueError:
+        return fallback
+    if parts.scheme or parts.netloc or not parts.path.startswith("/"):
+        return fallback
+    try:
+        match = resolve(parts.path)
+    except Resolver404:
+        return fallback
+    if match.view_name != "pages:topic_flow":
+        return fallback
+    try:
+        topic_flow_row_get(**match.kwargs, graph=False)
+    except Http404:
+        return fallback
+    return reverse("pages:topic_flow", kwargs=match.kwargs)
 
 
 def start_over(request):
@@ -238,6 +270,11 @@ def about(request):
 def privacy(request):
     """Privacy page - data practices and user rights."""
     return render(request, "pages/privacy.html")
+
+
+def terms(request):
+    """Terms of Use page, with the court's addendum when it has one."""
+    return render(request, "pages/terms.html", {"site": site_get()})
 
 
 def get_help(request):

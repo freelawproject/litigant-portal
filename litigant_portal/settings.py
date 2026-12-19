@@ -3,11 +3,13 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import sentry_sdk
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 from django.utils.csp import CSP
 
 from litigant_portal.app.features import parse_deployment_env, parse_pilot
+from litigant_portal.sentry import sentry_options
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +41,19 @@ FEEDBACK_EMAIL = os.environ.get("FEEDBACK_EMAIL") or "LpFeedback@free.law"
 GIT_SHA = os.environ.get("GIT_SHA", "unknown")
 GIT_BRANCH = os.environ.get("GIT_BRANCH", "")
 APP_BUILD_TIME = os.environ.get("BUILD_TIME", "")
+
+# Error reporting. Off without a DSN; litigant_portal/sentry.py strips
+# every event down to the error type, code locations and route.
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "").strip()
+SENTRY_ENVIRONMENT = (
+    os.environ.get("SENTRY_ENVIRONMENT", "").strip() or DEPLOYMENT_ENV
+)
+if SENTRY_DSN:
+    sentry_sdk.init(
+        **sentry_options(
+            dsn=SENTRY_DSN, environment=SENTRY_ENVIRONMENT, release=GIT_SHA
+        )
+    )
 
 LOGGING = {
     "version": 1,
@@ -142,6 +157,7 @@ PROCRASTINATE_IMPORT_PATHS = ["litigant_portal.workers.tasks"]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "litigant_portal.app.middleware.NoStoreMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "litigant_portal.app.middleware.SitePasswordMiddleware",
@@ -354,6 +370,7 @@ SITE_ID = 1
 ACCOUNT_ADAPTER = "litigant_portal.app.adapters.AccountAdapter"
 ACCOUNT_FORMS = {
     "reset_password": "litigant_portal.app.forms.PublicResetPasswordForm",
+    "signup": "litigant_portal.app.forms.SignupForm",
 }
 ACCOUNT_LOGIN_METHODS = {"email"}  # Email-based login (not username)
 ACCOUNT_SIGNUP_FIELDS = [
@@ -524,7 +541,7 @@ CORPUS_COURT = os.environ.get("CORPUS_COURT") or None
 # An anonymous session with no request for this many seconds is ended, so
 # the next person on a shared device does not see it. 0 turns it off.
 ANONYMOUS_SESSION_TIMEOUT_SECONDS = int(
-    os.environ.get("ANONYMOUS_SESSION_TIMEOUT_SECONDS", "").strip() or 300
+    os.environ.get("ANONYMOUS_SESSION_TIMEOUT_SECONDS", "").strip() or 1800
 )
 
 # Audit window: cleanup_sessions keeps chat activity this many days.

@@ -729,6 +729,10 @@ document.addEventListener('alpine:init', () => {
     // Conversation
     messages: [],
     conversationEmpty: true,
+    // The toolbar's delete and New chat wait for the person's first
+    // message: the automatic greeting alone is not a conversation to act on.
+    hasQuestion: false,
+    noQuestion: true,
     input: '',
     threadId: null,
     sequence: 0,
@@ -741,7 +745,6 @@ document.addEventListener('alpine:init', () => {
     navigationId: 0,
     pendingOpening: null,
     sendDisabled: true,
-    menuOpen: false,
     confirmingDelete: false,
     thinkingVisible: false,
     checkingVisible: false,
@@ -898,6 +901,7 @@ document.addEventListener('alpine:init', () => {
       // keeps writing into its own buffer.
       this.messages = []
       this.conversationEmpty = true
+      this.updateQuestion()
       this.setState({})
       this.refreshBriefcase()
       this.clearInput()
@@ -934,12 +938,9 @@ document.addEventListener('alpine:init', () => {
       }
     },
 
-    toggleMenu() {
-      this.menuOpen = !this.menuOpen
-    },
-
-    closeMenu() {
-      this.menuOpen = false
+    updateQuestion() {
+      this.hasQuestion = this.messages.some((m) => m.isUser)
+      this.noQuestion = !this.hasQuestion
     },
 
     // --- Drawers ---
@@ -962,7 +963,6 @@ document.addEventListener('alpine:init', () => {
     // Open the delete-confirmation modal for the active thread.
     deleteThread() {
       if (!this.threadId) return
-      this.closeMenu()
       this.confirmingDelete = true
     },
 
@@ -1025,6 +1025,7 @@ document.addEventListener('alpine:init', () => {
         this.setState(live.state)
         this.rememberThread(live.turnId)
         this.conversationEmpty = false
+        this.updateQuestion()
         this.clearInput()
         this.clearAttachments()
         this.markActive()
@@ -1059,6 +1060,7 @@ document.addEventListener('alpine:init', () => {
         this.messages = placeCardsAfterReply((data.items || []).map(buildItem))
         this.setState(data.state)
         this.conversationEmpty = this.messages.length === 0
+        this.updateQuestion()
         this.markActive()
         this.updateThinking()
         this.scrollToBottom()
@@ -1121,6 +1123,21 @@ document.addEventListener('alpine:init', () => {
       this.input = ''
       this.refreshSendState()
       this.$nextTick(() => this.autoResize(this.$refs.input))
+    },
+
+    // Not while a thread loads: it may already hold a question.
+    get showPrompts() {
+      return this.noQuestion && !this.loadingThread
+    },
+
+    // A suggested prompt fills the box for the person to edit or send.
+    usePrompt(e) {
+      this.input = e.currentTarget.dataset.prompt
+      this.refreshSendState()
+      this.$nextTick(() => {
+        this.autoResize(this.$refs.input)
+        this.$refs.input?.focus()
+      })
     },
 
     // Send the composer's text and chips; true when a message went out.
@@ -1202,6 +1219,7 @@ document.addEventListener('alpine:init', () => {
         socket: null,
       }
       this.conversationEmpty = false
+      this.updateQuestion()
       this.streaming = true
       this.setThreadStatus(threadId, 'streaming')
       this.refreshSendState()
@@ -1285,6 +1303,7 @@ document.addEventListener('alpine:init', () => {
       stream.hadAssistantText = false
       stream.state = data.state
       if (this.attached(stream)) {
+        this.updateQuestion()
         this.threadTitle = data.description || NEW_CHAT_TITLE
         this.setState(data.state)
         this.scrollToBottom()

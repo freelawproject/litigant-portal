@@ -70,6 +70,7 @@ app_patterns = [
         name="court_branding",
     ),
     path("privacy/", pages.privacy, name="privacy"),
+    path("terms/", pages.terms, name="terms"),
     path("help/", pages.get_help, name="help"),
     path("accessibility/", pages.accessibility, name="accessibility"),
     path("style-guide/", design_system.style_guide, name="style_guide"),
@@ -199,6 +200,7 @@ urlpatterns = [
     path("api/logs/", logging_views.browser_log, name="browser_log"),
     path("api/csp-report/", csp.csp_report, name="csp_report"),
     path("api/session/", session.session_status, name="session_status"),
+    path("api/sentry-fail/", errors.sentry_fail, name="sentry_fail"),
     # App Routes
     *i18n_patterns(
         path(

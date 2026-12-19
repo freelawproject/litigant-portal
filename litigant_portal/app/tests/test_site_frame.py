@@ -100,6 +100,7 @@ class SiteMenuTests(TestCase):
         "pages:help",
         "pages:about",
         "pages:privacy",
+        "pages:terms",
         "pages:accessibility",
     )
     FREE_LAW_LINK = 'href="https://free.law"'

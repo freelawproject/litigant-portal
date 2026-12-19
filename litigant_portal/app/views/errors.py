@@ -2,9 +2,11 @@ import logging
 import sys
 
 from django.conf import settings
+from django.contrib.auth.decorators import permission_required
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.template.loader import render_to_string
 from django.utils.translation import gettext as _
+from django.views.decorators.http import require_GET
 
 from litigant_portal.app.services.utils import is_pool_timeout
 
@@ -58,3 +60,14 @@ def _error_page(request: HttpRequest, *, status: int) -> HttpResponse:
             content_type="text/plain; charset=utf-8",
         )
     return HttpResponse(html, status=status)
+
+
+class SentryTestError(Exception):
+    pass
+
+
+@require_GET
+@permission_required("app.manage_site", raise_exception=True)
+def sentry_fail(request: HttpRequest) -> HttpResponse:
+    """Fail on purpose, so staff can check that errors reach Sentry."""
+    raise SentryTestError

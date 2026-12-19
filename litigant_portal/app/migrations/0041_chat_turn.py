@@ -7,7 +7,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("app", "0038_state"),
+        ("app", "0040_userprofile_terms_acceptance"),
     ]
 
     operations = [

@@ -19,44 +19,26 @@
 
 {% block content %}
   <section class="flex-1 min-w-0 flex flex-col min-h-0">
-    {# Toolbar — thread title + actions on the left, New chat on the right #}
+    {% trans "Ask a question" as page_heading %}
+    {% trans "AI assistant" as page_label %}
+    {% trans "Want step-by-step instructions?" as guide_text %}
+    {% trans "Follow the guide" as guide_label %}
+    <c-molecules.page-title title="{{ page_heading }}" label="{{ page_label }}" label_variant="info" class="flex-shrink-0">
+      <c-molecules.cross-link text="{{ guide_text }}" link_label="{{ guide_label }}" icon="book-open" href="{{ guide_url }}" class="" />
+    </c-molecules.page-title>
+    {# Toolbar: the thread title on the left, its actions on the right. Until the first question it holds a placeholder at the same height. #}
     <div class="flex items-center justify-between gap-2 px-4 py-2 border-b border-greyscale-200 flex-shrink-0 min-h-13">
-      <div class="flex items-center gap-2 min-w-0">
-        {# Thread title + actions menu (only with an active thread loaded) #}
-        <div x-show="threadId" x-cloak class="flex items-center gap-1 min-w-0">
-        <h2 class="text-sm font-medium text-greyscale-800 truncate" x-text="threadTitle"></h2>
-        <div class="relative flex-shrink-0 flex items-center">
-          <button type="button"
-                  x-on:click="toggleMenu"
-                  x-bind:aria-expanded="menuOpen"
-                  aria-haspopup="true"
-                  aria-label='{% trans "Thread actions" %}'
-                  class="inline-flex items-center justify-center w-7 h-7 rounded-md text-greyscale-500 hover:bg-greyscale-100 cursor-pointer transition-colors">
-            <c-atoms.icon name="chevron-down" class="w-4 h-4" />
-          </button>
-          {# Dropdown — anchored below the chevron #}
-          <div x-show="menuOpen"
-               x-cloak
-               x-on:click.outside="closeMenu"
-               x-on:keydown.escape.window="closeMenu"
-               x-transition
-               class="absolute left-0 top-full mt-1 w-44 bg-white rounded-lg shadow-lg border border-greyscale-200 py-1 z-50"
-               role="menu">
-            <button type="button"
-                    role="menuitem"
-                    x-on:click="deleteThread"
-                    class="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-red-600 hover:bg-red-50 cursor-pointer">
-              <c-atoms.icon name="trash" class="w-4 h-4" />
-              {% trans "Delete" %}
-            </button>
-          </div>
-        </div>
-        </div>
+      <div class="min-w-0">
+        <p x-show="noQuestion" class="text-sm text-greyscale-500">{% trans "New conversation" %}</p>
+        <h2 x-show="hasQuestion" x-cloak x-text="threadTitle" class="text-sm font-medium text-greyscale-800 truncate"></h2>
       </div>
-      <div class="flex items-center gap-2 flex-shrink-0">
-        {# New chat #}
+      <div class="flex items-center gap-3 flex-shrink-0">
+        <c-atoms.button variant="ghost" size="sm" x-show="hasQuestion" x-cloak x-on:click="deleteThread" class="cursor-pointer hover:text-red-600 hover:bg-red-50">
+          <c-atoms.icon name="trash" class="w-4 h-4" />
+          {% trans "Delete" %}
+        </c-atoms.button>
         <button type="button"
-                x-show="threadId"
+                x-show="hasQuestion"
                 x-cloak
                 x-on:click="newChat"
                 class="flex-shrink-0 inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:text-primary-700 cursor-pointer">
@@ -221,35 +203,46 @@
             {% trans "Send a message to share these files with the assistant." %}
           </p>
         </div>
-        <div class="relative">
-          <textarea x-ref="input"
-                    x-bind:value="input"
-                    x-on:input="updateInput"
-                    x-on:keydown="handleKeydown"
-                    x-bind:disabled="composerDisabled"
-                    rows="2"
-                    placeholder='{% trans "Type your message..." %}'
-                    class="block w-full resize-none rounded-lg border border-greyscale-300 py-2.5 pl-3 pr-12 text-sm leading-relaxed min-h-18 max-h-40 overflow-y-auto focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-greyscale-50"></textarea>
-          <div class="absolute bottom-2 right-2 flex">
-            <button type="submit"
-                    x-show="showSend"
-                    x-bind:disabled="sendDisabled"
-                    aria-label='{% trans "Send" %}'
-                    class="inline-flex items-center justify-center w-7 h-7 rounded-md bg-primary-600 text-white hover:bg-primary-700 disabled:bg-greyscale-200 disabled:text-greyscale-400 cursor-pointer disabled:cursor-default transition-colors duration-200">
-              <c-atoms.icon name="arrow-up" class="w-4 h-4" />
-            </button>
-            <button type="button"
-                    x-cloak
-                    x-show="showStop"
-                    x-on:click="stop"
-                    x-bind:disabled="stopping"
-                    aria-label='{% trans "Stop response" %}'
-                    title='{% trans "Stop response" %}'
-                    class="inline-flex items-center justify-center w-7 h-7 rounded-md bg-primary-600 text-white hover:bg-primary-700 disabled:bg-greyscale-400 cursor-pointer disabled:cursor-default">
-              <c-atoms.icon name="stop" style="solid" class="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+        <c-molecules.prompt-list :prompts="prompts" x-show="showPrompts" x-cloak class="mb-3" />
+        {% trans "Your message" as message_label %}
+        {% trans "AI can make mistakes. This is legal information, not legal advice." as ai_notice %}
+        {% with input_id="chat-input" %}
+        <c-molecules.form-field label="{{ message_label }}" id="{{ input_id }}" help_text="{{ ai_notice }}">
+          <c-slot name="control">
+            <div class="relative">
+              <textarea x-ref="input"
+                        id="{{ input_id }}"
+                        aria-describedby="{{ input_id }}-help"
+                        x-bind:value="input"
+                        x-on:input="updateInput"
+                        x-on:keydown="handleKeydown"
+                        x-bind:disabled="composerDisabled"
+                        rows="2"
+                        placeholder='{% trans "Type your message..." %}'
+                        class="block w-full resize-none rounded-lg border border-greyscale-300 py-2.5 pl-3 pr-12 text-sm leading-relaxed min-h-18 max-h-40 overflow-y-auto focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-greyscale-50"></textarea>
+              <div class="absolute bottom-2 right-2 flex">
+                <button type="submit"
+                        x-show="showSend"
+                        x-bind:disabled="sendDisabled"
+                        aria-label='{% trans "Send" %}'
+                        class="inline-flex items-center justify-center w-7 h-7 rounded-md bg-primary-600 text-white hover:bg-primary-700 disabled:bg-greyscale-200 disabled:text-greyscale-400 cursor-pointer disabled:cursor-default transition-colors duration-200">
+                  <c-atoms.icon name="arrow-up" class="w-4 h-4" />
+                </button>
+                <button type="button"
+                        x-cloak
+                        x-show="showStop"
+                        x-on:click="stop"
+                        x-bind:disabled="stopping"
+                        aria-label='{% trans "Stop response" %}'
+                        title='{% trans "Stop response" %}'
+                        class="inline-flex items-center justify-center w-7 h-7 rounded-md bg-primary-600 text-white hover:bg-primary-700 disabled:bg-greyscale-400 cursor-pointer disabled:cursor-default">
+                  <c-atoms.icon name="stop" style="solid" class="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </c-slot>
+        </c-molecules.form-field>
+        {% endwith %}
         <div class="mt-1.5 flex items-center justify-between gap-2">
           <button type="button"
                   x-on:click="openAttach"

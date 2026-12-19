@@ -1,0 +1,35 @@
+{% extends "pages/info_base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% trans "Terms of Use" %} - {% trans "Litigant Portal" %}
+{% endblock title %}
+
+{% block meta_description %}
+  {% trans "The terms for using the Litigant Portal." %}
+{% endblock meta_description %}
+
+{% block page_heading %}
+  {% trans "Terms of Use" %}
+{% endblock page_heading %}
+
+{% block lede %}
+  {% trans "The terms for using the portal." %}
+{% endblock lede %}
+
+{% block page_body %}
+  {% include "pages/terms_text.html" %}
+  {% if site.terms_addendum %}
+    <section>
+      <c-atoms.section-heading>
+        {% if site.court_name %}
+          {% blocktrans with court_name=site.court_name %}Addendum for {{ court_name }}{% endblocktrans %}
+        {% else %}
+          {% trans "Court addendum" %}
+        {% endif %}
+      </c-atoms.section-heading>
+      {{ site.terms_addendum|linebreaks }}
+    </section>
+  {% endif %}
+{% endblock page_body %}

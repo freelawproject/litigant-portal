@@ -35,11 +35,13 @@
 
 {% block content %}
 <div data-topic-flow="{{ request.path }}" data-flow-components="{{ flow_components }}" data-view-mode="{{ view_mode }}" data-confirmed-field="{{ confirmed_field }}">
-<div class="border-b border-greyscale-100 bg-primary-50 px-4 py-4">
-  <h1 class="text-xl font-bold text-greyscale-900">{{ page_title }}</h1>
-</div>
+{% trans "Guide · No AI" as guide_label %}
+<c-molecules.page-title title="{{ page_title }}" label="{{ guide_label }}" />
 
 <div class="mx-auto max-w-3xl px-4 py-8">
+  {% url 'pages:chat' as chat_url %}
+  {% trans "Have a question?" as ask_text %}
+  {% trans "Ask the AI assistant" as ask_label %}
   <p data-flow-error tabindex="-1" hidden></p>
   <p data-flow-status class="sr-only" role="status"></p>
   {% for section in rendered_sections %}
@@ -59,12 +61,16 @@
       </c-atoms.button>
     </form>
     {% endif %}
+    <c-molecules.cross-link text="{{ ask_text }}" link_label="{{ ask_label }}" icon="chat-bubble-left-ellipsis" href="{{ chat_url }}?guide={{ request.path|urlencode }}" align="center" class="mt-6 border-t border-greyscale-200 pt-4" />
   </section>
   {% empty %}
     {% if flow_complete %}
     <p role="status">{% trans "You have finished reviewing this guide. You can revisit any section using the navigation." %}</p>
     {% endif %}
   {% endfor %}
+  <p class="mt-8 text-center">
+    <c-atoms.link href="{% url 'pages:home' %}">{% trans "Exit this guide" %}</c-atoms.link>
+  </p>
 </div>
 </div>
 {% endblock content %}

@@ -9,8 +9,14 @@ from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import QuerySet
+from django.utils import timezone
 
-from litigant_portal.app.models import ChatThread, UserIdentity, UserUpload
+from litigant_portal.app.models import (
+    ChatThread,
+    UserIdentity,
+    UserProfile,
+    UserUpload,
+)
 from litigant_portal.app.permissions import (
     COURT_ADMINS_GROUP,
     FLP_STAFF_GROUP,
@@ -108,6 +114,17 @@ def user_delete(*, user: User) -> None:
     included. Permanent."""
     user_identities_delete(identities=UserIdentity.objects.filter(user=user))
     user.delete()
+
+
+def user_terms_accept(*, user: User, version: str) -> None:
+    """Record that the user agreed to this version of the Terms of Use."""
+    UserProfile.objects.update_or_create(
+        user=user,
+        defaults={
+            "terms_accepted_at": timezone.now(),
+            "terms_version": version,
+        },
+    )
 
 
 def user_identity_anonymous_ensure(*, session_key: str) -> UserIdentity:

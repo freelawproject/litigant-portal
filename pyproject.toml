@@ -71,6 +71,8 @@ dependencies = [
     "openpyxl>=3.1",
     # Token counting for attachment-size gates
     "tiktoken>=0.8",
+    # Error reporting. 3.x collects user data by default
+    "sentry-sdk[django]>=2.78,<3",
 ]
 
 [project.optional-dependencies]
