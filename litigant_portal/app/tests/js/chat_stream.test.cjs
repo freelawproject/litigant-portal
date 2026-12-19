@@ -16,15 +16,41 @@ function makeApp(
 ) {
   const components = {}
   const context = {
-    AbortController,
+    crypto: require('node:crypto'),
     FormData,
-    TextDecoder,
+    URL,
+    navigator: { onLine: true },
+    WebSocket: class {
+      static OPEN = 1
+      readyState = 1
+      sent = []
+      constructor(url) {
+        this.url = url.href
+      }
+      send(value) {
+        this.sent.push(value)
+      }
+      receive(type, fields = {}) {
+        this.onmessage({ data: JSON.stringify({ type, ...fields }) })
+      }
+      close() {
+        this.readyState = 3
+        this.onclose?.()
+      }
+    },
     URLSearchParams,
     console: { ...console, error() {} },
     fetch: fetchImpl,
     setTimeout,
     clearTimeout,
-    window: {},
+    window: {
+      location: { href: 'https://portal.test/chat/' },
+      history: {
+        replaceState(state) {
+          this.state = state
+        },
+      },
+    },
     document: {
       body: {},
       activeElement: null,
@@ -70,27 +96,25 @@ function makeApp(
 }
 
 function newStream(app) {
-  const stream = {
-    threadId: 'thread-id',
-    messages: app.messages,
-    openIndex: null,
-    failureRendered: false,
-    terminal: false,
-    receivedFirstStreamEvent: false,
-    inFlightToolIds: [],
-    hadAssistantText: false,
-    controller: new AbortController(),
-  }
-  app.activeStream = stream
-  app.streaming = true
-  return stream
+  return app.beginStream('thread-id')
 }
 
-function sse(type, fields = {}) {
-  return new TextEncoder().encode(
-    'data: ' + JSON.stringify({ type, ...fields }) + '\n\n'
-  )
+const turn = {
+  turn_id: 'acb8abff-cb48-4502-a481-e50a13527dde',
+  thread_id: '2aefd939-ee3e-4a52-87cf-fc069a1c3407',
+  sequence: 1,
+  intent: 'message',
+  status: 'queued',
 }
+const saved = {
+  id: turn.thread_id,
+  items: [
+    { kind: 'user', content: 'Help' },
+    { kind: 'assistant', content: 'Saved answer' },
+  ],
+}
+const json = (data) => ({ ok: true, json: async () => data })
+const settle = () => new Promise((resolve) => setImmediate(resolve))
 
 test('each message sends the current browser timezone', async () => {
   const sent = []
@@ -110,59 +134,25 @@ test('each message sends the current browser timezone', async () => {
   assert.deepEqual(sent, ['America/New_York', 'Europe/Paris'])
 })
 
-test('invalid timezone logs once and keeps attached or detached streams running', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+test('invalid timezone warns once at submission even if the stream detached', async () => {
   for (const detached of [false, true]) {
-    const { app, context } = makeApp()
+    const { app, context } = makeApp(async () =>
+      json({ ...turn, client_timezone_invalid: true })
+    )
     const reports = []
     context.window.lpLogger = (options) => reports.push({ ...options })
-    const stream = newStream(app)
+    const sending = app.sendMessage('Help', null)
+    const stream = app.activeStream
     if (detached) app.messages = []
-
-    app.handleEvent(stream, {
-      type: 'thread',
-      thread_id: 'thread-id',
-      client_timezone_invalid: true,
-    })
-    assert.equal(stream.terminal, false)
-    assert.equal(stream.controller.signal.aborted, false)
-    assert.equal(stream.messages.length, 0)
-    app.handleEvent(stream, {
-      type: 'content_delta',
-      content: 'Healthy answer',
-    })
-    app.handleEvent(stream, { type: 'done' })
-
+    await settle()
+    stream.socket.receive('content_delta', { content: 'Healthy answer' })
+    stream.socket.receive('done')
+    await sending
     assert.deepEqual(reports, [
       { type: 'warning', msg: 'Client timezone unavailable; using UTC' },
     ])
-    assert.equal(stream.messages.length, 1)
-    assert.equal(stream.messages[0].content, 'Healthy answer')
-    assert.equal(stream.failureRendered, false)
-  }
-})
-
-test('timezone flag is silent unless true and the logger is optional', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  for (const invalid of [undefined, false, true]) {
-    const { app, context } = makeApp()
-    if (invalid !== true) {
-      context.window.lpLogger = () => assert.fail('unexpected warning')
-    }
-    const stream = newStream(app)
-    app.handleEvent(stream, {
-      type: 'thread',
-      thread_id: 'thread-id',
-      client_timezone_invalid: invalid,
-    })
-    app.handleEvent(stream, {
-      type: 'content_delta',
-      content: 'Healthy answer',
-    })
-    app.handleEvent(stream, { type: 'done' })
-    assert.equal(stream.messages.length, 1)
-    assert.equal(stream.messages[0].content, 'Healthy answer')
-    assert.equal(stream.controller.signal.aborted, false)
+    assert.equal(stream.messages.at(-1).content, 'Healthy answer')
+    assert.equal(app.messages.length, detached ? 0 : 2)
   }
 })
 
@@ -180,7 +170,6 @@ test('judging shows checking only on the attached stream and clears on progress 
     app.handleEvent(stream, { type: 'judging' })
     assert.equal(app.thinkingVisible, true)
     assert.equal(app.checkingVisible, true)
-    assert.ok(stream.stallTimer)
 
     app.messages = []
     app.updateThinking()
@@ -201,42 +190,35 @@ test('judging shows checking only on the attached stream and clears on progress 
   }
 })
 
-test('judging followed by silence reaches the fallback', (t) => {
+test('heartbeats keep a socket alive without scrolling and silence falls back to saved messages', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const { app, updateThinking } = makeApp()
+  const { app, updateThinking } = makeApp(async (url) => {
+    if (url.endsWith('turns/')) return json(turn)
+    if (url.endsWith(turn.turn_id + '/')) return json({ status: 'completed' })
+    return json(saved)
+  })
   app.updateThinking = updateThinking
-  const stream = newStream(app)
-  app.handleEvent(stream, { type: 'judging' })
-  t.mock.timers.tick(59000)
-  assert.equal(stream.failureRendered, false)
-  t.mock.timers.tick(1000)
-  assert.equal(stream.failureRendered, true)
-  assert.equal(stream.controller.signal.aborted, true)
-  assert.equal(app.checkingVisible, false)
-  assert.match(app.messages.at(-1).html, /Browse the help topics/)
-})
-
-test('heartbeats keep buffered work alive without rendering or scrolling', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  for (const checking of [false, true]) {
-    const { app, updateThinking } = makeApp()
-    app.updateThinking = updateThinking
-    const stream = newStream(app)
-    app.handleEvent(stream, { type: checking ? 'judging' : 'heartbeat' })
-    app.scrollToBottom = () => assert.fail('heartbeat scrolled the view')
-    for (let index = 0; index < 8; index++) {
-      t.mock.timers.tick(10000)
-      app.handleEvent(stream, { type: 'heartbeat' })
-      assert.equal(stream.failureRendered, false)
-      assert.equal(app.checkingVisible, false)
-      assert.equal(app.messages.length, 0)
-    }
-    t.mock.timers.tick(59000)
-    assert.equal(stream.failureRendered, false)
-    app.scrollToBottom = () => {}
-    t.mock.timers.tick(1000)
-    assert.equal(stream.failureRendered, true)
+  const sending = app.sendMessage('Help', null)
+  await settle()
+  const { socket } = app.activeStream
+  socket.receive('judging')
+  assert.equal(app.checkingVisible, true)
+  app.scrollToBottom = () => assert.fail('heartbeat scrolled the view')
+  for (let i = 0; i < 8; i++) {
+    t.mock.timers.tick(10000)
+    socket.receive('heartbeat')
+    assert.equal(app.checkingVisible, false)
+    assert.equal(app.messages.length, 1)
   }
+  app.scrollToBottom = () => {}
+  socket.receive('tool_call', { id: 'lookup', name: 'Lookup' })
+  t.mock.timers.tick(59000)
+  assert.equal(socket.readyState, 1)
+  t.mock.timers.tick(1000)
+  await sending
+  assert.equal(socket.readyState, 3)
+  assert.equal(app.messages.at(-1).content, 'Saved answer')
+  assert.equal(app.streaming, false)
 })
 
 test('a background rewrite clears checking before reattaching and reviewing again', () => {
@@ -471,22 +453,16 @@ test('automatic streaming posts no user text or attachments and preserves compos
   let posted
   const { app } = makeApp(async (_url, options) => {
     posted = options.body
-    return {
-      ok: true,
-      body: new ReadableStream({
-        start(controller) {
-          controller.enqueue(sse('thread', { thread_id: 'opened' }))
-          controller.enqueue(sse('content_delta', { content: 'Welcome.' }))
-          controller.enqueue(sse('done'))
-          controller.close()
-        },
-      }),
-    }
+    return json({ ...turn, intent: 'open', client_timezone_invalid: true })
   })
   app.input = 'My draft'
   app.attachments = [{ id: 'attachment' }]
   app.hasAttachments = true
-  await app.sendMessage('', null, 'open')
+  const opening = app.sendMessage('', null, 'open')
+  await settle()
+  app.activeStream.socket.receive('content_delta', { content: 'Welcome.' })
+  app.activeStream.socket.receive('done')
+  await opening
   assert.equal(posted.get('intent'), 'open')
   assert.equal(posted.has('message'), false)
   assert.equal(posted.has('attachment_ids'), false)
@@ -559,219 +535,163 @@ test('a stream drop preserves partial text and renders one incomplete fallback',
   )
 })
 
-test('initial-response timeout resolves a silent initial stream', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const { app } = makeApp(async (_url, options) => ({
-    ok: true,
-    body: {
-      getReader: () => ({
-        read: () =>
-          new Promise((_resolve, reject) => {
-            if (options.signal.aborted) return reject(new Error('aborted'))
-            options.signal.addEventListener('abort', () =>
-              reject(new Error('aborted'))
-            )
-          }),
-      }),
-    },
-  }))
-  const pending = app.sendMessage('Help', null)
-  for (let index = 0; index < 10; index++) await Promise.resolve()
-  t.mock.timers.tick(30000)
-  await pending
-
-  assert.match(app.messages.at(-1).html, /Browse the help topics/)
-  assert.equal(
-    app.messages.filter((item) => item.html.includes('Browse the help topics'))
-      .length,
-    1
-  )
-})
-
-test('early lifecycle events clear the initial deadline and reset the stall watchdog', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  for (const type of ['thread', 'state']) {
-    let reads = 0
-    let resolveRead
-    const { app } = makeApp(async (_url, options) => ({
-      ok: true,
-      body: {
-        getReader: () => ({
-          read: () => {
-            if (reads++ === 0) {
-              return Promise.resolve({
-                value: sse(type, { thread_id: 'thread-id', state: {} }),
-                done: false,
-              })
-            }
-            return new Promise((resolve, reject) => {
-              resolveRead = resolve
-              options.signal.addEventListener('abort', () =>
-                reject(new Error('aborted'))
-              )
-            })
-          },
-          cancel: async () => {},
-          releaseLock: () => {},
-        }),
-      },
-    }))
-    const pending = app.sendMessage('Help', null)
-    for (let index = 0; index < 10; index++) await Promise.resolve()
-    t.mock.timers.tick(30000)
-    assert.equal(app.activeStream.failureRendered, false)
-    assert.equal(app.streaming, true)
-
-    resolveRead({ value: sse('state', { state: {} }), done: false })
-    for (let index = 0; index < 10; index++) await Promise.resolve()
-    t.mock.timers.tick(59000)
-    assert.equal(app.activeStream.failureRendered, false)
-    t.mock.timers.tick(1000)
-    await pending
-    assert.match(app.messages.at(-1).html, /Browse the help topics/)
+test('a lost receipt retries the same submission only for an established session', async () => {
+  for (const ready of [true, false]) {
+    const ids = []
+    const { app, context } = makeApp(async (url, options) => {
+      ids.push(options.body.get('submission_id'))
+      if (ids.length === 1) throw new Error('lost receipt')
+      return json(turn)
+    })
+    app.sessionReady = ready
+    const sending = app.sendMessage('Help', null)
+    await settle()
+    assert.match(ids[0], /^[a-f0-9-]{36}$/)
+    assert.equal(ids.length, ready ? 2 : 1)
+    if (ready) {
+      assert.equal(ids[0], ids[1])
+      const { socket } = app.activeStream
+      assert.equal(socket.url, 'wss://portal.test/ws/chat/' + turn.turn_id)
+      assert.equal(context.window.history.state.chatTurn, turn.turn_id)
+      socket.receive('content_delta', { content: 'Healthy ' })
+      socket.receive('content_delta', { content: 'answer' })
+      socket.receive('done')
+      assert.equal(socket.readyState, 3)
+    }
+    await sending
+    if (ready) {
+      assert.equal(app.messages.at(-1).content, 'Healthy answer')
+      assert.equal(context.window.history.state.chatTurn, null)
+    }
     assert.equal(app.streaming, false)
   }
 })
 
-test('silent stall resolves after activity stops', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  let released = false
-  const { app } = makeApp(async (_url, options) => {
-    let reads = 0
-    return {
-      ok: true,
-      body: {
-        getReader: () => ({
-          read: () => {
-            if (reads++ === 0) {
-              return Promise.resolve({
-                value: sse('content_delta', { content: 'Started' }),
-                done: false,
-              })
-            }
-            return new Promise((_resolve, reject) => {
-              if (options.signal.aborted) return reject(new Error('aborted'))
-              options.signal.addEventListener('abort', () =>
-                reject(new Error('aborted'))
-              )
-            })
-          },
-          cancel: async () => {},
-          releaseLock: () => {
-            released = true
-          },
-        }),
-      },
+test('a dropped socket follows status and replaces partial text with saved history', async () => {
+  const requests = []
+  const { app } = makeApp(async (url, options) => {
+    requests.push([url, options.method])
+    if (requests.length === 1) return json(turn)
+    if (requests.length === 2) return json({ status: 'completed' })
+    return json(saved)
+  })
+  const sending = app.sendMessage('Help', null)
+  await settle()
+  const { socket } = app.activeStream
+  socket.receive('content_delta', { content: 'Partial' })
+  socket.close()
+  await sending
+  assert.deepEqual(requests, [
+    [app.base + 'turns/', 'POST'],
+    [app.base + 'turns/' + turn.turn_id + '/', 'GET'],
+    [app.base + 'threads/' + turn.thread_id + '/', 'GET'],
+  ])
+  assert.deepEqual(
+    Array.from(app.messages, (m) => m.content),
+    ['Help', 'Saved answer']
+  )
+  assert.equal(app.activeStream, null)
+  assert.equal(app.composerDisabled, false)
+  app.input = 'Follow-up'
+  app.refreshSendState()
+  assert.equal(app.sendDisabled, false)
+})
+
+test('status failure keeps the turn for reload and preserves partial text', async () => {
+  const { app, context } = makeApp(async (url) => {
+    if (url.endsWith('turns/')) return json(turn)
+    throw new Error('no status')
+  })
+  const sending = app.sendMessage('Help', null)
+  await settle()
+  const { socket } = app.activeStream
+  socket.receive('content_delta', { content: 'Partial' })
+  socket.close()
+  await sending
+  assert.equal(app.messages[1].content, 'Partial')
+  assert.match(app.messages.at(-1).html, /Reload this page/)
+  assert.equal(context.window.history.state.chatTurn, turn.turn_id)
+})
+
+test('Stop before submission, on the socket and while polling targets just this turn', async () => {
+  for (const phase of ['pending', 'connected', 'polling']) {
+    const stops = []
+    const { app } = makeApp(async (url, options) => {
+      if (url.endsWith('turns/')) return json(turn)
+      if (url.endsWith('stop/')) {
+        stops.push([
+          url,
+          options.method,
+          options.body.get('csrfmiddlewaretoken'),
+        ])
+        return json({ status: 'stopped' })
+      }
+      if (url.endsWith(turn.turn_id + '/')) return json({ status: 'running' })
+      return json({ ...saved, items: saved.items.slice(0, 1) })
+    })
+    app.csrfToken = () => 'token'
+    const sending = app.sendMessage('Help', null)
+    if (phase !== 'pending') await settle()
+    const { socket } = app.activeStream
+    if (phase === 'polling') {
+      socket.close()
+      await settle()
+      assert.equal(app.waitingForReply, true)
     }
-  })
-  const pending = app.sendMessage('Help', null)
-  for (let index = 0; index < 10; index++) await Promise.resolve()
-  t.mock.timers.tick(60000)
-  await pending
-
-  assert.equal(app.messages[1].content, 'Started')
-  assert.equal(app.messages[2].content, 'This response may be incomplete.')
-  assert.match(app.messages.at(-1).html, /Browse the help topics/)
-  assert.equal(released, true)
+    app.stop()
+    app.stop()
+    assert.equal(app.stoppingReply, true)
+    if (phase === 'connected') {
+      assert.deepEqual(socket.sent, ['stop'])
+      socket.receive('stopped')
+      socket.receive('done')
+    }
+    await sending
+    assert.deepEqual(
+      stops,
+      phase === 'connected'
+        ? []
+        : [[app.base + 'turns/' + turn.turn_id + '/stop/', 'POST', 'token']]
+    )
+    assert.equal(app.messages.length, 1)
+    assert.equal(app.streaming, false)
+  }
 })
 
-test('tool response resumes the stall watchdog', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const { app } = makeApp()
-  const stream = newStream(app)
-  app.handleEvent(stream, { type: 'content_delta', content: 'A' })
-  t.mock.timers.tick(59000)
-  app.handleEvent(stream, {
-    type: 'tool_call',
-    id: 'call-1',
-    name: 'tool',
-    args: {},
-  })
-  t.mock.timers.tick(59000)
-  assert.equal(stream.failureRendered, false)
-  app.handleEvent(stream, {
-    type: 'tool_response',
-    id: 'call-1',
-    render_mode: 'default',
-    render_data: {},
-  })
-  t.mock.timers.tick(59000)
-  assert.equal(stream.failureRendered, false)
-  t.mock.timers.tick(1000)
-  assert.equal(stream.failureRendered, true)
-  assert.equal(
-    app.messages.filter((item) => item.html.includes('Browse the help topics'))
-      .length,
-    1
-  )
-})
-
-test('a tool can run longer than the stall interval, then a later stall fails', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  let resolveToolResponse
-  let reads = 0
-  const { app } = makeApp(async (_url, options) => ({
-    ok: true,
-    body: {
-      getReader: () => ({
-        read: () => {
-          reads++
-          if (reads === 1) {
-            return Promise.resolve({
-              value: sse('tool_call', {
-                id: 'call-1',
-                name: 'tool',
-                args: {},
-                render_mode: 'default',
-              }),
-              done: false,
-            })
-          }
-          if (reads === 2) {
-            return new Promise((resolve) => {
-              resolveToolResponse = resolve
-            })
-          }
-          return new Promise((_resolve, reject) => {
-            if (options.signal.aborted) return reject(new Error('aborted'))
-            options.signal.addEventListener('abort', () =>
-              reject(new Error('aborted'))
-            )
-          })
-        },
-        cancel: async () => {},
-        releaseLock: () => {},
-      }),
-    },
-  }))
-
-  const pending = app.sendMessage('Help', null)
-  for (let index = 0; index < 10; index++) await Promise.resolve()
-  t.mock.timers.tick(120000)
-  assert.equal(
-    app.messages.some((item) => item.html.includes('Browse the help topics')),
-    false
-  )
-
-  resolveToolResponse({
-    value: sse('tool_response', {
-      id: 'call-1',
-      render_mode: 'default',
-      render_data: { result: 'finished' },
-    }),
-    done: false,
-  })
-  for (let index = 0; index < 10; index++) await Promise.resolve()
-  assert.equal(app.messages[1].status, 'done')
-  assert.equal(
-    app.messages.some((item) => item.html.includes('Browse the help topics')),
-    false
-  )
-
-  t.mock.timers.tick(60000)
-  await pending
-  assert.match(app.messages.at(-1).html, /Browse the help topics/)
-  assert.equal(app.streaming, false)
+test('reload and an opening conflict follow existing work without a second greeting', async () => {
+  for (const mode of ['reload', 'conflict', 'interrupted']) {
+    let submissions = 0
+    let reads = 0
+    const { app } = makeApp(async (url, options) => {
+      if (options.method === 'POST') {
+        submissions++
+        return { ok: false, status: 409 }
+      }
+      if (url.endsWith(turn.turn_id + '/'))
+        return json({
+          ...turn,
+          status: mode === 'interrupted' ? 'interrupted' : 'completed',
+        })
+      reads++
+      return json(
+        reads === 1
+          ? {
+              ...saved,
+              items: [],
+              outstanding_turns: mode === 'interrupted' ? [] : [turn],
+            }
+          : saved
+      )
+    })
+    if (mode === 'conflict') await app.sendMessage('', turn.thread_id, 'open')
+    else await app.openThread(turn.thread_id, { chatTurn: turn.turn_id })
+    await settle()
+    assert.equal(submissions, mode === 'conflict' ? 1 : 0)
+    assert.equal(app.streaming, false)
+    assert.equal(app.messages[1].content, 'Saved answer')
+    if (mode === 'interrupted')
+      assert.match(app.messages.at(-1).html, /Browse the help topics/)
+  }
 })
 
 test('stream failure clears pending tool spinners and preserves completed cards', () => {
@@ -811,94 +731,6 @@ test('stream failure clears pending tool spinners and preserves completed cards'
   )
 })
 
-test('reader rejection after partial content preserves output and cleans up', async () => {
-  let reads = 0
-  let released = false
-  const { app } = makeApp(async () => ({
-    ok: true,
-    body: {
-      getReader: () => ({
-        read: async () => {
-          if (reads++ === 0) {
-            return {
-              value: sse('content_delta', { content: 'Partial answer' }),
-              done: false,
-            }
-          }
-          throw new Error('network read failed')
-        },
-        cancel: async () => {
-          throw new Error('cancel cleanup failed')
-        },
-        releaseLock: () => {
-          released = true
-        },
-      }),
-    },
-  }))
-
-  await app.sendMessage('Help', null)
-
-  assert.equal(app.messages[1].content, 'Partial answer')
-  assert.equal(app.messages[2].content, 'This response may be incomplete.')
-  assert.match(app.messages[3].html, /Browse the help topics/)
-  assert.equal(
-    app.messages.filter((item) => item.html.includes('Browse the help topics'))
-      .length,
-    1
-  )
-  assert.equal(app.streaming, false)
-  assert.equal(app.activeStream, null)
-  assert.equal(app.thinkingVisible, false)
-  app.input = 'Follow up'
-  app.refreshSendState()
-  assert.equal(app.sendDisabled, false)
-  assert.equal(released, true)
-})
-
-test('normal SSE completion keeps streamed output unchanged', async () => {
-  let reads = 0
-  let canceled = false
-  let released = false
-  const { app } = makeApp(async () => {
-    const chunks = [
-      sse('content_delta', { content: 'Healthy answer' }),
-      sse('done'),
-    ]
-    return {
-      ok: true,
-      body: {
-        getReader: () => ({
-          read: async () => {
-            reads++
-            return chunks.length
-              ? { value: chunks.shift(), done: false }
-              : { value: undefined, done: true }
-          },
-          cancel: async () => {
-            canceled = true
-          },
-          releaseLock: () => {
-            released = true
-          },
-        }),
-      },
-    }
-  })
-
-  await app.sendMessage('Help', null)
-
-  assert.equal(app.messages.at(-1).content, 'Healthy answer')
-  assert.equal(
-    app.messages.some((item) => item.html.includes('Browse the help topics')),
-    false
-  )
-  assert.equal(reads, 2)
-  assert.equal(canceled, true)
-  assert.equal(released, true)
-  assert.equal(app.streaming, false)
-})
-
 for (const scenario of [
   'normal completion',
   'judged completion',
@@ -913,18 +745,7 @@ for (const scenario of [
   test(`composer focus after ${scenario}`, async () => {
     const { app, context } = makeApp(async () => {
       if (scenario === 'request failure') throw new Error('offline')
-      const chunks = [sse('content_delta', { content: 'Answer' }), sse('done')]
-      if (scenario === 'judged completion') chunks.unshift(sse('judging'))
-      return {
-        ok: true,
-        body: {
-          getReader: () => ({
-            read: async () => ({ value: chunks.shift(), done: false }),
-            cancel: async () => {},
-            releaseLock() {},
-          }),
-        },
-      }
+      return json(turn)
     })
     const callbacks = []
     let focused = false
@@ -939,8 +760,15 @@ for (const scenario of [
     }
     context.document.activeElement = context.document.body
 
-    await app.sendMessage('Help', null)
-
+    const sending = app.sendMessage('Help', null)
+    if (scenario !== 'request failure') {
+      await settle()
+      const { socket } = app.activeStream
+      if (scenario === 'judged completion') socket.receive('judging')
+      socket.receive('content_delta', { content: 'Answer' })
+      socket.receive('done')
+    }
+    await sending
     assert.equal(app.streaming, false)
     assert.equal(focused, false)
     // Alpine re-enables the input before nextTick callbacks run.

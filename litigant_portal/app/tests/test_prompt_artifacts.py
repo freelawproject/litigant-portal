@@ -29,11 +29,11 @@ from litigant_portal.app.selectors.chat_engine import (
     chat_thread_export_data,
     chat_thread_export_markdown,
 )
+from litigant_portal.app.services import chat
 from litigant_portal.app.services.chat_engine import (
     chat_message_create,
     chat_message_inject_hidden,
     chat_message_inject_meta,
-    chat_stream,
     chat_thread_delete,
     prompt_artifact_content_hash,
     prompt_artifact_get_or_create,
@@ -276,7 +276,7 @@ class PromptArtifactCaptureTests(TestCase):
                 return_value=0,
             ),
         ):
-            response = chat_stream(
+            response = chat.run(
                 identity=self.identity,
                 message="Help me without tools.",
                 agent_class=NoToolsAgent,
@@ -284,7 +284,7 @@ class PromptArtifactCaptureTests(TestCase):
                 model=MODEL,
                 thread_id=str(self.thread.id),
             )
-            list(response.streaming_content)
+            list(response)
 
         completion.assert_called_once()
         self.assertNotIn("tools", completion.call_args.kwargs)
@@ -355,7 +355,7 @@ class PromptArtifactCaptureTests(TestCase):
                 return_value=0,
             ),
         ):
-            response = chat_stream(
+            response = chat.run(
                 identity=self.identity,
                 message="Help me.",
                 agent_class=RefreshingAgent,
@@ -363,7 +363,7 @@ class PromptArtifactCaptureTests(TestCase):
                 model=MODEL,
                 thread_id=str(self.thread.id),
             )
-            list(response.streaming_content)
+            list(response)
 
         messages = list(
             ChatMessage.objects.filter(thread=self.thread)
@@ -441,7 +441,7 @@ class PromptArtifactCaptureTests(TestCase):
                 return_value=0,
             ),
         ):
-            response = chat_stream(
+            response = chat.run(
                 identity=identity,
                 message="Help me.",
                 agent_class=agent_class,
@@ -450,7 +450,7 @@ class PromptArtifactCaptureTests(TestCase):
                 thread_id=str(thread.id),
                 client_timezone=client_timezone,
             )
-            list(response.streaming_content)
+            list(response)
         return completion
 
     def test_time_context_tracks_user_turns_in_utc_and_renders_client_time(
@@ -805,7 +805,7 @@ class PromptArtifactCaptureTests(TestCase):
                 return_value=0,
             ),
         ):
-            response = chat_stream(
+            response = chat.run(
                 identity=self.identity,
                 message="Help me.",
                 agent_class=NoToolsAgent,
@@ -813,7 +813,7 @@ class PromptArtifactCaptureTests(TestCase):
                 model=MODEL,
                 thread_id=str(self.thread.id),
             )
-            list(response.streaming_content)
+            list(response)
 
         assistant = ChatMessage.objects.get(data__role="assistant")
         self.assertEqual(assistant.identity_prompt, {})

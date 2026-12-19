@@ -1,21 +1,25 @@
 """Tests for the upload services (services/upload.py) and the attachment
-rules the stream endpoint enforces on top of them: ownership, and a
+rules the turn endpoint enforces on top of them: ownership, and a
 message that carries only files. The validation message and evidence
 marker tests are DB-free."""
 
 import io
 import tempfile
 import zipfile
-from unittest.mock import patch
+from uuid import uuid4
 
 import openpyxl
 import pytest
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.http import JsonResponse
 from django.test import Client, TestCase, override_settings
 
-from litigant_portal.app.models import ChatThread, UserIdentity, UserUpload
+from litigant_portal.app.models import (
+    ChatMessage,
+    ChatThread,
+    UserIdentity,
+    UserUpload,
+)
 from litigant_portal.app.services.upload import (
     FILES_ONLY_NOTE,
     INLINE_MAX_BYTES,
@@ -696,26 +700,30 @@ class AttachmentOwnershipTests(TestCase):
             size=7,
         )
 
-    def _stream(self, attachment_id):
+    def _submit(self, attachment_id):
         return self.client.post(
-            ASSISTANT_BASE + "stream/",
-            {"message": "read this", "attachment_ids": [str(attachment_id)]},
+            ASSISTANT_BASE + "turns/",
+            {
+                "submission_id": uuid4(),
+                "message": "read this",
+                "attachment_ids": [str(attachment_id)],
+            },
         )
 
     def test_another_identitys_upload_is_refused(self):
-        res = self._stream(self.their_upload.id)
+        res = self._submit(self.their_upload.id)
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.json()["error"], "Invalid attachment")
         self.assertFalse(ChatThread.objects.exists())
 
     def test_unknown_upload_id_is_refused(self):
-        res = self._stream("00000000-0000-0000-0000-000000000000")
+        res = self._submit("00000000-0000-0000-0000-000000000000")
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.json()["error"], "Invalid attachment")
         self.assertFalse(ChatThread.objects.exists())
 
     def test_malformed_upload_id_is_refused(self):
-        res = self._stream("not-a-uuid")
+        res = self._submit("not-a-uuid")
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.json()["error"], "Invalid attachment")
         self.assertFalse(ChatThread.objects.exists())
@@ -724,7 +732,7 @@ class AttachmentOwnershipTests(TestCase):
 @pytest.mark.postgres
 @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
 class FilesOnlyMessageTests(TestCase):
-    """The stream endpoint takes a message with no text when it carries an
+    """The turn endpoint takes a message with no text when it carries an
     owned attachment; with neither, it still refuses the request."""
 
     def setUp(self):
@@ -741,31 +749,26 @@ class FilesOnlyMessageTests(TestCase):
             size=4,
         )
 
-    def _stream(self, data):
-        with patch(
-            "litigant_portal.app.views.chat_engine.chat_stream",
-            return_value=JsonResponse({"streamed": True}),
-        ) as chat_stream:
-            res = self.client.post(ASSISTANT_BASE + "stream/", data)
-        return res, chat_stream
-
-    def test_files_without_text_reach_the_engine_as_an_empty_message(self):
-        res, chat_stream = self._stream(
-            {"attachment_ids": [str(self.upload.id)]}
+    def _submit(self, data):
+        return self.client.post(
+            ASSISTANT_BASE + "turns/", {"submission_id": uuid4(), **data}
         )
-        self.assertEqual(res.status_code, 200)
-        chat_stream.assert_called_once()
-        self.assertEqual(chat_stream.call_args.kwargs["message"], "")
+
+    def test_files_without_text_are_queued_with_an_empty_message(self):
+        attachment = str(self.upload.id)
+        res = self._submit({"attachment_ids": [attachment, attachment]})
+        self.assertEqual(res.status_code, 202)
+        message = ChatMessage.objects.get(turn_id=res.json()["turn_id"])
         self.assertEqual(
-            chat_stream.call_args.kwargs["attachment_ids"],
-            [str(self.upload.id)],
+            message.data,
+            {"role": "user", "content": "", "attachments": [attachment]},
         )
 
     def test_no_text_and_no_files_is_still_refused(self):
-        res, chat_stream = self._stream({})
+        res = self._submit({})
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.json()["error"], "Message is required")
-        chat_stream.assert_not_called()
+        self.assertFalse(ChatMessage.objects.exists())
         self.assertFalse(ChatThread.objects.exists())
 
     def test_no_text_with_a_strangers_file_is_refused(self):
@@ -777,10 +780,10 @@ class FilesOnlyMessageTests(TestCase):
             content_type="text/plain",
             size=7,
         )
-        res, chat_stream = self._stream({"attachment_ids": [str(theirs.id)]})
+        res = self._submit({"attachment_ids": [str(theirs.id)]})
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.json()["error"], "Invalid attachment")
-        chat_stream.assert_not_called()
+        self.assertFalse(ChatMessage.objects.exists())
 
 
 @pytest.mark.postgres

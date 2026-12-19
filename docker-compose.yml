@@ -41,6 +41,9 @@ services:
       - STAFF_TWO_FACTOR_REQUIRED=${STAFF_TWO_FACTOR_REQUIRED:-}
       - POSTGRES_HOST=postgres
       - POSTGRES_POOL_MAX_SIZE
+      - CHAT_WORKER_MAX_THREADS
+      - CHAT_WORKER_MAX_PROCESSES
+      - CHAT_WORKER_IDLE_SECONDS
       - POSTGRES_PASSWORD=postgres
       - REDIS_URL=redis://redis:6379/0
       - ALLOWED_HOSTS=localhost,portal.localhost,127.0.0.1,0.0.0.0

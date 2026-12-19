@@ -1,11 +1,17 @@
 """Thread-type scoping: one agent surface can never read another's threads."""
 
 import json
+from uuid import uuid4
 
 import pytest
 from django.test import Client, TestCase
 
-from litigant_portal.app.models import ChatMessage, ChatThread, UserIdentity
+from litigant_portal.app.models import (
+    ChatMessage,
+    ChatThread,
+    ChatTurn,
+    UserIdentity,
+)
 
 BASE = "/api/agents/assistant/"
 
@@ -51,9 +57,14 @@ class ThreadTypeScopingTests(TestCase):
             ChatThread.objects.filter(id=self.other_thread.id).exists()
         )
 
-    def test_stream_404s_for_other_type_thread(self):
+    def test_submit_404s_for_other_type_thread(self):
         res = self.client.post(
-            BASE + "stream/",
-            {"message": "hi", "thread_id": str(self.other_thread.id)},
+            BASE + "turns/",
+            {
+                "submission_id": uuid4(),
+                "message": "hi",
+                "thread_id": str(self.other_thread.id),
+            },
         )
         self.assertEqual(res.status_code, 404)
+        self.assertFalse(ChatTurn.objects.exists())

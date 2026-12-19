@@ -337,7 +337,7 @@ Using Alpine.js **CSP build** (`@alpinejs/csp` v3.14.9). Local files, no CDN. Th
 - `litigant_portal/app/static/js/chat_engine.js` - Chat engine components (chatApp, chatUsage) with pre-computed properties
 - `litigant_portal/app/static/js/admin.js` - LP admin dashboard component (adminApp)
 
-**`x-html` usage:** Still used for chat messages. Safe because `renderMarkdown()` runs everything through `escapeHtml()` before applying markdown transforms, and content is pre-computed in JS (`message.html`). Tool call/result cards (`message.callHtml` / `message.resultHtml`) are rendered server-side by Django templates before shipping over SSE.
+**`x-html` usage:** Still used for chat messages. Safe because `renderMarkdown()` runs everything through `escapeHtml()` before applying markdown transforms, and content is pre-computed in JS (`message.html`). Tool call/result cards (`message.callHtml` / `message.resultHtml`) are rendered server-side by Django templates before delivery over the WebSocket.
 
 ### Form Fields Pattern
 
@@ -370,16 +370,14 @@ The portal runs on a general-purpose chat engine (threads, streaming, tool-calli
 
 ### How It Works
 
-1. **Alpine.js** (`chatApp` in `chat_engine.js`) POSTs the message to `/api/agents/assistant/stream/`
-2. **Django** (`services/chat_engine.py`) runs the agent loop — LLM turns plus tool calls — and streams SSE events (`thread`, `content_delta`, `tool_call`, `tool_response`, `state`, `briefcase_changed`, `done`, `error`) via `StreamingHttpResponse`
-3. **Alpine.js** updates the UI progressively as events arrive
-4. Thread list/history/usage and uploads live under the same `/api/agents/assistant/` namespace, bound in `views/assistant.py`
-
-No WebSockets, no Django Channels - just SSE over standard HTTP.
+1. **Alpine.js** (`chatApp` in `chat_engine.js`) submits a turn to `/api/agents/assistant/turns/` and opens `/ws/chat/{turn_id}`.
+2. The **chat service** saves the submission and enqueues the turn ID in one transaction. A Procrastinate worker runs the agent loop in `agents/engine.py` and delivers the chat stream.
+3. **Alpine.js** renders incoming events. After disconnect it checks turn status and reloads saved messages. See the [worker guide](litigant_portal/workers/README.md) for Stop and recovery.
+4. Thread history, usage and uploads live under the same `/api/agents/assistant/` namespace in `views/assistant.py`.
 
 ### LLM Provider
 
-Using **LiteLLM**. All models are served through AWS Bedrock (credential: `AWS_BEARER_TOKEN_BEDROCK`). `site_get_model_target(role="assistant")` resolves the Site's preference to a concrete route, preferring Balanced and falling back only to Economy when unset. `MODEL_MAPPING` and `MODEL_CHOICES` in `agents/bedrock.py` define the enabled families and tier order; portal selectors discover account availability and build versioned labels. Direct `chat_stream` callers can supply a strict model-string override for evaluations, while HTTP callers use site settings.
+Using **LiteLLM**. All models are served through AWS Bedrock (credential: `AWS_BEARER_TOKEN_BEDROCK`). `site_get_model_target(role="assistant")` resolves the Site's preference to a concrete route, preferring Balanced and falling back only to Economy when unset. `MODEL_MAPPING` and `MODEL_CHOICES` in `agents/bedrock.py` define the enabled families and tier order; portal selectors discover account availability and build versioned labels. Direct `chat.run` callers can supply a strict model-string override for evaluations, while HTTP callers use site settings.
 
 ## Key Files
 

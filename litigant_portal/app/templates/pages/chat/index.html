@@ -147,6 +147,10 @@
           <span x-show="checkingVisible" class="text-sm">{% trans "Checking this against your court's information..." %}</span>
         </div>
       </div>
+      <div role="status" class="text-sm text-greyscale-700">
+        <span x-show="waitingForReply" x-cloak>{% trans "Waiting for the saved reply..." %}</span>
+        <span x-show="stoppingReply" x-cloak>{% trans "Stopping the response..." %}</span>
+      </div>
       <div x-show="conversationEmpty"
            x-cloak
            class="h-full flex items-center justify-center">
@@ -212,16 +216,29 @@
                         x-bind:value="input"
                         x-on:input="updateInput"
                         x-on:keydown="handleKeydown"
-                        x-bind:disabled="streaming"
+                        x-bind:disabled="composerDisabled"
                         rows="2"
                         placeholder='{% trans "Type your message..." %}'
                         class="block w-full resize-none rounded-lg border border-greyscale-300 py-2.5 pl-3 pr-12 text-sm leading-relaxed min-h-18 max-h-40 overflow-y-auto focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-greyscale-50"></textarea>
-              <button type="submit"
-                      x-bind:disabled="sendDisabled"
-                      aria-label='{% trans "Send" %}'
-                      class="absolute bottom-2 right-2 inline-flex items-center justify-center w-7 h-7 rounded-md bg-primary-600 text-white hover:bg-primary-700 disabled:bg-greyscale-200 disabled:text-greyscale-400 cursor-pointer disabled:cursor-default transition-colors duration-200">
-                <c-atoms.icon name="arrow-up" class="w-4 h-4" />
-              </button>
+              <div class="absolute bottom-2 right-2 flex">
+                <button type="submit"
+                        x-show="showSend"
+                        x-bind:disabled="sendDisabled"
+                        aria-label='{% trans "Send" %}'
+                        class="inline-flex items-center justify-center w-7 h-7 rounded-md bg-primary-600 text-white hover:bg-primary-700 disabled:bg-greyscale-200 disabled:text-greyscale-400 cursor-pointer disabled:cursor-default transition-colors duration-200">
+                  <c-atoms.icon name="arrow-up" class="w-4 h-4" />
+                </button>
+                <button type="button"
+                        x-cloak
+                        x-show="showStop"
+                        x-on:click="stop"
+                        x-bind:disabled="stopping"
+                        aria-label='{% trans "Stop response" %}'
+                        title='{% trans "Stop response" %}'
+                        class="inline-flex items-center justify-center w-7 h-7 rounded-md bg-primary-600 text-white hover:bg-primary-700 disabled:bg-greyscale-400 cursor-pointer disabled:cursor-default">
+                  <c-atoms.icon name="stop" style="solid" class="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </c-slot>
         </c-molecules.form-field>

@@ -27,9 +27,7 @@ Code: [`services/upload.py`](../../litigant_portal/app/services/upload.py)
   `text_chars` (text-family files) once, so later small/large decisions don't
   re-parse the file. Rows from before this existed are backfilled lazily
   (`_ensure_metadata`).
-- Messages store only **attachment ids**: `chat_stream` saves
-  `attachments: [upload_id, ...]` on the user message; content is hydrated
-  fresh on every request.
+- The chat service saves only **attachment IDs** in `attachments: [upload_id, ...]` on the user message. It loads their contents when the turn runs.
 
 ## 2. Small vs. large
 

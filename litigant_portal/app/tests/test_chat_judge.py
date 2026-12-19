@@ -21,9 +21,9 @@ from litigant_portal.app.selectors.chat_engine import (
     chat_thread_export_markdown,
     chat_thread_usage,
 )
+from litigant_portal.app.services import chat
 from litigant_portal.app.services.chat_engine import (
     chat_message_create,
-    chat_stream,
     chat_thread_render_items,
 )
 from litigant_portal.app.services.corpus import corpus_sync
@@ -121,7 +121,7 @@ def stream():
                 return_value=1,
             ),
         ):
-            response = chat_stream(
+            response = chat.run(
                 identity=identity,
                 message="What do I file?",
                 agent_class=agent_class,
@@ -130,8 +130,7 @@ def stream():
                 thread_id=str(thread.id),
             )
             events = []
-            for frame in response.streaming_content:
-                event = json.loads(frame.decode().removeprefix("data: "))
+            for event in response:
                 if judge_model and event["type"] == "content_delta":
                     saved = thread.messages.get(
                         meta=False, data__content=event["content"]
@@ -462,7 +461,7 @@ def test_buffered_generation_emits_throttled_progress(stream):
                 yield next(generation("Answer"))
 
     with patch(
-        "litigant_portal.app.services.chat_engine.monotonic",
+        "litigant_portal.agents.engine.monotonic",
         side_effect=lambda: clock.now,
         create=True,
     ):

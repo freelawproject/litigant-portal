@@ -2,7 +2,6 @@
 first model call, and syncs its state writes to the client at stream
 start."""
 
-import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -11,7 +10,7 @@ from django.test import SimpleTestCase, TestCase
 
 from litigant_portal.agents.base import Agent
 from litigant_portal.app.models import ChatThread, UserIdentity
-from litigant_portal.app.services.chat_engine import chat_stream
+from litigant_portal.app.services import chat
 
 pytestmark = pytest.mark.usefixtures("resolved_bedrock_model")
 
@@ -68,7 +67,7 @@ class PrepareThreadEngineTests(TestCase):
                 return_value=0,
             ),
         ):
-            response = chat_stream(
+            response = chat.run(
                 identity=self.identity,
                 message="Hello.",
                 agent_class=PreparingAgent,
@@ -76,10 +75,7 @@ class PrepareThreadEngineTests(TestCase):
                 model="gpt-5-mini",
                 thread_id=str(self.thread.id),
             )
-            frames = [
-                json.loads(chunk.decode().removeprefix("data: "))
-                for chunk in response.streaming_content
-            ]
+            frames = list(response)
 
         self.assertEqual(PreparingAgent.events.count("prepare"), 1)
         self.assertEqual(PreparingAgent.events[0], "prepare")
@@ -88,5 +84,6 @@ class PrepareThreadEngineTests(TestCase):
         # The hook's state write reaches the client at stream start, even
         # on a turn with no tool calls.
         self.assertEqual(frames[0]["type"], "thread")
-        self.assertEqual(frames[1]["type"], "state")
-        self.assertEqual(frames[1]["state"], {"prepared": True})
+        self.assertEqual(
+            frames[1], {"type": "state", "state": {"prepared": True}}
+        )

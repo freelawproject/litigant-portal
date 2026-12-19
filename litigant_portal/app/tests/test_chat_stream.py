@@ -1,5 +1,5 @@
 """Safe fallback payloads for failed assistant streams, and the events a
-healthy tool round emits. All DB-free: the engine's collaborators are patched."""
+healthy tool round emits. Timezone validation runs at submission."""
 
 import json
 import uuid
@@ -9,16 +9,14 @@ from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfoNotFoundError
 
 import pytest
-from django.http import JsonResponse
-from django.test import RequestFactory, SimpleTestCase
+from django.test import SimpleTestCase
 from django.urls import reverse
 
 from litigant_portal.agents.base import Agent, Tool, ToolOutput
 from litigant_portal.agents.bedrock import ResolvedBedrockModel
-from litigant_portal.app.models import Topic, TopicFlow
+from litigant_portal.app.models import ChatTurn, Topic, TopicFlow, UserIdentity
 from litigant_portal.app.selectors.bedrock import BedrockModelUnavailable
-from litigant_portal.app.services.chat_engine import chat_stream
-from litigant_portal.app.views.chat_engine import stream
+from litigant_portal.app.services import chat
 
 pytestmark = pytest.mark.usefixtures("resolved_bedrock_model")
 
@@ -28,73 +26,47 @@ class FailingAgent(Agent):
         return "Test prompt"
 
 
-class ChatTimezoneRequestTests(SimpleTestCase):
-    def test_unusable_timezone_does_not_block_a_turn(self):
-        for name, expected_timezone in (
-            (None, None),
-            ("", None),
-            ("America/New_York", "America/New_York"),
-            ("UTC", "UTC"),
-            ("Etc/Unknown", None),
-            ("Not/A_Timezone", None),
-            ("/etc/passwd", None),
-        ):
-            with self.subTest(timezone=name):
-                data = {"message": "Hello"}
-                if name is not None:
-                    data["client_timezone"] = name
-                request = RequestFactory().post("/stream/", data)
-                request.identity = object()
-                with (
-                    patch(
-                        "litigant_portal.app.views.chat_engine.chat_stream",
-                        return_value=JsonResponse({}),
-                    ) as engine,
-                    patch(
-                        "litigant_portal.app.views.chat_engine.lp_logger"
-                    ) as log,
-                ):
-                    response = stream(
-                        request,
-                        agent_class=FailingAgent,
-                        thread_type="user_chat",
-                    )
-                self.assertEqual(response.status_code, 200)
-                engine.assert_called_once()
-                self.assertEqual(engine.call_args.kwargs["message"], "Hello")
-                zone = engine.call_args.kwargs["client_timezone"]
-                self.assertEqual(zone.key if zone else None, expected_timezone)
-                self.assertIs(
-                    engine.call_args.kwargs["client_timezone_invalid"],
-                    bool(name and expected_timezone is None),
-                )
-                log.assert_not_called()
+@pytest.mark.postgres
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        (None, ""),
+        ("", ""),
+        ("America/New_York", "America/New_York"),
+        ("UTC", "UTC"),
+        ("Etc/Unknown", ""),
+        ("Not/A_Timezone", ""),
+        ("/etc/passwd", ""),
+    ],
+)
+def test_timezone_is_validated_before_queueing(client, name, expected):
+    data = {"message": "Hello", "submission_id": uuid.uuid4()}
+    if name is not None:
+        data["client_timezone"] = name
+    response = client.post("/api/agents/assistant/turns/", data)
+    assert response.status_code == 202
+    assert ChatTurn.objects.get().client_timezone == expected
+    assert response.json().get("client_timezone_invalid", False) is bool(
+        name and not expected
+    )
 
-    def test_missing_server_timezone_data_does_not_block_a_turn(self):
-        request = RequestFactory().post(
-            "/stream/",
-            {"message": "Hello", "client_timezone": "America/New_York"},
+
+@pytest.mark.postgres
+@pytest.mark.django_db
+def test_missing_server_timezone_data_does_not_block_a_turn(client):
+    with patch.object(chat, "ZoneInfo", side_effect=ZoneInfoNotFoundError):
+        response = client.post(
+            "/api/agents/assistant/turns/",
+            {
+                "submission_id": uuid.uuid4(),
+                "message": "Hello",
+                "client_timezone": "America/New_York",
+            },
         )
-        request.identity = object()
-        with (
-            patch(
-                "litigant_portal.app.views.chat_engine.ZoneInfo",
-                side_effect=ZoneInfoNotFoundError("Missing timezone data"),
-            ),
-            patch(
-                "litigant_portal.app.views.chat_engine.chat_stream",
-                return_value=JsonResponse({}),
-            ) as engine,
-            patch("litigant_portal.app.views.chat_engine.lp_logger") as log,
-        ):
-            response = stream(
-                request, agent_class=FailingAgent, thread_type="user_chat"
-            )
-        self.assertEqual(response.status_code, 200)
-        engine.assert_called_once()
-        self.assertIsNone(engine.call_args.kwargs["client_timezone"])
-        self.assertIs(engine.call_args.kwargs["client_timezone_invalid"], True)
-        log.assert_not_called()
+    assert response.status_code == 202
+    assert response.json()["client_timezone_invalid"] is True
+    assert ChatTurn.objects.get().client_timezone == ""
 
 
 def _flow(court="franklin-county-oh"):
@@ -139,7 +111,7 @@ def _tool_chunk(*call_ids):
 
 class ChatStreamFallbackTests(SimpleTestCase):
     def setUp(self):
-        self.identity = object()
+        self.identity = UserIdentity()
         self.thread = SimpleNamespace(
             id=uuid.uuid4(),
             state={},
@@ -153,7 +125,6 @@ class ChatStreamFallbackTests(SimpleTestCase):
         completions=None,
         *,
         model="test-model",
-        client_timezone_invalid=False,
     ):
         user_message = SimpleNamespace(
             id=uuid.uuid4(),
@@ -191,21 +162,15 @@ class ChatStreamFallbackTests(SimpleTestCase):
                 return_value=object(),
             ),
         ):
-            response = chat_stream(
+            response = chat.run(
                 identity=self.identity,
                 message="Please help.",
                 agent_class=FailingAgent,
                 thread_type="test_agent",
                 model=model,
                 thread_id=str(self.thread.id),
-                client_timezone_invalid=client_timezone_invalid,
             )
-            events = [
-                json.loads(
-                    frame.decode("utf-8").removeprefix("data: ").strip()
-                )
-                for frame in response.streaming_content
-            ]
+            events = list(response)
             self.persisted_messages = [
                 call.kwargs["data"] for call in create_message.call_args_list
             ]
@@ -403,9 +368,7 @@ class ChatStreamFallbackTests(SimpleTestCase):
                 "litigant_portal.app.services.chat_engine.site_get_model_target",
                 side_effect=BedrockModelUnavailable("No eligible Haiku"),
             ),
-            self.assertLogs(
-                "litigant_portal.app.services.chat_engine", level="ERROR"
-            ),
+            self.assertLogs("litigant_portal.lp_logger", level="ERROR"),
         ):
             events = self.stream_events(completions=[iter([chunk])])
         self.assertEqual(events[-1], {"type": "done"})
@@ -447,15 +410,9 @@ class ChatStreamFallbackTests(SimpleTestCase):
     def test_normal_text_and_tool_turns_still_complete(self):
         text_chunk = _text_chunk("Healthy answer")
         tool_chunk = _tool_chunk("call-1")
-        for with_tool, timezone_invalid in (
-            (False, False),
-            (False, True),
-            (True, True),
-        ):
+        for with_tool in (False, True):
             with (
-                self.subTest(
-                    with_tool=with_tool, timezone_invalid=timezone_invalid
-                ),
+                self.subTest(with_tool=with_tool),
                 patch(
                     "litigant_portal.app.services.chat_engine._execute_tool",
                     return_value=ToolOutput(result="Tool finished"),
@@ -466,16 +423,11 @@ class ChatStreamFallbackTests(SimpleTestCase):
                     completions.insert(0, iter([tool_chunk]))
                 events = self.stream_events(
                     completions=completions,
-                    client_timezone_invalid=timezone_invalid,
                 )
 
                 self.assertEqual(events[0]["type"], "thread")
                 self.assertEqual(events[0]["thread_id"], str(self.thread.id))
-                if timezone_invalid:
-                    self.assertIs(events[0]["client_timezone_invalid"], True)
-                else:
-                    self.assertNotIn("client_timezone_invalid", events[0])
-                for event in events[1:]:
+                for event in events:
                     self.assertNotIn("client_timezone_invalid", event)
                 self.assertNotIn("error", [event["type"] for event in events])
                 self.assertEqual(events[-1], {"type": "done"})

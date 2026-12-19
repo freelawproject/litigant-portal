@@ -28,7 +28,10 @@ from django.utils.translation import gettext_noop
 from django_ratelimit.core import is_ratelimited
 
 from litigant_portal.app.models import UserIdentity
-from litigant_portal.app.services.user import user_identity_ensure
+from litigant_portal.app.services.user import (
+    user_identity_anonymous_ensure,
+    user_identity_ensure,
+)
 from litigant_portal.app.services.utils import is_pool_timeout
 from litigant_portal.app.session import (
     ANONYMOUS_SESSION_KEY,
@@ -61,7 +64,7 @@ async def _async_chunks(chunks: Iterator[bytes]) -> AsyncIterator[bytes]:
 
 class ASGIStreamingMiddleware:
     """
-    Keep Django from buffering synchronous chat and file streams under ASGI.
+    Keep Django from buffering synchronous file streams under ASGI.
     """
 
     def __init__(
@@ -231,7 +234,9 @@ class StaffTwoFactorMiddleware:
 
     def __call__(self, request):
         try:
-            response = self._respond(request)
+            response = self.challenge(request)
+            if response is None:
+                response = self.get_response(request)
         except OperationalError as error:
             if is_pool_timeout(error):
                 return service_unavailable(request)
@@ -245,10 +250,11 @@ class StaffTwoFactorMiddleware:
             return render(request, "mfa/recovery_codes/unreadable.html")
         return response
 
-    def _respond(self, request):
+    @staticmethod
+    def challenge(request: HttpRequest) -> HttpResponseBase | None:
         user = request.user
         if not user.is_authenticated:
-            return self.get_response(request)
+            return None
         staff = needs_two_factor(user)
         if (
             not staff
@@ -261,7 +267,7 @@ class StaffTwoFactorMiddleware:
             or not staff
             or request.path.startswith(_two_factor_exempt_paths())
         ):
-            return self.get_response(request)
+            return None
         api = request.path.startswith("/api/")
         if not is_mfa_enabled(user, [Authenticator.Type.TOTP]):
             if api:
@@ -271,7 +277,7 @@ class StaffTwoFactorMiddleware:
                 )
             return redirect("mfa_activate_totp")
         if _used_a_code(request):
-            return self.get_response(request)
+            return None
         if api:
             return JsonResponse(
                 {"error": _("Type your two-factor code first.")}, status=403
@@ -328,10 +334,9 @@ def resolve_identity(request) -> UserIdentity:
         return user_identity_ensure(user=request.user)
     if not request.session.session_key:
         request.session.create()
-    identity, _ = UserIdentity.objects.get_or_create(
-        user=None, session_key=request.session.session_key
+    return user_identity_anonymous_ensure(
+        session_key=request.session.session_key
     )
-    return identity
 
 
 class IdentityRequest(HttpRequest):

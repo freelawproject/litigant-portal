@@ -1,9 +1,8 @@
 """
-Thin adapters around the raw provider and unchanged application entry points.
+Adapters for the raw provider and the application chat service.
 """
 
 import asyncio
-import json
 import os
 from pathlib import Path
 
@@ -153,13 +152,13 @@ def _current_turns(case, model, identity, emit, uploads) -> dict:
     from litigant_portal.app.selectors.chat_engine import (
         chat_thread_export_data,
     )
-    from litigant_portal.app.services.chat_engine import chat_stream
+    from litigant_portal.app.services import chat
 
     transcript, sequence = turns(case, emit)
     thread_id = None
     for index, (message, on_text) in enumerate(sequence):
         final = index == len(case.history)
-        response = chat_stream(
+        events = chat.run(
             identity=identity,
             message=message,
             agent_class=LitigantAssistant,
@@ -171,27 +170,23 @@ def _current_turns(case, model, identity, emit, uploads) -> dict:
             else None,
         )
         error, done = None, False
-        try:
-            for frame in response:
-                text = frame.decode() if isinstance(frame, bytes) else frame
-                event = json.loads(text.removeprefix("data: ").strip())
-                kind = event["type"]
-                if kind == "thread":
-                    thread_id = event["thread_id"]
-                elif kind == "content_delta":
-                    on_text(event["content"])
-                    continue
-                elif kind == "error":
-                    error = (
-                        event.get("message")
-                        or event.get("error")
-                        or "Current agent reported a stream error."
-                    )
-                elif kind == "done":
-                    done = True
-                emit(event)
-        finally:
-            response.close()
+        for event in events:
+            if event["type"] == "thread":
+                thread_id = event["thread_id"]
+            elif event["type"] == "content_delta":
+                on_text(event["content"])
+                continue
+            elif event["type"] == "error":
+                error = (
+                    event.get("message")
+                    or event.get("error")
+                    or "Current agent reported a stream error."
+                )
+            elif event["type"] == "done":
+                done = True
+            emit(event)
+        if thread_id is None:
+            raise RuntimeError(error or "Chat returned no thread.")
         export = chat_thread_export_data(
             thread=ChatThread.objects.get(pk=thread_id)
         )

@@ -2,7 +2,7 @@
 
 The ``migrator`` fixture rewinds the database to a named migration and hands
 back the historical models at that point; plant rows through them, migrate
-forward, then assert with the live models. Teardown always returns to head
+forward, then check the migrated rows. Teardown always returns to head
 so the transactional flush and its post_migrate receivers see the current
 schema. Add one section per migration under test.
 """
@@ -12,8 +12,6 @@ from django.contrib.auth.models import Group, Permission, User
 from django.contrib.contenttypes.models import ContentType
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-
-from litigant_portal.app.models import ChatMessage, PromptArtifact
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db(transaction=True)]
 
@@ -25,11 +23,11 @@ class Migrator:
     def migrate(self, name: str):
         self.executor.loader.build_graph()
         self.executor.migrate([("app", name)])
+        return self.executor.loader.project_state([("app", name)]).apps
 
     def rewind(self, name: str):
         """Unapply down to ``name`` and return the historical app registry."""
-        self.migrate(name)
-        return self.executor.loader.project_state([("app", name)]).apps
+        return self.migrate(name)
 
     def head(self):
         self.executor.loader.build_graph()
@@ -71,10 +69,11 @@ def test_0020_deletes_facts_artifact_and_unlinks_its_message(migrator):
         num_tokens=7,
     )
 
-    migrator.migrate("0020_delete_identity_prompt_artifacts")
+    apps = migrator.migrate("0020_delete_identity_prompt_artifacts")
 
-    assert not PromptArtifact.objects.filter(id=artifact.id).exists()
-    kept = ChatMessage.objects.get(id=message.id)
+    artifacts = apps.get_model("app", "PromptArtifact").objects
+    assert not artifacts.filter(id=artifact.id).exists()
+    kept = apps.get_model("app", "ChatMessage").objects.get(id=message.id)
     assert kept.prompt_artifact_id is None
     assert kept.data["content"] == "Answer."
     assert kept.num_tokens == 7
