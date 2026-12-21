@@ -7,18 +7,33 @@
 {% endblock title %}
 
 {% block content %}
-  <div class="max-w-md mx-auto px-4 py-8">
+  <div class="flex flex-col gap-4 max-w-md mx-auto px-4 py-8">
+    {% if session_ended %}
+      <c-atoms.alert variant="warning" role="status">
+        <p class="text-sm font-semibold">{% trans "Your session ended" %}</p>
+        <p class="text-sm">
+          {% if timeout_minutes %}
+            {% blocktrans count minutes=timeout_minutes %}To protect your privacy, your answers and chat are no longer shown here after {{ minutes }} minute without activity.{% plural %}To protect your privacy, your answers and chat are no longer shown here after {{ minutes }} minutes without activity.{% endblocktrans %}
+          {% else %}
+            {% trans "To protect your privacy, your answers and chat are no longer shown here." %}
+          {% endif %}
+        </p>
+        <c-atoms.link href="{{ signup_url }}" class="mt-1 text-sm">{% trans "Create a free account to keep your answers" %}</c-atoms.link>
+      </c-atoms.alert>
+    {% endif %}
     <div class="flex flex-col gap-4 bg-white rounded-xl border border-greyscale-200 p-6">
       <h1 class="text-2xl font-semibold text-greyscale-900">{% trans "Before you start" %}</h1>
-      <p class="text-sm text-greyscale-700">
-        {% trans "You are not signed in." %}
-        {% if timeout_minutes %}
-          {% blocktrans count minutes=timeout_minutes %}After {{ minutes }} minute without activity, your answers and chat are no longer shown here.{% plural %}After {{ minutes }} minutes without activity, your answers and chat are no longer shown here.{% endblocktrans %}
-        {% endif %}
-        {% trans "With a free account, your answers are kept, and they can fill in your court forms for you." %}
-        {# inline-flex drops the space the link atom leaves before the period. #}
-        <span class="inline-flex"><c-atoms.link href="{{ signup_url }}">{% trans "Create a free account" %}</c-atoms.link>.</span>
-      </p>
+      {% if not session_ended %}
+        <p class="text-sm text-greyscale-700">
+          {% trans "You are not signed in." %}
+          {% if timeout_minutes %}
+            {% blocktrans count minutes=timeout_minutes %}After {{ minutes }} minute without activity, your answers and chat are no longer shown here.{% plural %}After {{ minutes }} minutes without activity, your answers and chat are no longer shown here.{% endblocktrans %}
+          {% endif %}
+          {% trans "With a free account, your answers are kept, and they can fill in your court forms for you." %}
+          {# inline-flex drops the space the link atom leaves before the period. #}
+          <span class="inline-flex"><c-atoms.link href="{{ signup_url }}">{% trans "Create a free account" %}</c-atoms.link>.</span>
+        </p>
+      {% endif %}
       {% url 'pages:terms' as terms_url %}
       {% url 'pages:privacy' as privacy_url %}
       <p class="text-greyscale-900">

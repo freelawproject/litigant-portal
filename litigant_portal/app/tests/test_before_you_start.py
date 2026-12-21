@@ -7,6 +7,7 @@ The switch is on in dev and qa, so a test turns it on with
 
 import html
 import re
+import time
 import uuid
 from urllib.parse import parse_qs, urlsplit
 
@@ -15,7 +16,7 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 
 from litigant_portal.app.models import TopicFlow, UserIdentity, VariableAnswer
-from litigant_portal.app.session import TERMS_AGREED_KEY
+from litigant_portal.app.session import LAST_ACTIVITY_KEY, TERMS_AGREED_KEY
 from litigant_portal.app.terms import TERMS_VERSION
 from litigant_portal.app.urls import assistant_patterns
 from litigant_portal.state.services import topic_create
@@ -33,6 +34,7 @@ ASSISTANT_URLS = [
     for route in assistant_patterns
 ]
 ANSWER_URLS = ["/chat/briefcase/", "/facts/confirm/"]
+FLOATING_NOTICE = "Your session ended because this page was not used"
 OPEN_PAGES = ["home", "terms", "privacy", "help", "about", "accessibility"]
 MINUTES_SENTENCE = (
     r"After (\d+) (minutes?) without activity, your answers and chat are "
@@ -98,6 +100,24 @@ def _links(content):
             r'<a\b[^>]*href="([^"]*)"[^>]*>(.*?)</a>', content, re.S
         )
     }
+
+
+def _time_out(client, settings, seconds=300):
+    """Agree, then leave the session idle past the limit."""
+    settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = seconds
+    session = client.session
+    session[TERMS_AGREED_KEY] = TERMS_VERSION
+    session[LAST_ACTIVITY_KEY] = int(time.time()) - seconds - 1
+    session.save()
+
+
+def _ended_box(content):
+    match = re.search(
+        r'<div role="status"[^>]*>(?:(?!</div>).)*Your session ended.*?</div>',
+        _main(content),
+        re.S,
+    )
+    return match and match.group()
 
 
 def _agree(client):
@@ -395,3 +415,81 @@ def test_endpoints_do_not_refuse_a_signed_in_user(client, step_on):
 @pytest.mark.parametrize("url", ASSISTANT_URLS + ANSWER_URLS)
 def test_endpoint_does_not_refuse_with_the_switch_off(client, url):
     assert "refused" not in _refusals(client, url)
+
+
+def test_step_after_a_timeout_explains_it_above_the_card(
+    client, step_on, guide, settings
+):
+    _time_out(client, settings)
+
+    content = client.get(GUIDE, follow=True).content.decode()
+
+    box = _ended_box(content)
+    assert _text(box).startswith(
+        "Your session ended To protect your privacy, your answers and chat "
+        "are no longer shown here after 5 minutes without activity."
+    )
+    signup = urlsplit(
+        _links(box)["Create a free account to keep your answers"]
+    )
+    assert signup.path == reverse("account_signup")
+    assert parse_qs(signup.query) == {"next": [GUIDE]}
+    main = _main(content)
+    assert main.index(box) < main.index("<h1")
+    assert "erased" not in content
+
+
+def test_step_after_a_timeout_has_no_floating_copy_or_first_paragraph(
+    client, step_on, guide, settings
+):
+    _time_out(client, settings)
+
+    content = client.get(GUIDE, follow=True).content.decode()
+
+    assert FLOATING_NOTICE not in content
+    assert "You are not signed in." not in content
+    assert content.count("Your session ended") == 1
+
+
+@pytest.mark.parametrize(
+    ("seconds", "reason"),
+    [
+        (120, "are no longer shown here after 2 minutes without activity."),
+        (60, "are no longer shown here after 1 minute without activity."),
+        (40, "your answers and chat are no longer shown here. Create"),
+    ],
+    ids=["two", "one-is-singular", "under-a-minute-has-no-number"],
+)
+def test_timeout_box_gives_the_minutes_from_the_setting(
+    client, step_on, guide, settings, seconds, reason
+):
+    _time_out(client, settings, seconds)
+
+    box = _ended_box(client.get(GUIDE, follow=True).content.decode())
+
+    assert reason in _text(box)
+
+
+def test_timeout_box_shows_once(client, step_on, guide, settings):
+    _time_out(client, settings)
+    client.get(GUIDE, follow=True)
+
+    content = _step(client)
+
+    assert _ended_box(content) is None
+    assert "You are not signed in." in content
+
+
+def test_step_without_a_timeout_has_no_box(client, step_on):
+    assert "Your session ended" not in _step(client)
+
+
+def test_timeout_on_another_page_still_shows_the_floating_message(
+    client, step_on, settings
+):
+    _time_out(client, settings)
+
+    content = client.get(reverse("pages:home")).content.decode()
+
+    assert FLOATING_NOTICE in content
+    assert _ended_box(content) is None

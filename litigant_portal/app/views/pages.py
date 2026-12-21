@@ -291,6 +291,9 @@ def before_you_start(request):
     ``next`` when it is on this site, else to the home page. A visitor who
     already agreed, or is signed in, goes there at once. 404 wherever
     ``features().new_home_and_terms`` is off.
+
+    After a timeout the page explains it in a box above the step, in place
+    of the floating message.
     """
     if not features().new_home_and_terms:
         raise Http404
@@ -302,6 +305,7 @@ def before_you_start(request):
     if request.method == "POST":
         terms_agree(request)
         return redirect(next_url)
+    request.explains_session_end = True
     signup_url = (
         reverse("account_signup") + "?" + urlencode({"next": next_url})
     )
