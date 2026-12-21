@@ -451,8 +451,6 @@ def _save_reply(
     stopped: bool,
     buffered: bool,
 ) -> workers.ChatTurnStatus:
-    # Lock the turn before saving the reply. Stop may have committed
-    # since the last model read, while the draft was still private.
     status = (
         workers.ChatTurnStatus.STOPPED
         if stopped
@@ -460,6 +458,9 @@ def _save_reply(
     )
     with transaction.atomic() if turn else nullcontext():
         if finish:
+            # Keeping an anonymous chat locks the thread, then its turns.
+            # Match that order before finish() locks the turn to check for Stop.
+            ChatThread.objects.select_for_update().only("pk").get(pk=thread.pk)
             status = finish(status)
         if status == workers.ChatTurnStatus.COMPLETED or not buffered:
             _save(thread, turn, reply)

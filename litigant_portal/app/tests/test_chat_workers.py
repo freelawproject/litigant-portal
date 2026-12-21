@@ -5,6 +5,7 @@ running daemon. Model responses are synthetic.
 
 import asyncio
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import time
 from types import SimpleNamespace
@@ -15,7 +16,7 @@ import pytest
 from asgiref.sync import async_to_sync
 from asgiref.testing import ApplicationCommunicator
 from django.core.management import call_command
-from django.db import connection
+from django.db import connection, transaction
 from django.test import Client
 from django.urls import reverse
 from procrastinate.contrib.django import app
@@ -371,6 +372,48 @@ def drain_queue(*, stop_on: str | None = None) -> list[ChatEventType]:
     with patch.object(scaling.WorkerPool, "run", side_effect=run_once):
         call_command("chat_worker", skip_checks=True)
     return events
+
+
+@pytest.mark.django_db(transaction=True)
+def test_reply_locks_the_thread_before_the_turn_when_keeping_a_chat(
+    client, completion, django_user_model, monkeypatch
+):
+    receipt = submit(client, message="Help")
+    user = django_user_model.objects.create_user(username="account")
+    client.get(reverse("account_login"))
+    client.force_login(user)
+
+    finishing, resume = Event(), Event()
+    finish = tasks._finish
+
+    def pause_before_turn_lock(**kwargs):
+        finishing.set()
+        assert resume.wait(timeout=10)
+        return finish(**kwargs)
+
+    monkeypatch.setattr(tasks, "_finish", pause_before_turn_lock)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        worker = pool.submit(drain_queue)
+        try:
+            assert finishing.wait(timeout=5)
+            # Keep must wait for the thread. Stop can still lock the turn.
+            with transaction.atomic():
+                thread = ChatThread.objects.filter(pk=receipt["thread_id"])
+                assert not thread.select_for_update(skip_locked=True).exists()
+                ChatTurn.objects.select_for_update(nowait=True).get(
+                    pk=receipt["turn_id"]
+                )
+        finally:
+            resume.set()
+        client.post(reverse("pages:anonymous_answers"), {"choice": "keep"})
+        worker.result(timeout=5)
+
+    turn = ChatTurn.objects.get(pk=receipt["turn_id"])
+    assert turn.thread.identity.user == user
+    assert turn.submitted_by_id is None
+    assert turn.status == ChatTurnStatus.COMPLETED
+    saved = client.get(BASE + f"threads/{turn.thread_id}/").json()
+    assert [item["content"] for item in saved["items"]] == ["Help", "Welcome."]
 
 
 @pytest.mark.django_db(transaction=True)
