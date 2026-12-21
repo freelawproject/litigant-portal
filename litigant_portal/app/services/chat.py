@@ -34,14 +34,7 @@ from litigant_portal.app.services.bedrock import (
 )
 from litigant_portal.app.services.utils import is_pool_timeout
 from litigant_portal.lp_logger import lp_logger
-from litigant_portal.workers import services as workers
-from litigant_portal.workers.types import (
-    ChatEventType,
-    ChatIntent,
-    ChatTurnStatus,
-    ContentDeltaEventType,
-    FinishTurn,
-)
+from litigant_portal.workers import interface as workers
 
 
 class TurnResult(TypedDict):
@@ -79,12 +72,12 @@ def _result(turn: ChatTurn) -> TurnResult:
 
 
 def _message(fields: MultiValueDict[str, str]) -> UserMessage | None:
-    intent = fields.get("intent", ChatIntent.MESSAGE)
+    intent = fields.get("intent", workers.ChatIntent.MESSAGE)
     text = fields.get("message", "").strip()
     attachments = fields.getlist("attachment_ids")
-    if intent == ChatIntent.OPEN and not text and not attachments:
+    if intent == workers.ChatIntent.OPEN and not text and not attachments:
         return None
-    if intent != ChatIntent.MESSAGE:
+    if intent != workers.ChatIntent.MESSAGE:
         raise InvalidInput(_("Invalid chat request"))
     if not text and not attachments:
         raise InvalidInput(_("Message is required"))
@@ -156,14 +149,16 @@ def _submit(
     # The first submission has no thread to lock. Lock the identity first,
     # in the same order used by account merge and reset.
     identity = UserIdentity.objects.select_for_update().get(pk=identity_id)
-    intent = ChatIntent.OPEN if message is None else ChatIntent.MESSAGE
+    intent = (
+        workers.ChatIntent.OPEN
+        if message is None
+        else workers.ChatIntent.MESSAGE
+    )
 
     # Keeping an anonymous chat transfers its thread and clears submitted_by.
     try:
-        existing = ChatTurn.objects.get(
-            submission_id=submission_id,
-            thread__identity=identity,
-            thread__thread_type=USER_CHAT_THREAD_TYPE,
+        existing = workers.chat_turn_list(identity_id=identity.pk).get(
+            submission_id=submission_id
         )
     except ChatTurn.DoesNotExist:
         pass
@@ -202,7 +197,9 @@ def _submit(
         )
         if (
             message is None
-            and workers.outstanding(thread_id=thread.pk).exists()
+            and workers.chat_turn_outstanding_list(
+                thread_id=thread.pk
+            ).exists()
         ):
             raise Conflict(_("A reply is already in progress."))
         last = ChatTurn.objects.filter(thread=thread).aggregate(
@@ -225,14 +222,14 @@ def _submit(
         ChatMessage.objects.create(
             thread=thread, turn=turn, data=message, git_sha=settings.GIT_SHA
         )
-    workers.enqueue(turn=turn)
+    workers.chat_turn_enqueue(turn=turn)
     return turn
 
 
 def status(*, identity: UserIdentity, turn_id: UUID) -> TurnResult:
     try:
         return _result(
-            workers.status(identity_id=identity.pk, turn_id=turn_id)
+            workers.chat_turn_get(identity_id=identity.pk, turn_id=turn_id)
         )
     except ChatTurn.DoesNotExist as error:
         raise NotFound(_("Turn not found")) from error
@@ -240,7 +237,9 @@ def status(*, identity: UserIdentity, turn_id: UUID) -> TurnResult:
 
 def stop(*, identity: UserIdentity, turn_id: UUID) -> TurnResult:
     try:
-        return _result(workers.stop(identity_id=identity.pk, turn_id=turn_id))
+        return _result(
+            workers.chat_turn_stop(identity_id=identity.pk, turn_id=turn_id)
+        )
     except ChatTurn.DoesNotExist as error:
         raise NotFound(_("Turn not found")) from error
     except workers.StopConflict as error:
@@ -248,7 +247,10 @@ def stop(*, identity: UserIdentity, turn_id: UUID) -> TurnResult:
 
 
 def outstanding(*, thread: ChatThread) -> list[TurnResult]:
-    return [_result(turn) for turn in workers.outstanding(thread_id=thread.pk)]
+    return [
+        _result(turn)
+        for turn in workers.chat_turn_outstanding_list(thread_id=thread.pk)
+    ]
 
 
 def run(
@@ -262,7 +264,7 @@ def run(
     attachment_ids: list[str] | None = None,
     client_timezone: ZoneInfo | None = None,
     intent: Literal["message", "open"] = "message",
-) -> Iterator[ChatEventType]:
+) -> Iterator[workers.ChatEventType]:
     """
     Run the agent inline for evaluations.
     Resolve the model before creating a thread or returning the stream.
@@ -293,7 +295,7 @@ def run(
             thread_id=thread.id, data=data, model=target.model
         )
 
-    def events() -> Iterator[ChatEventType]:
+    def events() -> Iterator[workers.ChatEventType]:
         yield {
             "type": "thread",
             "thread_id": str(thread.id),
@@ -315,8 +317,8 @@ def run(
 
 
 def run_turn(
-    turn: ChatTurn, should_stop: Callable[[], bool], finish: FinishTurn
-) -> Generator[ChatEventType]:
+    turn: ChatTurn, should_stop: Callable[[], bool], finish: workers.FinishTurn
+) -> Generator[workers.ChatEventType]:
     """
     Build the agent after claiming the job so a queued follow-up sees
     the preceding reply and the facts its tools saved.
@@ -325,13 +327,13 @@ def run_turn(
         thread = turn.thread
         try:
             if should_stop():
-                finish(ChatTurnStatus.STOPPED)
+                finish(workers.ChatTurnStatus.STOPPED)
                 return
             agent = LitigantAssistant()
             target = chat_engine.model_target(agent, None)
             agent.prepare_thread(thread_id=thread.id)
             user_message = None
-            if turn.intent == ChatIntent.MESSAGE:
+            if turn.intent == workers.ChatIntent.MESSAGE:
                 user_message = ChatMessage.objects.get(
                     thread=thread, turn=turn, data__role="user", hidden=False
                 )
@@ -357,7 +359,7 @@ def run_turn(
             raise
 
 
-def _failure(error: Exception, thread: ChatThread) -> ChatEventType:
+def _failure(error: Exception, thread: ChatThread) -> workers.ChatEventType:
     bedrock_catalog_invalidate_on_error(error)
     return chat_engine._stream_error_event(
         None if is_pool_timeout(error) else thread
@@ -444,18 +446,22 @@ def _save_reply(
     thread: ChatThread,
     turn: ChatTurn | None,
     reply: engine.Message,
-    finish: FinishTurn | None,
+    finish: workers.FinishTurn | None,
     *,
     stopped: bool,
     buffered: bool,
-) -> ChatTurnStatus:
+) -> workers.ChatTurnStatus:
     # Lock the turn before saving the reply. Stop may have committed
     # since the last model read, while the draft was still private.
-    status = ChatTurnStatus.STOPPED if stopped else ChatTurnStatus.COMPLETED
+    status = (
+        workers.ChatTurnStatus.STOPPED
+        if stopped
+        else workers.ChatTurnStatus.COMPLETED
+    )
     with transaction.atomic() if turn else nullcontext():
         if finish:
             status = finish(status)
-        if status == ChatTurnStatus.COMPLETED or not buffered:
+        if status == workers.ChatTurnStatus.COMPLETED or not buffered:
             _save(thread, turn, reply)
             thread.save(update_fields=["updated_at"])
         elif usage := engine.discarded_usage(reply):
@@ -472,8 +478,8 @@ def _execute(
     client_timezone: ZoneInfo | None,
     turn: ChatTurn | None = None,
     should_stop: Callable[[], bool] = lambda: False,
-    finish: FinishTurn | None = None,
-) -> Iterator[ChatEventType]:
+    finish: workers.FinishTurn | None = None,
+) -> Iterator[workers.ChatEventType]:
     thread.refresh_from_db(fields=["state"])
     yield {"type": "state", "state": thread.state}
     tools = agent.tools_by_name
@@ -515,12 +521,12 @@ def _execute(
                     stopped=should_stop(),
                     buffered=bool(context.judge_model),
                 )
-                if status != ChatTurnStatus.COMPLETED:
+                if status != workers.ChatTurnStatus.COMPLETED:
                     return
             else:
                 _save(thread, turn, event)
             if context.judge_model and data.get("content"):
-                delta: ContentDeltaEventType = {
+                delta: workers.ContentDeltaEventType = {
                     "type": "content_delta",
                     "content": data["content"],
                 }
@@ -537,7 +543,7 @@ def _execute(
             yield {"type": event}
     else:
         if finish:
-            finish(ChatTurnStatus.STOPPED)
+            finish(workers.ChatTurnStatus.STOPPED)
         return
 
     if user_message and not thread.description and not should_stop():

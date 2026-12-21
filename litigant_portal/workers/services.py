@@ -1,13 +1,12 @@
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
 from procrastinate.contrib.django import app
 from procrastinate.exceptions import ProcrastinateException
 
-from litigant_portal.app.models.chat_engine import USER_CHAT_THREAD_TYPE
 from litigant_portal.lp_logger import lp_logger
 from litigant_portal.workers.models import ChatTurn
+from litigant_portal.workers.selectors import chat_turn_list
 from litigant_portal.workers.tasks import chat
 from litigant_portal.workers.types import ChatTurnStatus
 
@@ -24,7 +23,7 @@ class StopConflict(Exception):
     """
 
 
-def enqueue(*, turn: ChatTurn) -> None:
+def chat_turn_enqueue(*, turn: ChatTurn) -> None:
     """
     Enqueue inside the caller's transaction, in conversation order.
     """
@@ -38,39 +37,17 @@ def enqueue(*, turn: ChatTurn) -> None:
     turn.save(update_fields=["job_id"])
 
 
-def _turns(identity_id: int) -> QuerySet[ChatTurn]:
-    # Access follows the thread when an anonymous identity merges.
-    return ChatTurn.objects.filter(
-        thread__identity_id=identity_id,
-        thread__thread_type=USER_CHAT_THREAD_TYPE,
-    )
-
-
-def status(*, identity_id: int, turn_id: UUID) -> ChatTurn:
-    return _turns(identity_id).get(pk=turn_id)
-
-
-def outstanding(*, thread_id: UUID) -> QuerySet[ChatTurn]:
-    """
-    List unfinished work for an already authorized conversation.
-    """
-    return ChatTurn.objects.filter(
-        thread_id=thread_id,
-        status__in=[
-            ChatTurnStatus.QUEUED,
-            ChatTurnStatus.RUNNING,
-            ChatTurnStatus.STOPPING,
-        ],
-    ).order_by("sequence")
-
-
 @transaction.atomic
-def stop(*, identity_id: int, turn_id: UUID) -> ChatTurn:
+def chat_turn_stop(*, identity_id: int, turn_id: UUID) -> ChatTurn:
     """
     Cancel a queued job or ask its running thread to stop between reads.
     Repeated requests return the current status.
     """
-    turn = _turns(identity_id).select_for_update(of=("self",)).get(pk=turn_id)
+    turn = (
+        chat_turn_list(identity_id=identity_id)
+        .select_for_update(of=("self",))
+        .get(pk=turn_id)
+    )
     if turn.status not in (ChatTurnStatus.QUEUED, ChatTurnStatus.RUNNING):
         return turn
     try:

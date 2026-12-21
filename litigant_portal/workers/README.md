@@ -4,17 +4,19 @@ One `ChatTurn` records a submission in Postgres. One `ChatFlow` lives in the wor
 
 ## Module boundaries
 
-Views call the [chat service](../app/services/chat.py) to submit a message, check status, stop a turn or list outstanding turns. The service validates input, checks conversation and upload ownership, and saves the input and turn. It calls `workers.services.enqueue` inside that same transaction. Only the turn ID goes on the queue.
+Views call the [chat service](../app/services/chat.py) to submit a message, check status, stop a turn or list outstanding turns. The service imports the [worker interface](interface.py) with `from litigant_portal.workers import interface as workers`. It validates input, checks ownership and calls `workers.chat_turn_enqueue` in the same transaction that saves the input and turn. Only the turn ID goes on the queue.
 
-| Module        | Responsibility                                                          |
-| ------------- | ----------------------------------------------------------------------- |
-| `types.py`    | Turn intents and statuses, chat events and the in-memory `ChatFlow`.    |
-| `models.py`   | Turn order, submission identity, execution status and worker route.     |
-| `services.py` | Enqueue work, look up status and outstanding turns, and request Stop.   |
-| `tasks.py`    | Claim a turn, run it, save its status and release its route.            |
-| `runtime.py`  | Manage chat threads, active flows and the private WebSocket listener.   |
-| `scaling.py`  | Run Procrastinate and start or retire workers in this replica.          |
-| `sockets.py`  | Route `/ws/chat/{turn_id}` to the owning worker and attach the browser. |
+| Module         | Responsibility                                                          |
+| -------------- | ----------------------------------------------------------------------- |
+| `interface.py` | Expose the chat operations, errors and types used by callers.           |
+| `types.py`     | Turn intents and statuses, chat events and the in-memory `ChatFlow`.    |
+| `models.py`    | Turn order, submission identity, execution status and worker route.     |
+| `selectors.py` | Look up a turn by owner and list unfinished turns in order.             |
+| `services.py`  | Enqueue a turn or request Stop.                                         |
+| `tasks.py`     | Claim a turn, run it, save its status and release its route.            |
+| `runtime.py`   | Manage chat threads, active flows and the private WebSocket listener.   |
+| `scaling.py`   | Run Procrastinate and start or retire workers in this replica.          |
+| `sockets.py`   | Route `/ws/chat/{turn_id}` to the owning worker and attach the browser. |
 
 Access follows `ChatThread.identity` when an anonymous visitor signs in and merges their answers. The [state module](../state/README.md) owns case facts and projection.
 
@@ -64,7 +66,7 @@ The submitting tab opens one socket. Reloading or losing the socket leaves the j
 
 ## Turn lifecycle
 
-Save the input, turn and queue job in one transaction. A retry uses the original submitter and submission ID, even when the first request created the conversation. An opening has no user message.
+Save the input, turn and queue job in one transaction. A retry looks for the submission ID in the current owner's chats, even when the first request created the conversation. This still works after a visitor signs in and chooses Keep. If two turns match after a merge, the server returns 409. An opening has no user message.
 
 Assign the sequence under the conversation lock. If B arrives while A runs, the input for B can be saved before the reply to A. Read messages in turn order, then by creation time within each turn. Include earlier history and the current turn only when building model context. Existing messages without a turn keep their original order.
 

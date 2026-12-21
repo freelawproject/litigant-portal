@@ -16,10 +16,9 @@ from websockets.exceptions import WebSocketException
 
 from litigant_portal.app.chat_socket import socket_identity
 from litigant_portal.lp_logger import lp_logger
-from litigant_portal.workers import services
+from litigant_portal.workers import interface as workers
 from litigant_portal.workers.models import ChatTurn
 from litigant_portal.workers.runtime import socket_path, worker_host
-from litigant_portal.workers.types import ChatTurnStatus
 
 ROUTE_HEADER = "x-lp-chat-route"
 HOP_TIMEOUT = 5
@@ -34,8 +33,10 @@ def _authorized_turn(
         if identity is None:
             return None
         if stop:
-            return services.stop(identity_id=identity.pk, turn_id=turn_id)
-        return services.status(identity_id=identity.pk, turn_id=turn_id)
+            return workers.chat_turn_stop(
+                identity_id=identity.pk, turn_id=turn_id
+            )
+        return workers.chat_turn_get(identity_id=identity.pk, turn_id=turn_id)
     finally:
         # No Django request_finished signal on this path.
         connections.close_all()
@@ -135,8 +136,8 @@ async def chat_socket(
         else:
             turn = await _authorized_turn(scope, turn_id)
             if turn is None or turn.status not in (
-                ChatTurnStatus.QUEUED,
-                ChatTurnStatus.RUNNING,
+                workers.ChatTurnStatus.QUEUED,
+                workers.ChatTurnStatus.RUNNING,
             ):
                 return
 
@@ -146,7 +147,7 @@ async def chat_socket(
         if turn is not None:
             # Check quickly for an idle worker, then back off while queued.
             delay = 0.1
-            while turn.status == ChatTurnStatus.QUEUED:
+            while turn.status == workers.ChatTurnStatus.QUEUED:
                 try:
                     event = await asyncio.wait_for(receive(), delay)
                 except TimeoutError:
@@ -165,7 +166,7 @@ async def chat_socket(
                 if stopped is not None:
                     code = 1000
                 return
-            if turn.status != ChatTurnStatus.RUNNING:
+            if turn.status != workers.ChatTurnStatus.RUNNING:
                 code = 1000
                 return
             if turn.worker_id is None:
@@ -177,7 +178,7 @@ async def chat_socket(
             code = 1000
     except (BadSignature, DisallowedHost, ValueError, ChatTurn.DoesNotExist):
         pass
-    except (services.StopConflict, services.QueueUnavailable):
+    except (workers.StopConflict, workers.QueueUnavailable):
         code = 1011
     except (OSError, DatabaseError, WebSocketException) as error:
         code = 1011
