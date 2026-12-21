@@ -108,6 +108,12 @@ def new_home_shown() -> bool:
     return features().new_home_and_terms and len(courts) < 2
 
 
+def terms_step_url(next_url: str) -> str:
+    """The "Before you start" step, returning to ``next_url``."""
+    step = reverse("pages:before_you_start")
+    return f"{step}?{urlencode({'next': next_url})}"
+
+
 def terms_step_required(view=None, *, next_view=""):
     """Send a visitor who has not agreed to the terms to the "Before you
     start" step, where ``features().new_home_and_terms`` is on.
@@ -125,8 +131,7 @@ def terms_step_required(view=None, *, next_view=""):
                 next_url = reverse(next_view, kwargs=kwargs)
             else:
                 next_url = request.get_full_path()
-            step = reverse("pages:before_you_start")
-            return redirect(f"{step}?{urlencode({'next': next_url})}")
+            return redirect(terms_step_url(next_url))
 
         return wrapped
 

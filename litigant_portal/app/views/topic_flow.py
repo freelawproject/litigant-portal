@@ -15,8 +15,10 @@ from django.utils.translation import gettext as _
 from django.views.csrf import csrf_failure as _django_csrf_failure
 from django.views.decorators.http import require_http_methods, require_POST
 
+from litigant_portal.app.features import features
 from litigant_portal.app.selectors.site import contact_list, site_get
 from litigant_portal.app.selectors.topic_flow import topic_flow_url_kwargs
+from litigant_portal.app.session import terms_agreed
 from litigant_portal.app.topic_flow import rows
 from litigant_portal.app.topic_flow.contacts import contact_dicts
 from litigant_portal.app.topic_flow.downloads import ics_artifact, vcf_artifact
@@ -25,6 +27,7 @@ from litigant_portal.app.views.utils import (
     has_identity,
     terms_agreed_required,
     terms_step_required,
+    terms_step_url,
     topic_flow_row_get,
 )
 from litigant_portal.state.docassemble import (
@@ -637,7 +640,8 @@ def csrf_failure(request, reason=""):
     privacy-hardened phones and locked-down shared/library machines hardest,
     which is the audience the handoff (#804) is for. Reroute those hits to
     the plain launch URL the view would have used; anything else keeps
-    Django's default CSRF failure page.
+    Django's default CSRF failure page. A visitor who has not agreed to the
+    terms goes to the "Before you start" step first, as in the view.
 
     Wired app-wide via ``CSRF_FAILURE_VIEW`` since Django only supports one
     such hook, but it only special-cases this one route.
@@ -653,5 +657,8 @@ def csrf_failure(request, reason=""):
             target = None
         launch_url = interview_launch_url(target[0]) if target else None
         if launch_url is not None:
+            if features().new_home_and_terms and not terms_agreed(request):
+                guide = reverse("pages:topic_flow", kwargs=match.kwargs)
+                return redirect(terms_step_url(guide))
             return redirect(launch_url)
     return _django_csrf_failure(request, reason=reason)

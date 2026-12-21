@@ -13,12 +13,14 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.test import Client
 from django.urls import reverse
 
 from litigant_portal.app.models import TopicFlow, UserIdentity, VariableAnswer
 from litigant_portal.app.session import LAST_ACTIVITY_KEY, TERMS_AGREED_KEY
 from litigant_portal.app.terms import TERMS_VERSION
 from litigant_portal.app.urls import assistant_patterns
+from litigant_portal.app.views import topic_flow as topic_flow_views
 from litigant_portal.state.services import topic_create
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
@@ -34,6 +36,7 @@ ASSISTANT_URLS = [
     for route in assistant_patterns
 ]
 ANSWER_URLS = ["/chat/briefcase/", "/facts/confirm/"]
+PLAIN_INTERVIEW = "https://da.example.gov/interview?i=petition"
 FLOATING_NOTICE = "Your session ended because this page was not used"
 OPEN_PAGES = ["home", "terms", "privacy", "help", "about", "accessibility"]
 MINUTES_SENTENCE = (
@@ -493,3 +496,45 @@ def test_timeout_on_another_page_still_shows_the_floating_message(
 
     assert FLOATING_NOTICE in content
     assert _ended_box(content) is None
+
+
+@pytest.fixture
+def plain_interview(monkeypatch):
+    """The guide has an interview, at ``PLAIN_INTERVIEW``."""
+    monkeypatch.setattr(
+        topic_flow_views, "_interview_target", lambda **kwargs: ("target",)
+    )
+    monkeypatch.setattr(
+        topic_flow_views,
+        "interview_launch_url",
+        lambda target: PLAIN_INTERVIEW,
+    )
+
+
+def test_interview_without_a_csrf_token_asks_first(
+    step_on, guide, plain_interview
+):
+    client = Client(enforce_csrf_checks=True)
+
+    assert _asked(client.post(GUIDE + "interview/")) == GUIDE
+
+
+def test_interview_without_a_csrf_token_opens_after_agreeing(
+    step_on, guide, plain_interview
+):
+    client = Client(enforce_csrf_checks=True)
+    _agree(client)
+
+    response = client.post(GUIDE + "interview/")
+
+    assert response["Location"] == PLAIN_INTERVIEW
+
+
+def test_interview_without_a_csrf_token_opens_with_the_switch_off(
+    guide, plain_interview
+):
+    client = Client(enforce_csrf_checks=True)
+
+    response = client.post(GUIDE + "interview/")
+
+    assert response["Location"] == PLAIN_INTERVIEW
