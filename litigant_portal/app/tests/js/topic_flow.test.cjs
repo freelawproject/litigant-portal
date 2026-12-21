@@ -499,3 +499,55 @@ test('section confirmation accepts same-guide recovery redirects only', async ()
     assert.equal(focused, accepted)
   }
 })
+
+test('a save answered by the Before you start step opens the step', async () => {
+  const step = 'https://portal.test/before-you-start/?next=%2Ft%2Fflow%2F'
+  for (const [url, isStep, opened] of [
+    [step, true, true],
+    [step, false, false],
+    ['https://other.test/before-you-start/', true, false],
+  ]) {
+    const { context, events } = setup('https://portal.test/t/flow/')
+    context.window.location.origin = 'https://portal.test'
+    const assigned = []
+    context.window.location.assign = (target) => assigned.push(target)
+    const form = draftForm('old', [{ name: 'full_name', isConnected: true }])
+    form.dataset.flowAction = 'save'
+    form.getAttribute = () => null
+    const root = {
+      dataset: { viewMode: 'flow', topicFlow: '/t/flow/' },
+      querySelectorAll: () => [],
+      setAttribute() {},
+      removeAttribute() {},
+    }
+    form.closest = (selector) =>
+      selector === '[data-topic-flow]' ? root : { querySelectorAll: () => [] }
+    const error = { hidden: true, setAttribute() {}, focus() {} }
+    context.document = { querySelector: () => error }
+    context.FormData = class {
+      append() {}
+      delete() {}
+    }
+    context.DOMParser = class {
+      parseFromString() {
+        return {
+          querySelector: (selector) =>
+            selector === '[data-terms-step]' && isStep ? {} : null,
+        }
+      }
+    }
+    context.fetch = async () => ({
+      ok: true,
+      url,
+      redirected: true,
+      text: async () => '',
+    })
+    await events.submit({
+      target: form,
+      submitter: { name: 'action', value: 'save' },
+      preventDefault() {},
+    })
+    assert.deepEqual(assigned, opened ? [url] : [])
+    assert.equal(error.hidden, opened)
+  }
+})

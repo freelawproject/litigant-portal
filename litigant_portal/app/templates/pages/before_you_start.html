@@ -39,7 +39,7 @@
       <p class="text-greyscale-900">
         {% blocktrans %}By continuing, you agree to our <a href="{{ terms_url }}" class="text-primary-600 underline hover:text-primary-700">Terms of Use</a> and <a href="{{ privacy_url }}" class="text-primary-600 underline hover:text-primary-700">Privacy Policy</a>.{% endblocktrans %}
       </p>
-      <form method="post" action="{% url 'pages:before_you_start' %}">
+      <form method="post" action="{% url 'pages:before_you_start' %}" data-terms-step>
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ next }}" />
         <c-atoms.button type="submit" size="xl" full_width class="justify-center">

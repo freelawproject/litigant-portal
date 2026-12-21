@@ -172,6 +172,15 @@ async function submitTopicFlowSection(event) {
       'text/html'
     )
     const nextRoot = next.querySelector('[data-topic-flow]')
+    // The server asks for the terms again: a new session or new terms.
+    if (
+      !nextRoot &&
+      url.origin === window.location.origin &&
+      next.querySelector('[data-terms-step]')
+    ) {
+      window.location.assign(response.url)
+      return
+    }
     const selectors = ['.site-frame', 'header', '[data-toast-messages]']
     if (
       !response.ok ||
