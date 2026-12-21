@@ -136,22 +136,25 @@ test('each message sends the current browser timezone', async () => {
 
 test('invalid timezone warns once at submission even if the stream detached', async () => {
   for (const detached of [false, true]) {
-    const { app, context } = makeApp(async () =>
-      json({ ...turn, client_timezone_invalid: true })
-    )
+    const { app, context } = makeApp(async (url) => {
+      if (url.endsWith('turns/'))
+        return json({ ...turn, client_timezone_invalid: true })
+      return json(saved)
+    })
     const reports = []
     context.window.lpLogger = (options) => reports.push({ ...options })
     const sending = app.sendMessage('Help', null)
     const stream = app.activeStream
     if (detached) app.messages = []
     await settle()
-    stream.socket.receive('content_delta', { content: 'Healthy answer' })
+    stream.socket.receive('content_delta', { content: 'Saved answer' })
+    assert.equal(stream.messages.at(-1).content, 'Saved answer')
     stream.socket.receive('done')
     await sending
     assert.deepEqual(reports, [
       { type: 'warning', msg: 'Client timezone unavailable; using UTC' },
     ])
-    assert.equal(stream.messages.at(-1).content, 'Healthy answer')
+    assert.equal(stream.messages.at(-1).content, 'Saved answer')
     assert.equal(app.messages.length, detached ? 0 : 2)
   }
 })
@@ -452,6 +455,11 @@ test('late history cannot replace a newer selection or start its opening', async
 test('automatic streaming posts no user text or attachments and preserves composer', async () => {
   let posted
   const { app } = makeApp(async (_url, options) => {
+    if (options.method === 'GET')
+      return json({
+        id: turn.thread_id,
+        items: [{ kind: 'assistant', content: 'Welcome.' }],
+      })
     posted = options.body
     return json({ ...turn, intent: 'open', client_timezone_invalid: true })
   })
@@ -539,6 +547,7 @@ test('a lost receipt retries the same submission only for an established session
   for (const ready of [true, false]) {
     const ids = []
     const { app, context } = makeApp(async (url, options) => {
+      if (options.method === 'GET') return json(saved)
       ids.push(options.body.get('submission_id'))
       if (ids.length === 1) throw new Error('lost receipt')
       return json(turn)
@@ -553,14 +562,15 @@ test('a lost receipt retries the same submission only for an established session
       const { socket } = app.activeStream
       assert.equal(socket.url, 'wss://portal.test/ws/chat/' + turn.turn_id)
       assert.equal(context.window.history.state.chatTurn, turn.turn_id)
-      socket.receive('content_delta', { content: 'Healthy ' })
+      socket.receive('content_delta', { content: 'Saved ' })
       socket.receive('content_delta', { content: 'answer' })
+      assert.equal(app.messages.at(-1).content, 'Saved answer')
       socket.receive('done')
       assert.equal(socket.readyState, 3)
     }
     await sending
     if (ready) {
-      assert.equal(app.messages.at(-1).content, 'Healthy answer')
+      assert.equal(app.messages.at(-1).content, 'Saved answer')
       assert.equal(context.window.history.state.chatTurn, null)
     }
     assert.equal(app.streaming, false)
@@ -597,6 +607,108 @@ test('a new chat rejected with 409 asks for a reload without following an unknow
 
   assert.deepEqual(requests, [app.base + 'turns/'])
   assert.match(app.messages.at(-1).content, /open this chat.*reload/i)
+  assert.equal(app.composerDisabled, false)
+})
+
+const followUp = {
+  ...turn,
+  turn_id: '36aa7981-350c-4c58-a51c-65f9d15cf147',
+  sequence: 2,
+}
+const queuedHistory = {
+  ...saved,
+  items: [...saved.items, { kind: 'user', content: 'Another question' }],
+  outstanding_turns: [followUp],
+}
+
+for (const status of ['queued', 'completed']) {
+  test(`a streamed reply catches up with another tab's ${status} turn`, async () => {
+    const requests = []
+    const { app, context } = makeApp(async (url) => {
+      requests.push(url)
+      if (url.endsWith('turns/')) return json(turn)
+      if (status === 'queued' && requests.length === 2)
+        return json(queuedHistory)
+      if (url.endsWith(followUp.turn_id + '/'))
+        return json({ status: 'completed' })
+      return json({
+        ...saved,
+        items: [
+          ...queuedHistory.items,
+          { kind: 'assistant', content: 'Another answer' },
+        ],
+      })
+    })
+
+    const sending = app.sendMessage('Help', turn.thread_id)
+    await settle()
+    const { socket } = app.activeStream
+    socket.receive('content_delta', { content: 'Saved answer' })
+    socket.receive('done')
+    await sending
+
+    const history = app.base + 'threads/' + turn.thread_id + '/'
+    const expected = [app.base + 'turns/', history]
+    if (status === 'queued')
+      expected.push(app.base + 'turns/' + followUp.turn_id + '/', history)
+    assert.deepEqual(requests, expected)
+    assert.deepEqual(
+      Array.from(app.messages, (m) => m.content),
+      ['Help', 'Saved answer', 'Another question', 'Another answer']
+    )
+    assert.equal(context.window.history.state.chatTurn, null)
+    assert.equal(app.composerDisabled, false)
+  })
+}
+
+test('a late refresh leaves the newly selected conversation alone', async () => {
+  let refresh
+  const requests = []
+  const { app } = makeApp(async (url) => {
+    requests.push(url)
+    if (url.endsWith('turns/')) return json(turn)
+    if (url.endsWith('/other/'))
+      return json({ id: 'other', items: [{ kind: 'user', content: 'Other' }] })
+    if (url.endsWith(turn.thread_id + '/'))
+      return new Promise((resolve) => {
+        refresh = () => resolve(json(queuedHistory))
+      })
+    throw new Error('Unexpected request')
+  })
+  const sending = app.sendMessage('Help', turn.thread_id)
+  await settle()
+  app.activeStream.socket.receive('done')
+  await settle()
+  await app.openThread('other', {})
+  refresh()
+  await sending
+  assert.deepEqual(requests, [
+    app.base + 'turns/',
+    app.base + 'threads/' + turn.thread_id + '/',
+    app.base + 'threads/other/',
+  ])
+  assert.equal(app.threadId, 'other')
+  assert.deepEqual(
+    Array.from(app.messages, (m) => m.content),
+    ['Other']
+  )
+  assert.equal(app.composerDisabled, false)
+})
+
+test('a failed refresh after done keeps the complete reply and offers a reload', async () => {
+  const { app } = makeApp(async (url) => {
+    if (url.endsWith('turns/')) return json(turn)
+    throw new Error('history unavailable')
+  })
+  const sending = app.sendMessage('Help', null)
+  await settle()
+  const { socket } = app.activeStream
+  socket.receive('content_delta', { content: 'Complete answer' })
+  socket.receive('done')
+  await sending
+  assert.equal(app.messages.length, 3)
+  assert.equal(app.messages[1].content, 'Complete answer')
+  assert.match(app.messages[2].content, /refresh.*reload/i)
   assert.equal(app.composerDisabled, false)
 })
 
@@ -776,9 +888,9 @@ for (const scenario of [
   'page inactive',
 ]) {
   test(`composer focus after ${scenario}`, async () => {
-    const { app, context } = makeApp(async () => {
+    const { app, context } = makeApp(async (url) => {
       if (scenario === 'request failure') throw new Error('offline')
-      return json(turn)
+      return json(url.endsWith('turns/') ? turn : saved)
     })
     const callbacks = []
     let focused = false

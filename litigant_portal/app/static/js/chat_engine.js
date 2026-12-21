@@ -735,7 +735,6 @@ document.addEventListener('alpine:init', () => {
     noQuestion: true,
     input: '',
     threadId: null,
-    sequence: 0,
     threadTitle: '',
     streaming: false,
     // True while openThread() is fetching, so a send can't race the load
@@ -894,7 +893,6 @@ document.addEventListener('alpine:init', () => {
       this.pendingOpening = null
       this.closeDrawers()
       this.threadId = null
-      this.sequence = 0
       if (window.history?.state?.chatThread) this.rememberThread()
       this.threadTitle = ''
       // A fresh array detaches the view from any in-flight stream, which
@@ -1021,7 +1019,6 @@ document.addEventListener('alpine:init', () => {
         this.refreshBriefcase()
         this.threadTitle = (row && row.title) || NEW_CHAT_TITLE
         this.messages = live.messages
-        this.sequence = live.sequence
         this.setState(live.state)
         this.rememberThread(live.turnId)
         this.conversationEmpty = false
@@ -1053,7 +1050,6 @@ document.addEventListener('alpine:init', () => {
           if (navigationId !== this.navigationId) return
         }
         this.threadId = data.id
-        this.sequence = 0
         this.rememberThread(turn?.turn_id)
         this.refreshBriefcase()
         this.threadTitle = data.description || NEW_CHAT_TITLE
@@ -1181,13 +1177,10 @@ document.addEventListener('alpine:init', () => {
         if (!stream.stopping && ['queued', 'running'].includes(turn.status)) {
           await connectTurn(stream, (event) => this.handleEvent(stream, event))
         }
-        if (!stream.terminal) {
-          await this.followConversation(stream, turn)
-        } else if (
-          stream.stopped ||
-          (stream.missingHistory && !stream.failureRendered)
-        ) {
-          await this.followConversation(stream)
+        if (!stream.failureRendered) {
+          // Another tab may have submitted a follow-up while we streamed.
+          // After done, load history directly. Otherwise check this turn first.
+          await this.followConversation(stream, stream.terminal ? null : turn)
         }
       } catch (error) {
         if (opening && threadId && !stream.turnId && error.status === 409) {
@@ -1205,7 +1198,6 @@ document.addEventListener('alpine:init', () => {
       this.activeStream = {
         threadId,
         turnId: null,
-        sequence: this.sequence,
         messages: this.messages,
         state: this.stateData,
         openIndex: null,
@@ -1214,7 +1206,6 @@ document.addEventListener('alpine:init', () => {
         terminal: false,
         judging: false,
         stopping: false,
-        stopped: false,
         waiting: false,
         socket: null,
       }
@@ -1237,14 +1228,9 @@ document.addEventListener('alpine:init', () => {
       }
       stream.turnId = turn.turn_id
       stream.threadId = turn.thread_id
-      // A second tab can submit between this page's last reply and Send.
-      stream.missingHistory =
-        turn.intent === 'message' && turn.sequence > stream.sequence + 1
-      stream.sequence = turn.sequence
       this.setThreadStatus(stream.threadId, 'streaming')
       if (this.attached(stream)) {
         this.threadId = turn.thread_id
-        this.sequence = turn.sequence
         this.rememberThread(stream.turnId)
         if (!this.threadTitle) this.threadTitle = NEW_CHAT_TITLE
         this.markActive()
@@ -1319,6 +1305,7 @@ document.addEventListener('alpine:init', () => {
         if (!turn) [turn] = await this.reloadSaved(stream)
         while (turn) {
           if (turn.turn_id !== stream.turnId) {
+            if (!this.attached(stream)) return
             if (stream.turnId) stream.stopping = false
             stream.terminal = false
             this.acceptTurn(stream, turn)
@@ -1339,7 +1326,13 @@ document.addEventListener('alpine:init', () => {
           turn = next
         }
       } catch (error) {
-        this.reportFailure(stream, error)
+        if (!stream.terminal) return this.reportFailure(stream, error)
+        window.lpLogger?.({ type: error, msg: 'Chat history refresh failed' })
+        this.appendAssistant(
+          stream,
+          'We couldn’t refresh this conversation. Reload this page to see the latest messages.'
+        )
+        if (this.attached(stream)) this.scrollToBottom()
       }
     },
 
@@ -1465,8 +1458,6 @@ document.addEventListener('alpine:init', () => {
         this.refreshBriefcase()
       } else if (event.type === 'error') {
         this.failStream(stream, event)
-      } else if (event.type === 'stopped') {
-        stream.stopped = true
       } else if (event.type === 'done') {
         stream.judging = false
         stream.terminal = true
