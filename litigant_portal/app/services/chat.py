@@ -298,6 +298,7 @@ def run(
                 client_timezone=client_timezone,
             )
         except Exception as error:
+            lp_logger(type=error, msg="Chat execution failed")
             yield _failure(error, thread)
         yield {"type": "done"}
 
@@ -342,18 +343,13 @@ def run_turn(
                 finish=finish,
             )
         except Exception as error:
-            yield _failure(error, thread, source="worker")
+            # Procrastinate reports the re-raised exception through lp_logger.
+            yield _failure(error, thread)
             raise
 
 
-def _failure(
-    error: Exception,
-    thread: ChatThread,
-    *,
-    source: Literal["worker", "server"] = "server",
-) -> ChatEventType:
+def _failure(error: Exception, thread: ChatThread) -> ChatEventType:
     bedrock_catalog_invalidate_on_error(error)
-    lp_logger(source=source, type=error, msg="Chat execution failed")
     return chat_engine._stream_error_event(
         None if is_pool_timeout(error) else thread
     )
@@ -453,6 +449,8 @@ def _save_reply(
         if status == ChatTurnStatus.COMPLETED or not buffered:
             _save(thread, turn, reply)
             thread.save(update_fields=["updated_at"])
+        elif usage := engine.discarded_usage(reply):
+            _save(thread, turn, usage)
     return status
 
 

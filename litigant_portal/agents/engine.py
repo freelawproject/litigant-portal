@@ -94,6 +94,21 @@ type Event = (
 )
 
 
+def discarded_usage(reply: Message) -> Message | None:
+    """
+    Keep reported usage without retaining the discarded draft or its prompt.
+    """
+    if not reply.num_tokens and not reply.cost:
+        return None
+    return Message(
+        {"role": "meta", "kind": "discarded_generation"},
+        reply.model,
+        cost=reply.cost,
+        num_tokens=reply.num_tokens or 0,
+        meta=True,
+    )
+
+
 def _judge(
     context: TurnContext, messages: History, candidate: str
 ) -> tuple[JudgeVerdict | None, Message]:
@@ -180,6 +195,13 @@ def _generate(
             ),
         )
         for chunk in stream:
+            # Stop can arrive while the final usage chunk is in flight.
+            if usage := getattr(chunk, "usage", None):
+                try:
+                    tokens = getattr(usage, "completion_tokens", tokens)
+                    cost = context.target.completion_cost(usage)
+                except Exception as error:
+                    lp_logger(type=error, msg="Chat usage extraction failed")
             if should_stop():
                 break
             if context.judge_model:
@@ -187,12 +209,6 @@ def _generate(
                 if now - last_heartbeat >= HEARTBEAT_INTERVAL_SECONDS:
                     last_heartbeat = now
                     yield "heartbeat"
-            if usage := getattr(chunk, "usage", None):
-                try:
-                    cost = context.target.completion_cost(usage)
-                    tokens = usage.completion_tokens
-                except Exception as error:
-                    lp_logger(type=error, msg="Chat usage extraction failed")
             if not chunk.choices:
                 continue
             delta = chunk.choices[0].delta
@@ -277,6 +293,8 @@ def run(
             if text and not context.judge_model:
                 data.pop("tool_calls", None)
                 yield reply
+            elif usage := discarded_usage(reply):
+                yield usage
             return
         calls = data.get("tool_calls", [])
         if not text and not calls:
@@ -291,10 +309,14 @@ def run(
         if context.judge_model and not calls:
             yield "judging"
             if should_stop():
+                if usage := discarded_usage(reply):
+                    yield usage
                 return
             verdict, audit = _judge(context, messages, text)
             yield audit
             if should_stop():
+                if usage := discarded_usage(reply):
+                    yield usage
                 return
             if verdict is not None and not verdict.approved:
                 yield Message(
