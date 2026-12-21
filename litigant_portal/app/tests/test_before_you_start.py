@@ -1,0 +1,213 @@
+"""Tests for the "Before you start" step behind
+``features.new_home_and_terms``.
+
+The switch is on in dev and qa, so a test turns it on with
+``DEPLOYMENT_ENV="dev"``. All tests render the page and need postgres.
+"""
+
+import html
+import re
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from django.contrib.auth import get_user_model
+from django.urls import reverse
+
+from litigant_portal.app.session import TERMS_AGREED_KEY
+from litigant_portal.app.terms import TERMS_VERSION
+
+pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
+
+STEP = "/before-you-start/"
+MINUTES_SENTENCE = (
+    r"After (\d+) (minutes?) without activity, your answers and chat are "
+    r"no longer shown here\."
+)
+
+
+@pytest.fixture
+def step_on(settings):
+    settings.DEPLOYMENT_ENV = "dev"
+
+
+def _step(client, query=""):
+    return client.get(STEP + query).content.decode()
+
+
+def _text(fragment):
+    text = re.sub(r"<svg.*?</svg>|<[^>]+>", " ", fragment, flags=re.S)
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def _main(content):
+    return re.search(r"<main\b.*?</main>", content, re.S).group()
+
+
+def _links(content):
+    return {
+        _text(inner): html.unescape(href)
+        for href, inner in re.findall(
+            r'<a\b[^>]*href="([^"]*)"[^>]*>(.*?)</a>', content, re.S
+        )
+    }
+
+
+def _agree(client):
+    session = client.session
+    session[TERMS_AGREED_KEY] = TERMS_VERSION
+    session.save()
+
+
+def test_step_is_routed_at_before_you_start():
+    assert reverse("pages:before_you_start") == STEP
+
+
+def test_step_shows_the_heading_the_links_and_both_buttons(client, step_on):
+    main = _main(_step(client))
+
+    assert _text(re.search(r"<h1\b.*?</h1>", main, re.S).group()) == (
+        "Before you start"
+    )
+    links = _links(main)
+    assert links["Terms of Use"] == reverse("pages:terms")
+    assert links["Privacy Policy"] == reverse("pages:privacy")
+    assert links["Go back"] == reverse("pages:home")
+    assert "By continuing, you agree to our Terms of Use and Privacy" in (
+        _text(main)
+    )
+    form = re.search(
+        rf'<form\b[^>]*method="post"[^>]*action="{STEP}"[^>]*>.*?</form>',
+        main,
+        re.S,
+    ).group()
+    assert _text(re.search(r"<button\b.*?</button>", form, re.S).group()) == (
+        "Agree and continue"
+    )
+
+
+def test_step_says_forms_are_filled_in_with_an_account(client, step_on):
+    text = _text(_main(_step(client)))
+
+    assert "You are not signed in." in text
+    assert (
+        "With a free account, your answers are kept, and they can fill in "
+        "your court forms for you." in text
+    )
+
+
+@pytest.mark.parametrize(
+    ("seconds", "shown"),
+    [
+        (300, ("5", "minutes")),
+        (150, ("2", "minutes")),
+        (120, ("2", "minutes")),
+        (60, ("1", "minute")),
+    ],
+    ids=["five", "rounds-down", "two", "one-is-singular"],
+)
+def test_step_gives_the_timeout_in_whole_minutes(
+    client, step_on, settings, seconds, shown
+):
+    settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = seconds
+
+    text = _text(_main(_step(client)))
+
+    assert re.search(MINUTES_SENTENCE, text).groups() == shown
+
+
+@pytest.mark.parametrize("seconds", [0, 40], ids=["off", "under-a-minute"])
+def test_step_leaves_out_the_timeout_when_off_or_under_a_minute(
+    client, step_on, settings, seconds
+):
+    settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = seconds
+
+    text = _text(_main(_step(client)))
+
+    assert "without activity" not in text
+    assert "With a free account, your answers are kept" in text
+
+
+def test_step_keeps_next_in_the_form_and_the_sign_up_link(client, step_on):
+    main = _main(_step(client, "?next=/chat/%3Fq%3Dhello"))
+
+    assert re.search(
+        r'<input\b[^>]*type="hidden"[^>]*name="next"[^>]*'
+        r'value="/chat/\?q=hello"',
+        main,
+    )
+    signup = urlsplit(_links(main)["Create a free account"])
+    assert signup.path == reverse("account_signup")
+    assert parse_qs(signup.query) == {"next": ["/chat/?q=hello"]}
+
+
+def test_agreeing_stores_the_version_and_goes_to_next(client, step_on):
+    response = client.post(STEP, {"next": "/chat/?q=hello"})
+
+    assert response.status_code == 302
+    assert response["Location"] == "/chat/?q=hello"
+    assert client.session[TERMS_AGREED_KEY] == TERMS_VERSION
+
+
+@pytest.mark.parametrize(
+    "next_url",
+    ["https://evil.example/chat/", "//evil.example/chat/", ""],
+    ids=["other-site", "two-slashes", "none"],
+)
+def test_agreeing_goes_home_when_next_is_not_on_this_site(
+    client, step_on, next_url
+):
+    response = client.post(STEP, {"next": next_url})
+
+    assert response.status_code == 302
+    assert response["Location"] == reverse("pages:home")
+    assert client.session[TERMS_AGREED_KEY] == TERMS_VERSION
+
+
+def test_visitor_who_agreed_goes_straight_to_next(client, step_on):
+    _agree(client)
+
+    response = client.get(STEP + "?next=/chat/")
+
+    assert response.status_code == 302
+    assert response["Location"] == "/chat/"
+
+
+def test_visitor_who_agreed_to_an_older_version_sees_the_step(client, step_on):
+    session = client.session
+    session[TERMS_AGREED_KEY] = "2020-01-01"
+    session.save()
+
+    response = client.get(STEP + "?next=/chat/")
+
+    assert response.status_code == 200
+
+
+def test_signed_in_user_goes_straight_to_next(client, step_on):
+    user = get_user_model().objects.create_user(
+        username="pat", email="pat@example.com", password="pw"
+    )
+    client.force_login(user)
+
+    response = client.get(STEP + "?next=/chat/")
+
+    assert response.status_code == 302
+    assert response["Location"] == "/chat/"
+    assert TERMS_AGREED_KEY not in client.session
+
+
+def test_step_does_not_give_a_reader_a_session(client, step_on, settings):
+    client.get(STEP)
+
+    assert settings.SESSION_COOKIE_NAME not in client.cookies
+
+
+@pytest.mark.parametrize("method", ["get", "post", "put"])
+def test_step_is_not_found_with_the_switch_off(client, method):
+    response = getattr(client, method)(STEP, {"next": "/chat/"})
+
+    assert response.status_code == 404
+    assert TERMS_AGREED_KEY not in client.session
+
+
+def test_step_refuses_other_methods(client, step_on):
+    assert client.put(STEP).status_code == 405

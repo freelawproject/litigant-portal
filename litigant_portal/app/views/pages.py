@@ -1,4 +1,4 @@
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from django.conf import settings
 from django.contrib import messages
@@ -45,7 +45,12 @@ from litigant_portal.app.services.user import (
     user_identity_merge_anonymous,
     user_identity_reset,
 )
-from litigant_portal.app.session import ANONYMOUS_SESSION_KEY
+from litigant_portal.app.session import (
+    ANONYMOUS_SESSION_KEY,
+    anonymous_session_timeout_minutes,
+    terms_agree,
+    terms_agreed,
+)
 from litigant_portal.app.views.utils import (
     ALL_COURTS,
     BRANDING_FIELDS,
@@ -275,6 +280,38 @@ def privacy(request):
 def terms(request):
     """Terms of Use page, with the court's addendum when it has one."""
     return render(request, "pages/terms.html", {"site": site_get()})
+
+
+def before_you_start(request):
+    """The step an anonymous visitor passes before a guide or the chat.
+
+    GET shows it; POST stores the agreement in the session. Both return to
+    ``next`` when it is on this site, else to the home page. A visitor who
+    already agreed, or is signed in, goes there at once. 404 wherever
+    ``features().new_home_and_terms`` is off.
+    """
+    if not features().new_home_and_terms:
+        raise Http404
+    if request.method not in ("GET", "HEAD", "POST"):
+        return HttpResponseNotAllowed(["GET", "HEAD", "POST"])
+    next_url = _next_url(request, default=reverse("pages:home"))
+    if terms_agreed(request):
+        return redirect(next_url)
+    if request.method == "POST":
+        terms_agree(request)
+        return redirect(next_url)
+    signup_url = (
+        reverse("account_signup") + "?" + urlencode({"next": next_url})
+    )
+    return render(
+        request,
+        "pages/before_you_start.html",
+        {
+            "next": next_url,
+            "signup_url": signup_url,
+            "timeout_minutes": anonymous_session_timeout_minutes(),
+        },
+    )
 
 
 def get_help(request):
