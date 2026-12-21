@@ -349,7 +349,10 @@ test('submission uses the action attribute, blocks overlap, and retains the page
   assert.equal(requests[0].url, 'https://portal.test/t/flow/')
   assert.equal(requests[0].options.method, 'POST')
   assert.equal(requests[0].options.body.form, form)
-  assert.deepEqual(requests[0].options.body.submitted, [['action', 'continue']])
+  assert.deepEqual(requests[0].options.body.submitted, [
+    ['_via_fetch', '1'],
+    ['action', 'continue'],
+  ])
   rejectRequest(new Error('Connection lost'))
   await pending
   assert.equal(error.hidden, false)
@@ -364,6 +367,7 @@ test('submission uses the action attribute, blocks overlap, and retains the page
   const retry = events.submit(event)
   assert.equal(requests[1].url, '/t/flow/')
   assert.deepEqual(requests[1].options.body.submitted, [
+    ['_via_fetch', '1'],
     ['confirm_field', 'private_name'],
   ])
   assert.deepEqual(requests[1].options.body.deleted, [
@@ -549,5 +553,59 @@ test('a save answered by the Before you start step opens the step', async () => 
     })
     assert.deepEqual(assigned, opened ? [url] : [])
     assert.equal(error.hidden, opened)
+  }
+})
+
+test('a save refused for the terms reloads the page, and no other 403 does', async () => {
+  for (const [status, code, reloaded] of [
+    [403, 'terms_required', true],
+    [403, 'other', false],
+    [200, 'terms_required', false],
+  ]) {
+    const { context, events } = setup('https://portal.test/t/flow/')
+    context.window.location.origin = 'https://portal.test'
+    let reloads = 0
+    context.window.location.reload = () => {
+      reloads += 1
+    }
+    const form = draftForm('old', [{ name: 'full_name', isConnected: true }])
+    form.dataset.flowAction = 'save'
+    form.getAttribute = () => null
+    const root = {
+      dataset: { viewMode: 'flow', topicFlow: '/t/flow/' },
+      querySelectorAll: () => [],
+      setAttribute() {},
+      removeAttribute() {},
+    }
+    form.closest = (selector) =>
+      selector === '[data-topic-flow]' ? root : { querySelectorAll: () => [] }
+    const error = { hidden: true, setAttribute() {}, focus() {} }
+    context.document = { querySelector: () => error }
+    context.FormData = class {
+      append() {}
+      delete() {}
+    }
+    context.DOMParser = class {
+      parseFromString() {
+        return { querySelector: () => null }
+      }
+    }
+    const response = {
+      ok: status === 200,
+      status,
+      url: 'https://portal.test/t/flow/',
+      redirected: false,
+      json: async () => ({ code }),
+      text: async () => '',
+    }
+    response.clone = () => response
+    context.fetch = async () => response
+    await events.submit({
+      target: form,
+      submitter: { name: 'action', value: 'save' },
+      preventDefault() {},
+    })
+    assert.equal(reloads, reloaded ? 1 : 0)
+    assert.equal(error.hidden, reloaded)
   }
 })

@@ -538,3 +538,60 @@ def test_interview_without_a_csrf_token_opens_with_the_switch_off(
     response = client.post(GUIDE + "interview/")
 
     assert response["Location"] == PLAIN_INTERVIEW
+
+
+def _refused(response):
+    return (
+        response.status_code == 403
+        and response.headers["Content-Type"] == "application/json"
+        and response.json()["code"] == "terms_required"
+    )
+
+
+def test_guide_save_by_script_is_refused_and_not_redirected(
+    client, step_on, guide
+):
+    response = client.post(GUIDE, {"action": "save", "_via_fetch": "1"})
+
+    assert _refused(response)
+    assert not UserIdentity.objects.exists()
+    assert not VariableAnswer.objects.exists()
+
+
+def test_guide_save_by_script_is_not_refused_after_agreeing(
+    client, step_on, guide
+):
+    _agree(client)
+
+    response = client.post(GUIDE, {"action": "save", "_via_fetch": "1"})
+
+    assert response.status_code != 403
+
+
+def test_guide_save_by_script_is_not_refused_with_the_switch_off(
+    client, guide
+):
+    response = client.post(GUIDE, {"action": "save", "_via_fetch": "1"})
+
+    assert response.status_code != 403
+
+
+def test_guide_page_marked_as_script_still_redirects(client, step_on, guide):
+    assert _asked(client.get(GUIDE + "?_via_fetch=1")) == GUIDE + (
+        "?_via_fetch=1"
+    )
+
+
+def test_timeout_box_survives_a_guide_save_by_script(
+    client, step_on, guide, settings
+):
+    _time_out(client, settings)
+
+    saved = client.post(GUIDE, {"action": "save", "_via_fetch": "1"})
+    content = client.get(GUIDE, follow=True).content.decode()
+
+    assert _refused(saved)
+    assert "Your session ended" in _text(_ended_box(content))
+    assert FLOATING_NOTICE not in content
+    assert not UserIdentity.objects.exists()
+    assert not VariableAnswer.objects.exists()

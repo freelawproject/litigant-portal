@@ -108,6 +108,20 @@ def new_home_shown() -> bool:
     return features().new_home_and_terms and len(courts) < 2
 
 
+# A script's POST carries this field. It only picks the form of a refusal.
+VIA_FETCH_FIELD = "_via_fetch"
+
+
+def _terms_refusal() -> JsonResponse:
+    return JsonResponse(
+        {
+            "error": _("Agree to the Terms of Use to continue."),
+            "code": "terms_required",
+        },
+        status=403,
+    )
+
+
 def terms_step_url(next_url: str) -> str:
     """The "Before you start" step, returning to ``next_url``."""
     step = reverse("pages:before_you_start")
@@ -120,6 +134,10 @@ def terms_step_required(view=None, *, next_view=""):
 
     The step returns to the URL asked for. A view that takes no GET names
     a ``next_view`` to return to instead, reversed with its own kwargs.
+
+    A POST that a script sent (``VIA_FETCH_FIELD``) gets the JSON 403 of
+    ``terms_agreed_required`` in place of the redirect, so no page is
+    rendered for a script that cannot show it.
     """
 
     def decorator(view):
@@ -127,6 +145,8 @@ def terms_step_required(view=None, *, next_view=""):
         def wrapped(request, *args, **kwargs):
             if not features().new_home_and_terms or terms_agreed(request):
                 return view(request, *args, **kwargs)
+            if request.method == "POST" and VIA_FETCH_FIELD in request.POST:
+                return _terms_refusal()
             if next_view:
                 next_url = reverse(next_view, kwargs=kwargs)
             else:
@@ -145,13 +165,7 @@ def terms_agreed_required(view):
     @wraps(view)
     def wrapped(request, *args, **kwargs):
         if features().new_home_and_terms and not terms_agreed(request):
-            return JsonResponse(
-                {
-                    "error": _("Agree to the Terms of Use to continue."),
-                    "code": "terms_required",
-                },
-                status=403,
-            )
+            return _terms_refusal()
         return view(request, *args, **kwargs)
 
     return wrapped
