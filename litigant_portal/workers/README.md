@@ -16,7 +16,7 @@ Views call the [chat service](../app/services/chat.py) to submit a message, chec
 | `tasks.py`     | Claim a turn, run it, save its status and release its route.            |
 | `runtime.py`   | Manage chat threads, active flows and the private WebSocket listener.   |
 | `scaling.py`   | Run Procrastinate and start or retire workers in this replica.          |
-| `sockets.py`   | Route `/ws/chat/{turn_id}` to the owning worker and attach the browser. |
+| `sockets.py`   | Authenticate `/ws/chat/{turn_id}` and connect to the local worker only. |
 
 Access follows `ChatThread.identity` when an anonymous visitor signs in and merges their answers. The [state module](../state/README.md) owns case facts and projection.
 
@@ -24,7 +24,7 @@ Access follows `ChatThread.identity` when an anonymous visitor signs in and merg
 
 After `manage migrate`, the `web-dev` and `web-prod` entry points start Uvicorn and `manage chat_worker` as siblings. To run them separately, use `web-only` and `manage chat_worker`. Restart the worker to load changes.
 
-Each replica keeps one worker process and one chat thread ready. Overlapping turns get extra threads that exit when their turns finish. Each process has its own private WebSocket listener. Each turn gets a fresh `ChatFlow` and browser connection.
+Each replica keeps one worker process and one chat thread ready. Overlapping turns get extra threads that exit when their turns finish. Each process listens on its own Unix socket. Each turn gets a fresh `ChatFlow`.
 
 When all local slots are busy, the warm process checks for runnable chats immediately and every 250 ms while another process is allowed. A follow-up waiting on the current conversation cannot trigger scale-up. An independent chat can. Extra processes claim jobs from the same PostgreSQL queue. After the idle interval they stop taking jobs, finish any turn claimed in the meantime and exit.
 
@@ -60,9 +60,11 @@ Under `/api/agents/assistant/`, use the same session for HTTP and WebSockets. Bo
 
 Open `/ws/chat/{turn_id}` for the chat stream. While a turn is queued, the proxy rechecks access and the route with a delay that grows from 100 ms to one second. The worker waits up to two seconds for the browser to attach. After that, the turn can finish without a browser. Sending `stop` before attachment cancels through the queue. After attachment it signals that turn's flow directly.
 
-The local proxy connects to `~/.lp-chat/{worker_id}.sock`. For a remote turn, it signs the worker ID for that turn and destination, then forwards once to the owning replica on port 8000. Replicas need routable private IPv4 addresses and a shared Django signing key. The proxy uses plain WebSockets on the private network. The signed header authenticates the hop but does not encrypt the chat stream.
+The proxy checks the browser's origin, session and ownership of the turn on every connection. When the worker runs in the same replica, the proxy streams the reply through `~/.lp-chat/{worker_id}.sock`.
 
-The submitting tab opens one socket. Reloading or losing the socket leaves the job running. The browser uses the thread and turn IDs in the current history entry to restore the conversation, checks outstanding work with the status endpoint and loads the saved messages on completion. Stop uses the socket when connected and the HTTP endpoint otherwise.
+During a rolling deployment, the browser can connect to one replica while another claims the turn. In that case the proxy closes the browser socket normally (code `1000`) and the worker continues. The browser shows “Waiting for the saved reply...” and checks the same turn over HTTP until it can load the saved messages. No chat stream passes between replicas.
+
+Reloading or losing the socket uses the same recovery path. The browser keeps the thread and turn IDs in the current history entry. Stop uses the socket when connected and the HTTP endpoint otherwise.
 
 ## Turn lifecycle
 
