@@ -23,6 +23,7 @@ from litigant_portal.app.topic_flow.downloads import ics_artifact, vcf_artifact
 from litigant_portal.app.views.utils import (
     briefcase_answers,
     has_identity,
+    terms_agreed_required,
     terms_step_required,
     topic_flow_row_get,
 )
@@ -544,6 +545,7 @@ def _interview_redirect(request, court, topic, role, target, flow):
 
 
 @require_POST
+@terms_agreed_required
 def topic_flow_confirm(request):
     """
     Mark the visitor's stored answers as reviewed by the visitor.

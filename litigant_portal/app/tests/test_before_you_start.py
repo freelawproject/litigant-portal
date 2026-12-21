@@ -7,6 +7,7 @@ The switch is on in dev and qa, so a test turns it on with
 
 import html
 import re
+import uuid
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -16,12 +17,22 @@ from django.urls import reverse
 from litigant_portal.app.models import TopicFlow, UserIdentity, VariableAnswer
 from litigant_portal.app.session import TERMS_AGREED_KEY
 from litigant_portal.app.terms import TERMS_VERSION
+from litigant_portal.app.urls import assistant_patterns
 from litigant_portal.state.services import topic_create
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
 
 STEP = "/before-you-start/"
 GUIDE = "/t/alpha/pets/standard/"
+# The chat endpoints, and the two answer endpoints that live with the pages.
+ASSISTANT_URLS = [
+    reverse(
+        f"assistant:{route.name}",
+        kwargs=dict.fromkeys(route.pattern.converters, uuid.uuid4()),
+    )
+    for route in assistant_patterns
+]
+ANSWER_URLS = ["/chat/briefcase/", "/facts/confirm/"]
 OPEN_PAGES = ["home", "terms", "privacy", "help", "about", "accessibility"]
 MINUTES_SENTENCE = (
     r"After (\d+) (minutes?) without activity, your answers and chat are "
@@ -50,6 +61,21 @@ def _asked(response):
     if location.path != STEP:
         return None
     return parse_qs(location.query)["next"][0]
+
+
+def _refusals(client, url):
+    """How GET and POST of ``url`` answer: "refused" for the terms 403,
+    else the status code."""
+    answers = []
+    for method in (client.get, client.post):
+        response = method(url)
+        refused = (
+            response.status_code == 403
+            and response.headers["Content-Type"] == "application/json"
+            and response.json().get("code") == "terms_required"
+        )
+        answers.append("refused" if refused else response.status_code)
+    return answers
 
 
 def _step(client, query=""):
@@ -319,3 +345,53 @@ def test_nobody_is_asked_with_the_switch_off(client, guide):
 @pytest.mark.parametrize("name", OPEN_PAGES)
 def test_open_pages_never_ask(client, step_on, name):
     assert client.get(reverse(f"pages:{name}")).status_code == 200
+
+
+@pytest.mark.parametrize("url", ASSISTANT_URLS + ANSWER_URLS)
+def test_endpoint_refuses_a_visitor_who_has_not_agreed(client, step_on, url):
+    answers = _refusals(client, url)
+
+    # The other method is not allowed on the route.
+    assert sorted(answers, key=str) == [405, "refused"]
+    assert not UserIdentity.objects.exists()
+
+
+def test_every_chat_route_is_in_the_refusal_test():
+    assert len(ASSISTANT_URLS) == len(assistant_patterns) >= 8
+
+
+def test_refusal_says_why(client, step_on):
+    response = client.get(reverse("assistant:thread_list"))
+
+    assert response.json() == {
+        "error": "Agree to the Terms of Use to continue.",
+        "code": "terms_required",
+    }
+
+
+@pytest.mark.parametrize("url", ASSISTANT_URLS + ANSWER_URLS)
+def test_endpoint_does_not_refuse_a_visitor_who_agreed(client, step_on, url):
+    _agree(client)
+
+    assert "refused" not in _refusals(client, url)
+
+
+def test_chat_list_works_after_agreeing(client, step_on):
+    _agree(client)
+
+    assert client.get(reverse("assistant:thread_list")).status_code == 200
+
+
+def test_endpoints_do_not_refuse_a_signed_in_user(client, step_on):
+    user = get_user_model().objects.create_user(
+        username="pat", email="pat@example.com", password="pw"
+    )
+    client.force_login(user)
+
+    assert client.get(reverse("assistant:thread_list")).status_code == 200
+    assert client.get("/chat/briefcase/").status_code == 200
+
+
+@pytest.mark.parametrize("url", ASSISTANT_URLS + ANSWER_URLS)
+def test_endpoint_does_not_refuse_with_the_switch_off(client, url):
+    assert "refused" not in _refusals(client, url)

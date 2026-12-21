@@ -133,6 +133,25 @@ def terms_step_required(view=None, *, next_view=""):
     return decorator if view is None else decorator(view)
 
 
+def terms_agreed_required(view):
+    """JSON guard: the same check as ``terms_step_required``, for
+    endpoints. Answers 403 with ``code: terms_required``."""
+
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if features().new_home_and_terms and not terms_agreed(request):
+            return JsonResponse(
+                {
+                    "error": _("Agree to the Terms of Use to continue."),
+                    "code": "terms_required",
+                },
+                status=403,
+            )
+        return view(request, *args, **kwargs)
+
+    return wrapped
+
+
 def briefcase_answers(
     request, *, flow=None, current: FlowStateType | None = None
 ) -> list[dict]:
