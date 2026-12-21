@@ -4,16 +4,20 @@ running daemon. Model responses are synthetic.
 """
 
 import asyncio
+import logging
 from threading import Event
 from time import time
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import pytest
 from asgiref.sync import async_to_sync
 from asgiref.testing import ApplicationCommunicator
+from django.core.management import call_command
 from django.db import connection
 from django.test import Client
+from django.urls import reverse
 from procrastinate.contrib.django import app
 from procrastinate.contrib.django.django_connector import DjangoConnector
 from procrastinate.contrib.django.models import ProcrastinateJob
@@ -30,12 +34,15 @@ from litigant_portal.app.models import (
     TopicFlow,
     TopicFlowSection,
 )
-from litigant_portal.app.selectors.chat_engine import chat_thread_export_data
+from litigant_portal.app.selectors.chat_engine import (
+    chat_thread_export_data,
+    chat_thread_usage,
+)
 from litigant_portal.app.services import chat, chat_engine
 from litigant_portal.app.session import LAST_ACTIVITY_KEY
+from litigant_portal.app.tests.test_chat_judge import review
 from litigant_portal.app.tests.test_prompt_artifacts import _chunk
-from litigant_portal.workers import runtime, scaling, tasks
-from litigant_portal.workers.sockets import chat_socket
+from litigant_portal.workers import runtime, scaling, sockets, tasks
 from litigant_portal.workers.types import (
     ChatEventType,
     ChatFlow,
@@ -91,6 +98,42 @@ def test_retry_reuses_the_original_thread_message_and_job(client):
     assert job.queue_name == "chat"
     assert job.lock == f"chat:{turn.thread_id}"
     assert job.lock_mode == "ordered"
+
+
+@pytest.mark.parametrize("same_id_on_account", [False, True])
+def test_retry_after_keeping_an_anonymous_chat(
+    client, django_user_model, same_id_on_account
+):
+    user = django_user_model.objects.create_user(username="account")
+    fields = {"message": "Help", "submission_id": uuid4()}
+    if same_id_on_account:
+        signed_in = Client()
+        signed_in.force_login(user)
+        submit(signed_in, **fields)
+
+    receipt = submit(client, **fields)
+    # The login page records the anonymous session key before login rotates it.
+    client.get(reverse("account_login"))
+    client.force_login(user)
+    client.post(reverse("pages:anonymous_answers"), {"choice": "keep"})
+    turn = ChatTurn.objects.get(pk=receipt["turn_id"])
+    assert turn.thread.identity.user == user
+    assert turn.submitted_by_id is None
+
+    if same_id_on_account:
+        assert client.post(TURNS, fields).status_code == 409
+    else:
+        assert submit(client, **fields) == receipt
+    assert (
+        client.post(TURNS, {**fields, "message": "Changed"}).status_code == 409
+    )
+    expected = 2 if same_id_on_account else 1
+    assert ChatThread.objects.count() == expected
+    assert ChatTurn.objects.count() == expected
+    assert ChatMessage.objects.count() == expected
+    assert (
+        ProcrastinateJob.objects.filter(queue_name="chat").count() == expected
+    )
 
 
 def test_enqueue_failure_rolls_back_the_entire_submission(client):
@@ -181,75 +224,101 @@ def test_both_writes_require_csrf_protection():
     assert ChatTurn.objects.get().status == "queued"
 
 
+@async_to_sync
+async def socket_exchange(
+    visitor: Client,
+    turn_id: str,
+    *,
+    origin: bytes = b"https://testserver",
+    extra: tuple[tuple[bytes, bytes], ...] = (),
+    control: dict[str, str | int] | None = None,
+) -> tuple[bool, int]:
+    cookie = visitor.cookies.output(header="", sep=";").strip().encode()
+    ws = ApplicationCommunicator(
+        sockets.chat_socket,
+        {
+            "type": "websocket",
+            "scheme": "wss",
+            "path": f"/ws/chat/{turn_id}",
+            "query_string": b"",
+            "headers": [
+                (b"host", b"testserver"),
+                (b"origin", origin),
+                (b"cookie", cookie),
+                *extra,
+            ],
+        },
+    )
+    await ws.send_input({"type": "websocket.connect"})
+    event = await ws.receive_output()
+    accepted = event["type"] == "websocket.accept"
+    if accepted:
+        if control:
+            await ws.send_input(control)
+        event = await ws.receive_output()
+    assert event["type"] == "websocket.close"
+    await ws.wait()
+    return accepted, event["code"]
+
+
 @pytest.mark.django_db(transaction=True)
-def test_socket_checks_access_and_disconnect_leaves_the_job_queued(
-    client, settings
-):
+def test_socket_checks_owner_origin_and_session_expiry(client, settings):
     settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = 600
-    receipt = submit(client, message="Help")
-    turn_id = receipt["turn_id"]
+    turn_id = submit(client, message="Help")["turn_id"]
     other = Client()
     other.get(BASE + "threads/")
-
-    def socket(visitor, *, origin=b"https://testserver", extra=()):
-        cookie = visitor.cookies.output(header="", sep=";").strip().encode()
-        return ApplicationCommunicator(
-            chat_socket,
-            {
-                "type": "websocket",
-                "scheme": "wss",
-                "path": f"/ws/chat/{turn_id}",
-                "query_string": b"",
-                "headers": [
-                    (b"host", b"testserver"),
-                    (b"origin", origin),
-                    (b"cookie", cookie),
-                    *extra,
-                ],
-            },
-        )
-
-    async def exchange(ws, control=None):
-        await ws.send_input({"type": "websocket.connect"})
-        if control:
-            assert (await ws.receive_output())["type"] == "websocket.accept"
-            await ws.send_input(control)
-        closed = await ws.receive_output()
-        assert closed["type"] == "websocket.close"
-        await ws.wait()
-        return closed["code"]
-
-    assert asyncio.run(exchange(socket(other))) == 1008
-    assert (
-        asyncio.run(exchange(socket(client, origin=b"https://elsewhere.test")))
-        == 1008
-    )
-    assert (
-        asyncio.run(
-            exchange(socket(client, extra=[(b"x-lp-chat-route", b"invalid")]))
-        )
-        == 1008
-    )
+    assert socket_exchange(other, turn_id) == (False, 1008)
+    assert socket_exchange(
+        client, turn_id, origin=b"https://elsewhere.test"
+    ) == (False, 1008)
     session = client.session
     session[LAST_ACTIVITY_KEY] = int(time()) - 601
     session.save()
-    assert asyncio.run(exchange(socket(client))) == 1008
+    assert socket_exchange(client, turn_id) == (False, 1008)
 
+
+@pytest.mark.django_db(transaction=True)
+def test_socket_disconnect_preserves_queued_turn_until_stop(client, settings):
+    settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = 600
+    turn_id = submit(client, message="Help")["turn_id"]
+    session = client.session
     last = int(time()) - 60
     session[LAST_ACTIVITY_KEY] = last
     session.save()
-    asyncio.run(
-        exchange(
-            socket(client), {"type": "websocket.disconnect", "code": 1000}
-        )
+    accepted, _ = socket_exchange(
+        client, turn_id, control={"type": "websocket.disconnect", "code": 1000}
     )
-    assert client.get(TURNS + turn_id + "/").json()["status"] == "queued"
+    assert accepted
     assert client.session[LAST_ACTIVITY_KEY] == last
-    result = asyncio.run(
-        exchange(socket(client), {"type": "websocket.receive", "text": "stop"})
-    )
-    assert result == 1000
+    assert client.get(TURNS + turn_id + "/").json()["status"] == "queued"
+    assert socket_exchange(
+        client, turn_id, control={"type": "websocket.receive", "text": "stop"}
+    ) == (True, 1000)
     assert ChatTurn.objects.get().status == "stopped"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("extra", [(), ((b"x-lp-chat-route", b"invalid"),)])
+def test_remote_turn_checks_ownership_then_closes_normally(client, extra):
+    turn_id = submit(client, message="Help")["turn_id"]
+    worker_id = uuid4()
+    ChatTurn.objects.filter(pk=turn_id).update(
+        status=ChatTurnStatus.RUNNING,
+        worker_host="192.0.2.2",
+        worker_id=worker_id,
+    )
+    other = Client()
+    other.get(BASE + "threads/")
+    with (
+        patch.object(sockets, "worker_host", return_value="192.0.2.1"),
+        patch.object(sockets, "unix_connect") as connect,
+    ):
+        assert socket_exchange(other, turn_id, extra=extra) == (False, 1008)
+        assert socket_exchange(client, turn_id, extra=extra) == (True, 1000)
+    connect.assert_not_called()
+    turn = ChatTurn.objects.get(pk=turn_id)
+    assert turn.status == ChatTurnStatus.RUNNING
+    assert turn.worker_id == worker_id
 
 
 @pytest.fixture
@@ -271,33 +340,36 @@ def completion(monkeypatch):
     return complete
 
 
-async def drain_queue(*, stop_on: str | None = None) -> list[ChatEventType]:
-    worker = runtime.ChatRuntime(chat.run_turn)
+def drain_queue(*, stop_on: str | None = None) -> list[ChatEventType]:
     events: list[ChatEventType] = []
-    publish = worker.publish
 
-    def observe(flow: ChatFlow, event: ChatEventType) -> None:
-        publish(flow, event)
-        events.append(event)
-        if event["type"] == stop_on:
-            flow.stop_requested.set()
+    async def run_once(worker: runtime.ChatRuntime) -> None:
+        publish = worker.publish
 
-    with (
-        patch.object(worker, "publish", observe),
-        app.replace_connector(DjangoConnector().get_worker_connector()),
-    ):
-        async with app.open_async():
-            await app.run_worker_async(
-                queues=["chat"],
-                # wait=False exits as soon as there is no unlocked job.
-                # Finish each turn before asking for the next one.
-                concurrency=1,
-                wait=False,
-                install_signal_handlers=False,
-                listen_notify=False,
-                additional_context={"runtime": worker},
-            )
-    assert not worker.flows
+        def observe(flow: ChatFlow, event: ChatEventType) -> None:
+            publish(flow, event)
+            events.append(event)
+            if event["type"] == stop_on:
+                flow.stop_requested.set()
+
+        with patch.object(worker, "publish", observe):
+            async with app.open_async():
+                await app.run_worker_async(
+                    queues=["chat"],
+                    # wait=False exits when there is no unlocked job.
+                    # Finish each turn before asking for the next one.
+                    concurrency=1,
+                    wait=False,
+                    install_signal_handlers=False,
+                    listen_notify=False,
+                    additional_context={"runtime": worker},
+                )
+        assert not worker.flows
+
+    # Keep the command's real queue connector and logging filters, but
+    # exit when the queue empties instead of starting a long-lived pool.
+    with patch.object(scaling.WorkerPool, "run", side_effect=run_once):
+        call_command("chat_worker", skip_checks=True)
     return events
 
 
@@ -322,7 +394,7 @@ def test_queued_follow_up_sees_the_first_reply_in_conversation_order(
         iter([_chunk(content="Two")]),
     ]
 
-    events = asyncio.run(drain_queue())
+    events = drain_queue()
     assert [event["type"] for event in events] == [
         "state",
         "content_delta",
@@ -378,7 +450,7 @@ def test_asgi_serves_guide_while_worker_waits_without_a_db_connection(
     completion.side_effect = blocked
 
     async def run():
-        task = asyncio.create_task(drain_queue())
+        task = asyncio.create_task(asyncio.to_thread(drain_queue))
         try:
             assert await asyncio.to_thread(waiting.wait, timeout=5)
             guide = await async_client.get("/t/test/test/standard/")
@@ -400,45 +472,75 @@ def test_asgi_serves_guide_while_worker_waits_without_a_db_connection(
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("review", [False, True])
+@pytest.mark.parametrize("stop_at", ["content_delta", "judging", "commit"])
 def test_stop_only_saves_text_already_visible_to_the_user(
-    client, completion, monkeypatch, review
+    client, completion, resolved_bedrock_model, monkeypatch, stop_at
 ):
-    submit(client, message="Help")
-    if review:
+    turn_id = submit(client, message="Help")["turn_id"]
+    if stop_at != "content_delta":
         monkeypatch.setattr(
             chat, "site_get", Mock(return_value=Mock(judge_model="review"))
         )
-    completion.return_value = iter(
-        [_chunk(content="Partial"), _chunk(content=" draft")]
+    monkeypatch.setattr(
+        chat_engine.litellm, "completion_cost", Mock(return_value=0.1)
     )
-    stop_on = "judging" if review else "content_delta"
-    events = asyncio.run(drain_queue(stop_on=stop_on))
+
+    def complete(*, stream, **kwargs):
+        if stream:
+            draft = _chunk(content=" draft")
+            draft.usage = SimpleNamespace(completion_tokens=10)
+            return iter([_chunk(content="Partial"), draft])
+        # HTTP Stop committed while the judge was working. The queue has
+        # not notified the worker, so only the final database check sees it.
+        ChatTurn.objects.filter(pk=turn_id).update(
+            status=ChatTurnStatus.STOPPING
+        )
+        return review(True)
+
+    completion.side_effect = complete
+    events = drain_queue(stop_on=None if stop_at == "commit" else stop_at)
     turn = ChatTurn.objects.get()
     assert turn.status == "stopped"
     assert turn.worker_id is None and not turn.worker_host
     assert ProcrastinateJob.objects.get(pk=turn.job_id).status == "aborted"
     assert events[-2:] == [{"type": "stopped"}, {"type": "done"}]
-    replies = ChatMessage.objects.filter(data__role="assistant")
-    if review:
-        assert not replies.exists()
-        assert not any(e["type"] == "content_delta" for e in events)
-    else:
+    replies = turn.messages.filter(data__role="assistant")
+    if stop_at == "content_delta":
         assert replies.get().data["content"] == "Partial"
-    completion.assert_called_once()
+        completion.assert_called_once()
+        return
+
+    assert not replies.exists()
+    assert not any(e["type"] == "content_delta" for e in events)
+    usage = turn.messages.get(data__kind="discarded_generation")
+    assert usage.meta and usage.data == {
+        "role": "meta",
+        "kind": "discarded_generation",
+    }
+    assert usage.prompt_artifact_id is None and not usage.identity_prompt
+    assert usage.num_tokens == 10
+    assert usage.cost == pytest.approx(0.1)
+    judged = stop_at == "commit"
+    assert completion.call_count == (2 if judged else 1)
+    # One user token, ten generated tokens and five for a completed review.
+    assert chat_thread_usage(thread=turn.thread) == {
+        "total_tokens": 16 if judged else 11,
+        "total_cost": pytest.approx(0.2 if judged else 0.1),
+    }
 
 
 @pytest.mark.django_db(transaction=True)
 def test_failed_reply_write_cannot_commit_success(
-    client, completion, monkeypatch
+    client, completion, monkeypatch, caplog
 ):
     submit(client, message="Help")
     monkeypatch.setattr(
         chat_engine,
         "chat_message_create",
-        Mock(side_effect=RuntimeError("private detail")),
+        Mock(side_effect=ValueError("private detail")),
     )
-    events = asyncio.run(drain_queue())
+    with patch("litigant_portal.lp_logger._logger.handlers", [caplog.handler]):
+        events = drain_queue()
     turn = ChatTurn.objects.get()
     assert turn.status == "failed"
     assert turn.worker_id is None and not turn.worker_host
@@ -446,6 +548,18 @@ def test_failed_reply_write_cannot_commit_success(
     assert ChatMessage.objects.get().data["role"] == "user"
     assert [e["type"] for e in events] == ["state", "content_delta", "error"]
     assert "private detail" not in str(events)
+    (error,) = [
+        record
+        for record in caplog.records
+        if record.name == "litigant_portal.lp_logger"
+        and record.levelno >= logging.ERROR
+    ]
+    assert error.source == "worker"
+    assert error.getMessage() == "Chat turn failed"
+    assert error.event_type == "builtins.ValueError"
+    assert error.context == {}
+    assert error.exc_info is None
+    assert "private detail" not in repr(vars(error))
 
 
 @pytest.mark.django_db(transaction=True)

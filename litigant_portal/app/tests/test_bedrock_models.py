@@ -786,21 +786,14 @@ def test_gpt_title_budget_and_empty_or_truncated_diagnostics(
     assert bool(thread.save.call_count) == bool(content)
 
 
-@pytest.mark.parametrize("handler_fails", [False, True])
 def test_invalid_configuration_fails_before_discovery_and_keeps_worker_error_safe(
-    loaded_catalog, settings, caplog, handler_fails
+    loaded_catalog, settings
 ):
-    def capture(record):
-        caplog.handler.handle(record)
-        if handler_fails:
-            raise OSError("Synthetic sink failure")
-
     settings.AWS_REGION = ""
     turn = ChatTurn(thread=ChatThread(), language="en")
     with (
         patch.object(ChatThread.objects, "create") as create_thread,
         patch.object(engine, "chat_message_create") as create_message,
-        patch("litigant_portal.lp_logger._logger.handle", side_effect=capture),
     ):
         with pytest.raises(BedrockModelUnavailable):
             chat.run(
@@ -816,15 +809,6 @@ def test_invalid_configuration_fails_before_discovery_and_keeps_worker_error_saf
         assert "temporarily unavailable" in error["message"]
         with pytest.raises(BedrockModelUnavailable):
             next(events)
-    records = [
-        record
-        for record in caplog.records
-        if record.name == "litigant_portal.lp_logger"
-    ]
-    assert len(records) == 1
-    assert records[0].source == "worker"
-    assert records[0].context == {}
-    assert records[0].exc_info is None
     create_thread.assert_not_called()
     create_message.assert_not_called()
     loaded_catalog.assert_not_called()

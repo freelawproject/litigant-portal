@@ -567,6 +567,39 @@ test('a lost receipt retries the same submission only for an established session
   }
 })
 
+for (const status of [403, 409]) {
+  test(`a retry rejected with ${status} asks the user to check their chats before resending`, async () => {
+    let attempts = 0
+    const { app } = makeApp(async () => {
+      attempts++
+      if (attempts === 1) throw new Error('lost receipt')
+      return { ok: false, status }
+    })
+    app.sessionReady = true
+    await app.sendMessage('Help', null)
+
+    assert.equal(attempts, 2)
+    assert.match(
+      app.messages.at(-1).content,
+      /check your chats before sending/i
+    )
+    assert.equal(app.composerDisabled, false)
+  })
+}
+
+test('a new chat rejected with 409 asks for a reload without following an unknown thread', async () => {
+  const requests = []
+  const { app } = makeApp(async (url) => {
+    requests.push(url)
+    return { ok: false, status: 409 }
+  })
+  await app.sendMessage('', null, 'open')
+
+  assert.deepEqual(requests, [app.base + 'turns/'])
+  assert.match(app.messages.at(-1).content, /open this chat.*reload/i)
+  assert.equal(app.composerDisabled, false)
+})
+
 test('a dropped socket follows status and replaces partial text with saved history', async () => {
   const requests = []
   const { app } = makeApp(async (url, options) => {
