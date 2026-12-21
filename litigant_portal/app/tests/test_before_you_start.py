@@ -13,12 +13,16 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 
+from litigant_portal.app.models import TopicFlow, UserIdentity, VariableAnswer
 from litigant_portal.app.session import TERMS_AGREED_KEY
 from litigant_portal.app.terms import TERMS_VERSION
+from litigant_portal.state.services import topic_create
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
 
 STEP = "/before-you-start/"
+GUIDE = "/t/alpha/pets/standard/"
+OPEN_PAGES = ["home", "terms", "privacy", "help", "about", "accessibility"]
 MINUTES_SENTENCE = (
     r"After (\d+) (minutes?) without activity, your answers and chat are "
     r"no longer shown here\."
@@ -28,6 +32,24 @@ MINUTES_SENTENCE = (
 @pytest.fixture
 def step_on(settings):
     settings.DEPLOYMENT_ENV = "dev"
+
+
+@pytest.fixture
+def guide(db):
+    topic = topic_create(title="Pets", court="alpha")
+    TopicFlow.objects.create(
+        topic=topic, slug="standard", name="Standard", enabled=True
+    )
+
+
+def _asked(response):
+    """The ``next`` of a redirect to the step, None for anything else."""
+    if response.status_code != 302:
+        return None
+    location = urlsplit(response["Location"])
+    if location.path != STEP:
+        return None
+    return parse_qs(location.query)["next"][0]
 
 
 def _step(client, query=""):
@@ -211,3 +233,89 @@ def test_step_is_not_found_with_the_switch_off(client, method):
 
 def test_step_refuses_other_methods(client, step_on):
     assert client.put(STEP).status_code == 405
+
+
+@pytest.mark.parametrize(
+    "url",
+    [GUIDE, GUIDE + "?component=fees", "/chat/", "/chat/?q=hello+there"],
+    ids=["guide", "guide-section", "chat", "chat-question"],
+)
+def test_guide_and_chat_ask_an_anonymous_visitor_first(
+    client, step_on, guide, url
+):
+    assert _asked(client.get(url)) == url
+
+
+def test_guide_download_asks_first_and_returns_to_the_file(
+    client, step_on, guide
+):
+    url = GUIDE + "download/calendar/"
+
+    assert _asked(client.get(url)) == url
+
+
+def test_interview_handoff_asks_first_and_returns_to_the_guide(
+    client, step_on, guide
+):
+    assert _asked(client.post(GUIDE + "interview/")) == GUIDE
+
+
+def test_guide_post_before_agreeing_saves_nothing(client, step_on, guide):
+    response = client.post(GUIDE, {"action": "save", "full_name": "Pat"})
+
+    assert _asked(response) == GUIDE
+    assert not UserIdentity.objects.exists()
+    assert not VariableAnswer.objects.exists()
+
+
+@pytest.mark.parametrize(
+    "url", [GUIDE, "/chat/?q=hello+there"], ids=["guide", "chat-question"]
+)
+def test_agreeing_on_the_step_lands_on_the_page_asked_for(
+    client, step_on, guide, url
+):
+    step = client.get(url, follow=True)
+    hidden = re.search(
+        r'<input\b[^>]*name="next"[^>]*value="([^"]*)"',
+        _main(step.content.decode()),
+    ).group(1)
+
+    landed = client.post(STEP, {"next": html.unescape(hidden)}, follow=True)
+
+    assert landed.redirect_chain == [(url, 302)]
+    assert landed.status_code == 200
+
+
+def test_visitor_who_agreed_is_not_asked_again(client, step_on, guide):
+    _agree(client)
+
+    assert client.get(GUIDE).status_code == 200
+    assert client.get("/chat/").status_code == 200
+
+
+def test_older_terms_version_is_asked_again(client, step_on, guide):
+    session = client.session
+    session[TERMS_AGREED_KEY] = "2020-01-01"
+    session.save()
+
+    assert _asked(client.get(GUIDE)) == GUIDE
+
+
+def test_signed_in_user_is_not_asked(client, step_on, guide):
+    user = get_user_model().objects.create_user(
+        username="pat", email="pat@example.com", password="pw"
+    )
+    client.force_login(user)
+
+    assert client.get(GUIDE).status_code == 200
+    assert client.get("/chat/").status_code == 200
+
+
+def test_nobody_is_asked_with_the_switch_off(client, guide):
+    assert client.get(GUIDE).status_code == 200
+    assert client.get("/chat/").status_code == 200
+
+
+@pytest.mark.parametrize("name", OPEN_PAGES)
+def test_open_pages_never_ask(client, step_on, name):
+    assert client.get(reverse(f"pages:{name}")).status_code == 200

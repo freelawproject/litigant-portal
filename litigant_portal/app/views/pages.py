@@ -59,6 +59,7 @@ from litigant_portal.app.views.utils import (
     briefcase_answers,
     new_home_shown,
     role_choices,
+    terms_step_required,
     topic_flow_cards,
     topic_flow_row_get,
     topic_prompts,
@@ -83,6 +84,7 @@ def home(request):
     )
 
 
+@terms_step_required
 def chat_view(request):
     """Chat page.
 

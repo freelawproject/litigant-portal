@@ -1,6 +1,7 @@
 from datetime import timedelta
 from functools import wraps
 from itertools import chain, zip_longest
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.password_validation import (
@@ -11,6 +12,7 @@ from django.contrib.auth.password_validation import (
     get_default_password_validators,
 )
 from django.http import Http404, JsonResponse
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.timesince import timesince
@@ -26,6 +28,7 @@ from litigant_portal.app.selectors.topic_flow import (
     variable_answer_groups,
 )
 from litigant_portal.app.selectors.user import user_assignable_roles
+from litigant_portal.app.session import terms_agreed
 from litigant_portal.state.selectors import (
     FlowStateType,
     flow_state,
@@ -103,6 +106,31 @@ def new_home_shown() -> bool:
     several courts are loaded: QA's all-courts mode keeps today's home."""
     courts = {topic.court for topic in topic_list() if topic.court}
     return features().new_home_and_terms and len(courts) < 2
+
+
+def terms_step_required(view=None, *, next_view=""):
+    """Send a visitor who has not agreed to the terms to the "Before you
+    start" step, where ``features().new_home_and_terms`` is on.
+
+    The step returns to the URL asked for. A view that takes no GET names
+    a ``next_view`` to return to instead, reversed with its own kwargs.
+    """
+
+    def decorator(view):
+        @wraps(view)
+        def wrapped(request, *args, **kwargs):
+            if not features().new_home_and_terms or terms_agreed(request):
+                return view(request, *args, **kwargs)
+            if next_view:
+                next_url = reverse(next_view, kwargs=kwargs)
+            else:
+                next_url = request.get_full_path()
+            step = reverse("pages:before_you_start")
+            return redirect(f"{step}?{urlencode({'next': next_url})}")
+
+        return wrapped
+
+    return decorator if view is None else decorator(view)
 
 
 def briefcase_answers(

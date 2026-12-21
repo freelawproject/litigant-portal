@@ -23,6 +23,7 @@ from litigant_portal.app.topic_flow.downloads import ics_artifact, vcf_artifact
 from litigant_portal.app.views.utils import (
     briefcase_answers,
     has_identity,
+    terms_step_required,
     topic_flow_row_get,
 )
 from litigant_portal.state.docassemble import (
@@ -47,6 +48,7 @@ logger = logging.getLogger(__name__)
 
 
 @require_http_methods(["GET", "POST"])
+@terms_step_required
 def topic_flow(request, court, topic, role):
     """
     Show projected guidance and accept human saves or Continue actions.
@@ -425,6 +427,7 @@ def _render_flow_page(
     )
 
 
+@terms_step_required
 def topic_flow_download(request, court, topic, role, output_id):
     """Download a Topic Flow output block as a file (e.g. an ``.ics``).
 
@@ -470,6 +473,7 @@ def _row_download(request, court, topic, role, output_id):
 
 
 @require_POST
+@terms_step_required(next_view="pages:topic_flow")
 def topic_flow_interview(request, court, topic, role):
     """Start a prefilled docassemble session and send the litigant to it.
 
