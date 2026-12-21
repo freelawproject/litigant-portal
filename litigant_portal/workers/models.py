@@ -21,8 +21,8 @@ class ChatTurn(BaseModel):
         db_index=False,
     )
     sequence = models.PositiveBigIntegerField()
-    # Scope retries to the original submitter, even for a new conversation.
-    # Ownership follows thread.identity when an anonymous account merges.
+    # Enforce uniqueness at submission time. Retries follow thread.identity
+    # because an account merge deletes the original anonymous identity.
     submitted_by = models.ForeignKey(
         "UserIdentity",
         on_delete=models.SET_NULL,

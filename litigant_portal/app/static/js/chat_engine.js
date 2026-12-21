@@ -1190,11 +1190,11 @@ document.addEventListener('alpine:init', () => {
           await this.followConversation(stream)
         }
       } catch (error) {
-        if (opening && !stream.turnId && error.status === 409) {
+        if (opening && threadId && !stream.turnId && error.status === 409) {
           // Another tab just submitted. Follow that turn without greeting again.
           await this.followConversation(stream)
         } else {
-          this.reportFailure(stream, error)
+          this.reportFailure(stream, error, intent)
         }
       } finally {
         this.finishStream(stream)
@@ -1343,13 +1343,21 @@ document.addEventListener('alpine:init', () => {
       }
     },
 
-    reportFailure(stream, error) {
+    reportFailure(stream, error, intent) {
       window.lpLogger?.({ type: error, msg: 'Chat stream failed' })
       if (stream.turnId) {
         stream.unknown = true
         this.failStream(stream, {
           message:
             'We couldn’t check the reply. Reload this page to see if it finished.',
+        })
+      } else if (error.status === 403 || error.status === 409) {
+        // A rejected retry can follow a successful first submission.
+        this.failStream(stream, {
+          message:
+            intent === 'message'
+              ? 'We couldn’t confirm whether your message was sent. Reload this page and check your chats before sending it again.'
+              : 'We couldn’t open this chat. Reload this page and try again.',
         })
       } else {
         this.failStream(stream)

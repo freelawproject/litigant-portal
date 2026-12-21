@@ -156,14 +156,23 @@ def _submit(
     # The first submission has no thread to lock. Lock the identity first,
     # in the same order used by account merge and reset.
     identity = UserIdentity.objects.select_for_update().get(pk=identity_id)
-    existing = ChatTurn.objects.filter(
-        submitted_by=identity,
-        submission_id=submission_id,
-        thread__identity=identity,
-        thread__thread_type=USER_CHAT_THREAD_TYPE,
-    ).first()
     intent = ChatIntent.OPEN if message is None else ChatIntent.MESSAGE
-    if existing is not None:
+
+    # Keeping an anonymous chat transfers its thread and clears submitted_by.
+    try:
+        existing = ChatTurn.objects.get(
+            submission_id=submission_id,
+            thread__identity=identity,
+            thread__thread_type=USER_CHAT_THREAD_TYPE,
+        )
+    except ChatTurn.DoesNotExist:
+        pass
+    except ChatTurn.MultipleObjectsReturned as error:
+        # Both identities could have used the same ID before the merge.
+        raise Conflict(
+            _("Reload this conversation before sending again.")
+        ) from error
+    else:
         same_thread = thread_id is None or existing.thread_id == thread_id
         same_input = (
             message is None
