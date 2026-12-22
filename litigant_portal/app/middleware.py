@@ -313,7 +313,7 @@ class AnonymousSessionTimeoutMiddleware:
                     "here. This protects your privacy on a shared phone or "
                     "computer."
                 ),
-                extra_tags="sticky translate",
+                extra_tags="sticky translate session-ended",
             )
         response = self.get_response(request)
         if not getattr(request, "not_activity", False):

@@ -71,6 +71,11 @@ app_patterns = [
     ),
     path("privacy/", pages.privacy, name="privacy"),
     path("terms/", pages.terms, name="terms"),
+    path(
+        "before-you-start/",
+        pages.before_you_start,
+        name="before_you_start",
+    ),
     path("help/", pages.get_help, name="help"),
     path("accessibility/", pages.accessibility, name="accessibility"),
     path("style-guide/", design_system.style_guide, name="style_guide"),

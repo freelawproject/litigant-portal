@@ -142,6 +142,8 @@ async function submitTopicFlowSection(event) {
   topicFlowPending = true
   const component = form.elements.namedItem('component').value
   const body = new FormData(form)
+  // Lets the server refuse with JSON where it would redirect to a page.
+  body.append('_via_fetch', '1')
   if (event.submitter?.name)
     body.append(event.submitter.name, event.submitter.value)
   if (confirmedField) {
@@ -166,12 +168,32 @@ async function submitTopicFlowSection(event) {
       form.getAttribute('action') || window.location.href,
       { method: 'POST', body }
     )
+    if (response.status === 403) {
+      const refusal = await response
+        .clone()
+        .json()
+        .catch(() => null)
+      // A reload reaches the step with its messages still unread.
+      if (refusal?.code === 'terms_required') {
+        window.location.reload()
+        return
+      }
+    }
     const url = new URL(response.url)
     const next = new DOMParser().parseFromString(
       await response.text(),
       'text/html'
     )
     const nextRoot = next.querySelector('[data-topic-flow]')
+    // The step itself came back: the request lost its _via_fetch field.
+    if (
+      !nextRoot &&
+      url.origin === window.location.origin &&
+      next.querySelector('[data-terms-step]')
+    ) {
+      window.location.assign(response.url)
+      return
+    }
     const selectors = ['.site-frame', 'header', '[data-toast-messages]']
     if (
       !response.ok ||

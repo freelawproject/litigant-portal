@@ -1,7 +1,6 @@
 import logging
 import sys
 
-from django.conf import settings
 from django.contrib.auth.decorators import permission_required
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.template.loader import render_to_string
@@ -9,6 +8,7 @@ from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET
 
 from litigant_portal.app.services.utils import is_pool_timeout
+from litigant_portal.app.session import anonymous_session_timeout_minutes
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,6 @@ def service_unavailable(request: HttpRequest) -> HttpResponse:
 
 def _error_page(request: HttpRequest, *, status: int) -> HttpResponse:
     """Use only the request and settings, never the database."""
-    timeout = settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS
     # Retrying a form post as a link would send a GET the view may refuse.
     retry_url = ""
     if request.method in ("GET", "HEAD"):
@@ -48,7 +47,7 @@ def _error_page(request: HttpRequest, *, status: int) -> HttpResponse:
             {
                 "status_code": status,
                 "retry_url": retry_url,
-                "timeout_minutes": timeout // 60,
+                "timeout_minutes": anonymous_session_timeout_minutes(),
             },
         )
     except Exception:
