@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime
 
 from allauth.account.forms import ResetPasswordForm
 from allauth.account.models import EmailAddress
@@ -114,12 +115,15 @@ def user_delete(*, user: User) -> None:
     user.delete()
 
 
-def user_terms_accept(*, user: User, version: str) -> None:
-    """Record that the user agreed to this version of the Terms of Use."""
+def user_terms_accept(
+    *, user: User, version: str, accepted_at: datetime | None = None
+) -> None:
+    """Record that the user agreed to this version of the Terms of Use, at
+    ``accepted_at`` or now."""
     UserProfile.objects.update_or_create(
         user=user,
         defaults={
-            "terms_accepted_at": timezone.now(),
+            "terms_accepted_at": accepted_at or timezone.now(),
             "terms_version": version,
         },
     )

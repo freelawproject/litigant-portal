@@ -9,6 +9,7 @@ import html
 import re
 import time
 import uuid
+from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -30,6 +31,7 @@ from litigant_portal.app.permissions import COURT_ADMINS_GROUP, FLP_STAFF_GROUP
 from litigant_portal.app.services.user import user_terms_accept
 from litigant_portal.app.session import (
     LAST_ACTIVITY_KEY,
+    TERMS_AGREED_AT_KEY,
     TERMS_AGREED_KEY,
     terms_agree,
     terms_agreed,
@@ -568,6 +570,79 @@ def test_terms_agreed_is_true_after_agreeing_in_the_same_request():
 def test_nobody_is_asked_with_the_switch_off(client, guide):
     assert client.get(GUIDE).status_code == 200
     assert client.get("/chat/").status_code == 200
+
+
+def _sign_in(client):
+    response = client.post(
+        reverse("account_login"),
+        {"login": "pat@example.com", "password": "pw"},
+    )
+    assert "_auth_user_id" in client.session
+    return response
+
+
+@pytest.mark.parametrize(
+    "version", [None, "2020-01-01"], ids=["never-agreed", "older-version"]
+)
+def test_agreement_on_the_step_is_kept_at_sign_in(
+    client, step_on, guide, version
+):
+    user = _user(version)
+    client.post(STEP, {"next": GUIDE})
+
+    _sign_in(client)
+
+    assert UserProfile.objects.get(user=user).terms_version == TERMS_VERSION
+    assert client.get(GUIDE).status_code == 200
+
+
+def test_kept_agreement_records_when_the_visitor_agreed(client, step_on):
+    user = _user()
+    before = int(time.time())
+    client.post(STEP, {"next": "/chat/"})
+    session = client.session
+    assert before <= session[TERMS_AGREED_AT_KEY] <= int(time.time())
+    session[TERMS_AGREED_AT_KEY] = before - 600
+    session.save()
+
+    _sign_in(client)
+
+    profile = UserProfile.objects.get(user=user)
+    assert profile.terms_accepted_at == datetime.fromtimestamp(
+        before - 600, tz=UTC
+    )
+
+
+def test_sign_in_without_agreeing_stores_nothing(client, step_on, guide):
+    user = _user()
+
+    _sign_in(client)
+
+    assert not UserProfile.objects.filter(user=user).exists()
+    assert _asked(client.get(GUIDE)) == GUIDE
+
+
+def test_sign_in_with_an_older_session_agreement_stores_nothing(
+    client, step_on, guide
+):
+    user = _user()
+    session = client.session
+    session[TERMS_AGREED_KEY] = "2020-01-01"
+    session.save()
+
+    _sign_in(client)
+
+    assert not UserProfile.objects.filter(user=user).exists()
+    assert _asked(client.get(GUIDE)) == GUIDE
+
+
+def test_sign_in_stores_nothing_with_the_switch_off(client):
+    user = _user()
+    _agree(client)
+
+    _sign_in(client)
+
+    assert not UserProfile.objects.filter(user=user).exists()
 
 
 @pytest.mark.parametrize("name", OPEN_PAGES)

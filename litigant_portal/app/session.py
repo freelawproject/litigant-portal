@@ -1,3 +1,4 @@
+import time
 from functools import wraps
 
 from allauth.account import app_settings as allauth_settings
@@ -28,6 +29,9 @@ ACCOUNT_STEP_KEYS = ("account_login", "_password_reset_key")
 # The Terms of Use version an anonymous visitor agreed to on the
 # "Before you start" step.
 TERMS_AGREED_KEY = "_terms_agreed"
+
+# When they agreed, in whole seconds since the epoch.
+TERMS_AGREED_AT_KEY = "_terms_agreed_at"
 
 
 def anonymous_session_timeout() -> int:
@@ -112,6 +116,7 @@ def terms_agree(request) -> None:
         vars(request).pop("_terms_version_cache", None)
     else:
         request.session[TERMS_AGREED_KEY] = TERMS_VERSION
+        request.session[TERMS_AGREED_AT_KEY] = int(time.time())
 
 
 def session_first_sign_in_pop(session) -> bool:
