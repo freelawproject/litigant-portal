@@ -279,6 +279,23 @@ def test_socket_checks_owner_origin_and_session_expiry(client, settings):
 
 
 @pytest.mark.django_db(transaction=True)
+def test_socket_requires_current_terms_when_enabled(client, settings):
+    # This session owns a queued turn from before the terms step was enabled.
+    turn_id = submit(client, message="Help")["turn_id"]
+    settings.DEPLOYMENT_ENV = "dev"
+    disconnect: dict[str, str | int] = {
+        "type": "websocket.disconnect",
+        "code": 1000,
+    }
+    rejected = socket_exchange(client, turn_id, control=disconnect)
+    assert rejected == (False, 1008)
+
+    client.post(reverse("pages:before_you_start"))
+    accepted, _ = socket_exchange(client, turn_id, control=disconnect)
+    assert accepted
+
+
+@pytest.mark.django_db(transaction=True)
 def test_socket_disconnect_preserves_queued_turn_until_stop(client, settings):
     settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = 600
     turn_id = submit(client, message="Help")["turn_id"]
@@ -572,6 +589,28 @@ def test_stop_only_saves_text_already_visible_to_the_user(
     }
 
 
+def drain_failed_turn(caplog):
+    with patch("litigant_portal.lp_logger._logger.handlers", [caplog.handler]):
+        events = drain_queue()
+    turn = ChatTurn.objects.get()
+    assert turn.status == "failed"
+    assert turn.worker_id is None and not turn.worker_host
+    assert ProcrastinateJob.objects.get(pk=turn.job_id).status == "failed"
+    assert ChatMessage.objects.get().data["role"] == "user"
+    assert "private detail" not in str(events)
+    (error,) = [
+        record
+        for record in caplog.records
+        if record.name == "litigant_portal.lp_logger"
+        and record.levelno >= logging.ERROR
+    ]
+    assert error.source == "worker"
+    assert error.getMessage() == "Chat turn failed"
+    assert error.exc_info is None
+    assert "private detail" not in repr(vars(error))
+    return events, error
+
+
 @pytest.mark.django_db(transaction=True)
 def test_failed_reply_write_cannot_commit_success(
     client, completion, monkeypatch, caplog
@@ -582,27 +621,24 @@ def test_failed_reply_write_cannot_commit_success(
         "chat_message_create",
         Mock(side_effect=ValueError("private detail")),
     )
-    with patch("litigant_portal.lp_logger._logger.handlers", [caplog.handler]):
-        events = drain_queue()
-    turn = ChatTurn.objects.get()
-    assert turn.status == "failed"
-    assert turn.worker_id is None and not turn.worker_host
-    assert ProcrastinateJob.objects.get(pk=turn.job_id).status == "failed"
-    assert ChatMessage.objects.get().data["role"] == "user"
+    events, error = drain_failed_turn(caplog)
     assert [e["type"] for e in events] == ["state", "content_delta", "error"]
-    assert "private detail" not in str(events)
-    (error,) = [
-        record
-        for record in caplog.records
-        if record.name == "litigant_portal.lp_logger"
-        and record.levelno >= logging.ERROR
-    ]
-    assert error.source == "worker"
-    assert error.getMessage() == "Chat turn failed"
     assert error.event_type == "builtins.ValueError"
     assert error.context == {}
-    assert error.exc_info is None
-    assert "private detail" not in repr(vars(error))
+
+
+@pytest.mark.django_db(transaction=True)
+def test_worker_logs_provider_status_once_without_error_text(
+    client, completion, caplog
+):
+    class ProviderError(Exception):
+        status_code = 503
+
+    submit(client, message="Help")
+    completion.side_effect = ProviderError("private detail")
+    events, error = drain_failed_turn(caplog)
+    assert [e["type"] for e in events] == ["state", "error"]
+    assert error.context == {"status_code": 503}
 
 
 @pytest.mark.django_db(transaction=True)

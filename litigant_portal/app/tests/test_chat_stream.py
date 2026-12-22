@@ -20,6 +20,8 @@ from litigant_portal.app.services import chat
 
 pytestmark = pytest.mark.usefixtures("resolved_bedrock_model")
 
+CANARY = "CANARY-123-45-6789"
+
 
 class FailingAgent(Agent):
     def generate_system_prompt(self, *, thread_id) -> str:
@@ -110,6 +112,10 @@ def _tool_chunk(*call_ids):
 
 
 class ChatStreamFallbackTests(SimpleTestCase):
+    @pytest.fixture(autouse=True)
+    def _log_output(self, log_output):
+        self.log_output = log_output
+
     def setUp(self):
         self.identity = UserIdentity()
         self.thread = SimpleNamespace(
@@ -133,6 +139,7 @@ class ChatStreamFallbackTests(SimpleTestCase):
             hidden=False,
         )
         with (
+            patch("litigant_portal.agents.engine.release_idle_db_connection"),
             patch(
                 "litigant_portal.app.services.chat_engine.litellm.completion",
                 side_effect=(
@@ -363,12 +370,9 @@ class ChatStreamFallbackTests(SimpleTestCase):
                 )
             ]
         )
-        with (
-            patch(
-                "litigant_portal.app.services.chat_engine.site_get_model_target",
-                side_effect=BedrockModelUnavailable("No eligible Haiku"),
-            ),
-            self.assertLogs("litigant_portal.lp_logger", level="ERROR"),
+        with patch(
+            "litigant_portal.app.services.chat_engine.site_get_model_target",
+            side_effect=BedrockModelUnavailable(CANARY),
         ):
             events = self.stream_events(completions=[iter([chunk])])
         self.assertEqual(events[-1], {"type": "done"})
@@ -377,6 +381,9 @@ class ChatStreamFallbackTests(SimpleTestCase):
             {"role": "assistant", "content": "Here is help."},
             self.persisted_messages,
         )
+        logs = self.log_output()
+        self.assertIn("Chat description generation failed", logs)
+        self.assertNotIn(CANARY, logs)
 
     def test_midstream_provider_failure_preserves_text_and_emits_safe_fallback(
         self,
@@ -406,6 +413,50 @@ class ChatStreamFallbackTests(SimpleTestCase):
             self.persisted_messages,
             [{"role": "user", "content": "Please help."}],
         )
+
+    def test_provider_failure_keeps_its_error_text_out_of_logs(self):
+        events = self.stream_events(completions=RuntimeError(CANARY))
+        self.assertEqual(
+            [event["type"] for event in events[-2:]], ["error", "done"]
+        )
+        logs = self.log_output()
+        self.assertIn("Chat execution failed", logs)
+        self.assertNotIn(CANARY, logs)
+
+    def test_provider_failure_logs_its_status_code(self):
+        class ProviderError(Exception):
+            status_code = 503
+
+        self.stream_events(completions=ProviderError(CANARY))
+        logs = self.log_output()
+        self.assertIn('"status_code": 503', logs)
+        self.assertNotIn(CANARY, logs)
+
+    def test_fallback_failure_keeps_its_error_text_out_of_logs(self):
+        self.thread.state = {"active_topic_flow": "eviction/tenant"}
+        with patch(
+            "litigant_portal.app.services.chat_engine.topic_flow_from_path",
+            side_effect=RuntimeError(CANARY),
+        ):
+            events = self.stream_events()
+        self.assertEqual(events[-2]["fallback_url"], "/")
+        logs = self.log_output()
+        self.assertIn("Chat fallback resolution failed", logs)
+        self.assertNotIn(CANARY, logs)
+
+    def test_cost_failure_keeps_its_error_text_out_of_logs(self):
+        chunk = _text_chunk("Answer")
+        chunk.usage = SimpleNamespace(completion_tokens=1)
+        with patch.object(
+            ResolvedBedrockModel,
+            "completion_cost",
+            side_effect=RuntimeError(CANARY),
+        ):
+            events = self.stream_events(completions=[iter([chunk])])
+        self.assertEqual(events[-1], {"type": "done"})
+        logs = self.log_output()
+        self.assertIn("Chat usage extraction failed", logs)
+        self.assertNotIn(CANARY, logs)
 
     def test_normal_text_and_tool_turns_still_complete(self):
         text_chunk = _text_chunk("Healthy answer")

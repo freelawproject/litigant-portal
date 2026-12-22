@@ -15,14 +15,19 @@ from django.utils.translation import gettext as _
 from django.views.csrf import csrf_failure as _django_csrf_failure
 from django.views.decorators.http import require_http_methods, require_POST
 
+from litigant_portal.app.features import features
 from litigant_portal.app.selectors.site import contact_list, site_get
 from litigant_portal.app.selectors.topic_flow import topic_flow_url_kwargs
+from litigant_portal.app.session import terms_agreed
 from litigant_portal.app.topic_flow import rows
 from litigant_portal.app.topic_flow.contacts import contact_dicts
 from litigant_portal.app.topic_flow.downloads import ics_artifact, vcf_artifact
 from litigant_portal.app.views.utils import (
     briefcase_answers,
     has_identity,
+    terms_agreed_required,
+    terms_step_required,
+    terms_step_url,
     topic_flow_row_get,
 )
 from litigant_portal.state.docassemble import (
@@ -47,6 +52,7 @@ logger = logging.getLogger(__name__)
 
 
 @require_http_methods(["GET", "POST"])
+@terms_step_required
 def topic_flow(request, court, topic, role):
     """
     Show projected guidance and accept human saves or Continue actions.
@@ -425,6 +431,7 @@ def _render_flow_page(
     )
 
 
+@terms_step_required
 def topic_flow_download(request, court, topic, role, output_id):
     """Download a Topic Flow output block as a file (e.g. an ``.ics``).
 
@@ -470,6 +477,7 @@ def _row_download(request, court, topic, role, output_id):
 
 
 @require_POST
+@terms_step_required(next_view="pages:topic_flow")
 def topic_flow_interview(request, court, topic, role):
     """Start a prefilled docassemble session and send the litigant to it.
 
@@ -540,6 +548,7 @@ def _interview_redirect(request, court, topic, role, target, flow):
 
 
 @require_POST
+@terms_agreed_required
 def topic_flow_confirm(request):
     """
     Mark the visitor's stored answers as reviewed by the visitor.
@@ -631,7 +640,8 @@ def csrf_failure(request, reason=""):
     privacy-hardened phones and locked-down shared/library machines hardest,
     which is the audience the handoff (#804) is for. Reroute those hits to
     the plain launch URL the view would have used; anything else keeps
-    Django's default CSRF failure page.
+    Django's default CSRF failure page. A visitor who has not agreed to the
+    terms goes to the "Before you start" step first, as in the view.
 
     Wired app-wide via ``CSRF_FAILURE_VIEW`` since Django only supports one
     such hook, but it only special-cases this one route.
@@ -647,5 +657,8 @@ def csrf_failure(request, reason=""):
             target = None
         launch_url = interview_launch_url(target[0]) if target else None
         if launch_url is not None:
+            if features().new_home_and_terms and not terms_agreed(request):
+                guide = reverse("pages:topic_flow", kwargs=match.kwargs)
+                return redirect(terms_step_url(guide))
             return redirect(launch_url)
     return _django_csrf_failure(request, reason=reason)

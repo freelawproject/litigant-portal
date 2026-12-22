@@ -19,6 +19,8 @@ lp_logger(type=error, msg="Assistant model discovery failed")
 
 `msg` is optional. Python call sites must use a literal string. The wrapper never substitutes placeholders. Put dynamic data in `context`. The pre-commit source check rejects interpolation, variable messages, and unpacked logger arguments, including when sanitization is disabled. Import `lp_logger` directly (optionally using an import alias) or call it through its module. Absolute and package-relative imports are supported; relative imports that cannot be resolved are rejected. Do not rebind it or invoke it indirectly. The HTTP adapter is excluded from this source check because it forwards validated runtime arguments. Source checks cannot establish whether browser-supplied text was originally a literal.
 
+What must never reach a log is in [Logs and Private Answers](../wiki/SECURITY.md#logs-and-private-answers).
+
 Sanitization runs before a log record is created. Context allows only an integer `status_code` from 100 through 599. Unknown fields and unsupported values are dropped. Default exception output contains code filenames, functions, and line numbers. It excludes exception messages, arguments, source lines, local values, and raw exception objects. Private facts, chat, prompts, uploads, secrets, URLs, and user/session identifiers have no allowed context fields.
 
 Trusted Python callers may explicitly pass `sanitize=False` to include raw context and standard exception tracebacks, including exception text and chained exceptions. This works in production too. Messages must still be literals. Context must remain JSON serializable. There is no automatic detection of arbitrary PII in free text.
@@ -33,7 +35,7 @@ To connect a service, subclass `ExampleTargetHandler`, implement `send(message)`
 
 The named logger does not propagate to parent handlers. Calls are best effort and return no delivery acknowledgement. A failing stdout handler can drop that log attempt; it cannot raise into the application's flow or recursively call the logger. The stdout handler avoids Python's default error diagnostic, which can expose the active exception chain. Distinct occurrences are logged separately.
 
-The assistant model-unavailable handler uses `lp_logger`. Other application components use Python module loggers and browser console output. Stored chat transcripts and user-facing Django messages have separate responsibilities.
+These use `lp_logger`: the assistant model-unavailable handler, chat tool errors, chat stream failures, upload parsing failures, CSP violation reports, two-factor resets, and the browser logging endpoint. Other application components use Python module loggers and browser console output. Stored chat transcripts and user-facing Django messages have separate responsibilities.
 
 ## Browser calls
 

@@ -9,6 +9,7 @@ from django.contrib.sessions.middleware import SessionMiddleware
 from django.core.handlers.asgi import ASGIRequest
 from django.http import HttpResponse
 
+from litigant_portal.app.features import features
 from litigant_portal.app.middleware import (
     SitePasswordMiddleware,
     StaffTwoFactorMiddleware,
@@ -18,7 +19,7 @@ from litigant_portal.app.selectors.user import (
     user_identity_anonymous_find,
     user_identity_find,
 )
-from litigant_portal.app.session import session_is_expired
+from litigant_portal.app.session import session_is_expired, terms_agreed
 
 
 def socket_identity(scope: WebSocketScope) -> UserIdentity | None:
@@ -49,6 +50,8 @@ def socket_identity(scope: WebSocketScope) -> UserIdentity | None:
             return None
         return user_identity_find(user=request.user)
     if session_is_expired(request.session, int(time.time())):
+        return None
+    if features().new_home_and_terms and not terms_agreed(request):
         return None
     key = request.session.session_key
     return user_identity_anonymous_find(session_key=key) if key else None

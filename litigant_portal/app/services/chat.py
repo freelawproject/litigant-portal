@@ -309,7 +309,11 @@ def run(
                 client_timezone=client_timezone,
             )
         except Exception as error:
-            lp_logger(type=error, msg="Chat execution failed")
+            lp_logger(
+                type=error,
+                msg="Chat execution failed",
+                context={"status_code": getattr(error, "status_code", None)},
+            )
             yield _failure(error, thread)
         yield {"type": "done"}
 
@@ -562,4 +566,5 @@ def _execute(
                 source="worker" if turn else "server",
                 type=error,
                 msg="Chat description generation failed",
+                context={"status_code": getattr(error, "status_code", None)},
             )

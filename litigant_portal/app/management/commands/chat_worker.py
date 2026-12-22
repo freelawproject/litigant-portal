@@ -25,7 +25,12 @@ def _library_event(record: logging.LogRecord) -> bool:
     error = record.exc_info[1] if record.exc_info else None
     if isinstance(error, Exception):
         if getattr(record, "action", None) == "job_error":
-            lp_logger(source="worker", type=error, msg="Chat turn failed")
+            lp_logger(
+                source="worker",
+                type=error,
+                msg="Chat turn failed",
+                context={"status_code": getattr(error, "status_code", None)},
+            )
         else:
             lp_logger(source="worker", type=error, msg="Chat worker error")
     elif record.levelno >= logging.ERROR:

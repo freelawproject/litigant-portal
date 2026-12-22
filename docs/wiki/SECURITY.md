@@ -58,6 +58,23 @@ Infra must keep three things true on every environment behind CloudFront:
 - **CloudFront forwards `CloudFront-Viewer-Address` to the origin.** It is only sent when the origin request policy includes it. Without it every visitor shares the proxy's bucket, and one busy visitor can lock everyone out.
 - **The load balancer accepts traffic only from CloudFront.** CloudFront overwrites the header on every request. A visitor who can reach the app without CloudFront can send their own value and get a fresh bucket each time.
 
+---
+
+## Logs and Private Answers
+
+Logs never hold a litigant's answers, chat text, or upload content. Pod logs are stored in Grafana Loki, so a value printed to a log ends up there as well as in the database.
+
+- **Log names and ids, never values.** Variable names, ids, model names, and error types are fine. Answer values, chat text, prompts, and file text are not.
+- **On code that handles those, never print an exception message.** The message can repeat the input: a pydantic error carries `input_value='...'`, and a Postgres error can repeat the failing row. Report the exception with `lp_logger(type=error, msg="...")`, which keeps only its type and code locations. `logger.exception` prints the full message. Module loggers have no handler in `LOGGING`, so Python prints their warnings and errors to stderr with the traceback.
+- **Tool errors follow the same rule.** A tool error goes back to the model and into the chat history. `_execute_tool` in `services/chat_engine.py` returns each field name and its pydantic error type for a badly shaped call, and only the error type for any other failure.
+- **Values travel in a POST body, never in a URL.** Proxies and load balancers log the request line. The app server access log is off outside local dev for the same reason. One field breaks this today: the home search bar sends the typed question to `/chat/?q=`. Changing it is tracked in [#680](https://github.com/freelawproject/litigant-portal/issues/680).
+- **LiteLLM debug logging stays off.** No `litellm.set_verbose`, no `LITELLM_LOG`, and no logging callbacks. Each one prints full prompts and responses.
+- **Analytics events carry event and variable names only.** The `analytics` target of `lp_logger` sends nothing yet. This applies when a service is connected.
+
+The tests that hold the rule save or fail on a value like `CANARY-123-45-6789` and check that it appears nowhere in the log output: `test_execute_tool.py`, `test_answer_values_not_logged.py`, and the canary tests in `test_chat_stream.py` and `test_upload.py`. The `log_output` fixture in `litigant_portal/app/tests/conftest.py` reads all of it, `lp_logger` JSON lines included.
+
+---
+
 ## Dependency and Code Scanning
 
 | Check      | What it reads                                   | When it runs                  | What it blocks                |

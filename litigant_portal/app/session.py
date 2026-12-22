@@ -6,6 +6,8 @@ from allauth.account import app_settings as allauth_settings
 from django.conf import settings
 from django.utils.crypto import salted_hmac
 
+from litigant_portal.app.terms import TERMS_VERSION
+
 # The anonymous session's key. Written by AnonymousSessionKeyMiddleware
 # while the visitor is anonymous, read by the answers page after login
 # and popped there once a choice is made.
@@ -19,10 +21,19 @@ LAST_ACTIVITY_KEY = "_last_activity"
 # confirm email) and the reset or invite key.
 ACCOUNT_STEP_KEYS = ("account_login", "_password_reset_key")
 
+# The Terms of Use version an anonymous visitor agreed to on the
+# "Before you start" step.
+TERMS_AGREED_KEY = "_terms_agreed"
+
 
 def anonymous_session_timeout() -> int:
     """Seconds an anonymous session may sit idle. 0 means no limit."""
     return settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS
+
+
+def anonymous_session_timeout_minutes() -> int:
+    """The same limit in whole minutes, rounded down."""
+    return anonymous_session_timeout() // 60
 
 
 def session_timeout(session) -> int:
@@ -69,6 +80,18 @@ def session_marker(request) -> str | None:
         return None
     digest = salted_hmac("session-marker", key, algorithm="sha256")
     return digest.hexdigest()[:16]
+
+
+def terms_agreed(request) -> bool:
+    """Whether this visitor agreed to the current Terms of Use. A
+    signed-in user agreed at sign-up."""
+    if request.user.is_authenticated:
+        return True
+    return request.session.get(TERMS_AGREED_KEY) == TERMS_VERSION
+
+
+def terms_agree(request) -> None:
+    request.session[TERMS_AGREED_KEY] = TERMS_VERSION
 
 
 def not_activity[**P, R](

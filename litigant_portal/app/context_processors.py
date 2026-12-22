@@ -158,7 +158,9 @@ def toast_messages(request):
     ``role="alert"``; a confirmation is a polite ``role="status"``. A
     message with the ``status`` extra tag skips the toast for the header's
     save status (#1006). One with the ``sticky`` extra tag stays until
-    closed. One with the ``translate`` extra tag is translated here.
+    closed. One with the ``translate`` extra tag is translated here. One
+    with the ``session-ended`` extra tag skips the toast on a page that
+    explains the timeout itself (``request.explains_session_end``).
     """
     tag_to_variant = {
         "error": "danger",
@@ -166,10 +168,15 @@ def toast_messages(request):
 
     toasts = []
     statuses = []
+    session_ended = False
+    in_page = getattr(request, "explains_session_end", False)
     for message in get_messages(request):
         tags = (message.extra_tags or "").split()
         if "status" in tags:
             statuses.append(str(message))
+            continue
+        if in_page and "session-ended" in tags:
+            session_ended = True
             continue
         variant = (
             tag_to_variant.get(message.level_tag, message.level_tag) or "info"
@@ -187,4 +194,8 @@ def toast_messages(request):
             }
         )
 
-    return {"toast_messages": toasts, "status_messages": statuses}
+    return {
+        "toast_messages": toasts,
+        "status_messages": statuses,
+        "session_ended": session_ended,
+    }

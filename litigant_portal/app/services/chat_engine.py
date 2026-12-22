@@ -1,6 +1,6 @@
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC
 from typing import Any, cast
 from uuid import UUID
@@ -13,6 +13,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from pydantic import ValidationError
 
 from litigant_portal.agents.base import (
     Agent,
@@ -524,15 +525,32 @@ def _execute_tool(
     name: str,
 ) -> ToolOutput:
     """Run a tool, normalizing unknown tools and errors into a ToolOutput."""
+    if tool_class is None:
+        return ToolOutput(result=f"Error: Unknown tool: {name}")
     try:
-        if tool_class is None:
-            raise ValueError(f"Unknown tool: {name}")
         return tool_class(**args)(thread_id=thread_id)
     except Exception as e:
         if is_pool_timeout(e):
             raise
         lp_logger(type=e, msg="Chat tool failed")
-        return ToolOutput(result=f"Error: {e}")
+        if isinstance(e, ValidationError):
+            summary = _validation_summary(e, fields=tool_class.model_fields)
+            return ToolOutput(result=f"Error: {summary}")
+        return ToolOutput(
+            result=f"Error: the tool failed ({type(e).__name__})."
+        )
+
+
+def _validation_summary(
+    error: ValidationError, *, fields: Mapping[str, object]
+) -> str:
+    """Name each bad field and its error type, never text from the input."""
+    parts: dict[str, None] = {}
+    for detail in error.errors(include_input=False, include_url=False):
+        loc = detail["loc"]
+        field = loc[0] if loc and loc[0] in fields else "arguments"
+        parts[f"{field}: {detail['type']}"] = None
+    return "; ".join(parts)
 
 
 def _stream_error_event(thread: ChatThread | None) -> ErrorEventType:

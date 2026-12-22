@@ -1,5 +1,6 @@
+import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from django.core.cache import cache
@@ -10,6 +11,29 @@ from psycopg_pool import ConnectionPool
 
 from litigant_portal.app.cache import SITE_CACHE_KEY
 from litigant_portal.app.models import Site
+from litigant_portal.lp_logger import JSONFormatter
+
+
+@pytest.fixture
+def log_output(caplog, capfd) -> Callable[[], str]:
+    """Return a reader for all log text so far, lp_logger JSON lines included.
+
+    Under pytest the lp_logger stdout handler writes to pytest's own capture
+    file, so capfd misses it; formatting caplog's records rebuilds its lines.
+    """
+    caplog.set_level(logging.DEBUG)
+    formatter = JSONFormatter()
+
+    def read() -> str:
+        captured = capfd.readouterr()
+        lines = [
+            formatter.format(record)
+            for record in caplog.records
+            if hasattr(record, "event_type")
+        ]
+        return "\n".join([caplog.text, *lines, captured.out, captured.err])
+
+    return read
 
 
 @pytest.fixture
