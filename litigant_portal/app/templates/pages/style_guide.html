@@ -72,6 +72,7 @@
           <li><c-atoms.link href="#cross-link" variant="unstyled">Cross Link</c-atoms.link></li>
           <li><c-atoms.link href="#prompt-list" variant="unstyled">Prompt List</c-atoms.link></li>
           <li><c-atoms.link href="#door-card" variant="unstyled">Door Card</c-atoms.link></li>
+          <li><c-atoms.link href="#pick-up-card" variant="unstyled">Pick Up Card</c-atoms.link></li>
           <li><c-atoms.link href="#user-menu" variant="unstyled">User Menu</c-atoms.link></li>
           <li><c-atoms.link href="#empty-state" variant="unstyled">Empty State</c-atoms.link></li>
           <li><c-atoms.link href="#dialog" variant="unstyled">Dialog</c-atoms.link></li>
@@ -1137,6 +1138,14 @@
             <c-molecules.door-card icon="chat-bubble-left-right" badge="AI assistant" heading="Ask a question" description="An AI assistant answers from your court's information. It can be wrong, so check important details.">
               <c-atoms.button href="#door-card" variant="primary" size="xl" full_width class="justify-center">Ask the AI assistant</c-atoms.button>
             </c-molecules.door-card>
+          </div>
+        </section>
+        <section id="pick-up-card" class="mb-12" aria-labelledby="pick-up-card-heading">
+          <h3 id="pick-up-card-heading" class="mb-4">Pick Up Card</h3>
+          <p class="text-greyscale-600 mb-6">The way back on the new home page for a person who signed in again. Each row is a <code>popovertarget</code> button that opens a frame region's drawer: chats on the left, saved answers on the right. A row shows only when its prop is truthy. The home page hides the card from <code>xl</code> up (<code>site-frame-shortcut</code>), where the regions are already open.</p>
+          <p class="text-sm text-greyscale-500 mb-4">Props: <code>chats</code>, <code>answers</code>.</p>
+          <div class="mb-6 max-w-md">
+            <c-molecules.pick-up-card :chats="True" :answers="True" />
           </div>
         </section>
         <section id="user-menu" class="mb-12" aria-labelledby="user-menu-heading">

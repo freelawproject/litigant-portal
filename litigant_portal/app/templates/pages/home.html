@@ -22,6 +22,13 @@
           {% trans "You are signed in. We save your chats and answers to your account." %}
         </c-atoms.alert>
       </div>
+    {% elif user.is_authenticated %}
+      {% if activity_threads or briefcase_groups %}
+        {# Hidden where the frame regions are already open beside the page. #}
+        <div class="site-frame-shortcut px-4 pt-3">
+          <c-molecules.pick-up-card :chats="activity_threads" :answers="briefcase_groups" class="mx-auto max-w-4xl" />
+        </div>
+      {% endif %}
     {% endif %}
     {% trans "Get help with your court case" as hero_heading %}
     {% trans "Free legal information for people handling a case on their own. Choose how you want to start." as hero_subheading %}
