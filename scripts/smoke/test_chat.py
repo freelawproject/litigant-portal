@@ -42,7 +42,7 @@ def proxy_stream_responses(page: Page) -> list[APIResponse]:
 
 
 def send_chat_message(page: Page, message: str) -> None:
-    page.get_by_role("textbox", name="Type your message...").fill(message)
+    page.get_by_role("textbox", name="Your message").fill(message)
     page.get_by_role("button", name="Send", exact=True).click()
 
 
