@@ -14,7 +14,9 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.db import connection
 from django.test import Client, RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -304,6 +306,87 @@ def test_step_for_a_signed_in_user_has_no_signed_out_text(client, step_on):
     assert "without activity" not in text
     assert "Create a free account" not in text
     assert reverse("account_signup") not in main
+
+
+def _title(content):
+    return _text(re.search(r"<title>(.*?)</title>", content, re.S).group(1))
+
+
+def test_step_says_the_terms_changed_to_a_user_who_agreed_before(
+    client, step_on
+):
+    client.force_login(_user("2020-01-01"))
+
+    content = _step(client, "?next=/chat/")
+    main = _main(content)
+
+    assert _text(re.search(r"<h1\b.*?</h1>", main, re.S).group()) == (
+        "We updated our terms"
+    )
+    assert _title(content).startswith("We updated our terms")
+    text = _text(main)
+    assert "To continue, agree to our new Terms of Use and our Privacy" in text
+    assert "Before you start" not in content
+    assert "By continuing" not in text
+    links = _links(main)
+    assert links["Terms of Use"] == reverse("pages:terms")
+    assert links["Privacy Policy"] == reverse("pages:privacy")
+    assert "Agree and continue" in text
+
+
+@pytest.mark.parametrize(
+    "profile", [False, True], ids=["no-profile", "blank-version"]
+)
+def test_step_says_before_you_start_to_a_user_who_never_agreed(
+    client, step_on, profile
+):
+    user = _user()
+    if profile:
+        UserProfile.objects.create(user=user)
+    client.force_login(user)
+
+    content = _step(client)
+
+    assert _title(content).startswith("Before you start")
+    assert "We updated our terms" not in content
+    assert "By continuing, you agree to our Terms of Use" in _text(
+        _main(content)
+    )
+
+
+def test_step_says_before_you_start_to_a_visitor_with_an_older_version(
+    client, step_on
+):
+    session = client.session
+    session[TERMS_AGREED_KEY] = "2020-01-01"
+    session.save()
+
+    content = _step(client)
+
+    assert _title(content).startswith("Before you start")
+    assert "We updated our terms" not in content
+
+
+def test_step_reads_the_profile_once(client, step_on):
+    client.force_login(_user("2020-01-01"))
+
+    with CaptureQueriesContext(connection) as queries:
+        client.get(STEP)
+
+    reads = [q for q in queries if "app_userprofile" in q["sql"]]
+    assert len(reads) == 1
+
+
+def test_agreeing_to_changed_terms_stores_the_current_version(client, step_on):
+    user = _user("2020-01-01")
+    client.force_login(user)
+
+    client.post(STEP, {"next": "/chat/"})
+    response = client.get(STEP + "?next=/chat/")
+
+    assert UserProfile.objects.get(user=user).terms_version == TERMS_VERSION
+    assert response.status_code == 302
+    assert response["Location"] == "/chat/"
 
 
 def test_signed_in_user_agreeing_stores_it_on_the_account(client, step_on):

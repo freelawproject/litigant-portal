@@ -105,11 +105,19 @@ def user_assignable_roles(*, viewer: User) -> list[Tier]:
     return [t for t in reversed(Tier) if t < tier and t < Tier.SUPERUSER]
 
 
+def user_terms_version_find(*, user: User) -> str | None:
+    """The Terms of Use version the user last agreed to, None if never."""
+    version = (
+        UserProfile.objects.filter(user=user)
+        .values_list("terms_version", flat=True)
+        .first()
+    )
+    return version or None
+
+
 def user_terms_agreed(*, user: User) -> bool:
     """Whether the user agreed to the current Terms of Use."""
-    return UserProfile.objects.filter(
-        user=user, terms_version=TERMS_VERSION
-    ).exists()
+    return user_terms_version_find(user=user) == TERMS_VERSION
 
 
 def user_identity_anonymous_find(*, session_key: str) -> UserIdentity | None:

@@ -3,7 +3,12 @@
 {% load i18n %}
 
 {% block title %}
-  {% trans "Before you start" %} - {% trans "Litigant Portal" %}
+  {% if terms_changed %}
+    {% trans "We updated our terms" %}
+  {% else %}
+    {% trans "Before you start" %}
+  {% endif %}
+  - {% trans "Litigant Portal" %}
 {% endblock title %}
 
 {% block content %}
@@ -22,7 +27,13 @@
       </c-atoms.alert>
     {% endif %}
     <div class="flex flex-col gap-4 bg-white rounded-xl border border-greyscale-200 p-6">
-      <h1 class="text-2xl font-semibold text-greyscale-900">{% trans "Before you start" %}</h1>
+      <h1 class="text-2xl font-semibold text-greyscale-900">
+        {% if terms_changed %}
+          {% trans "We updated our terms" %}
+        {% else %}
+          {% trans "Before you start" %}
+        {% endif %}
+      </h1>
       {% if not session_ended and not user.is_authenticated %}
         <p class="text-sm text-greyscale-700">
           {% trans "You are not signed in." %}
@@ -37,7 +48,11 @@
       {% url 'pages:terms' as terms_url %}
       {% url 'pages:privacy' as privacy_url %}
       <p class="text-greyscale-900">
-        {% blocktrans %}By continuing, you agree to our <a href="{{ terms_url }}" class="text-primary-600 underline hover:text-primary-700">Terms of Use</a> and <a href="{{ privacy_url }}" class="text-primary-600 underline hover:text-primary-700">Privacy Policy</a>.{% endblocktrans %}
+        {% if terms_changed %}
+          {% blocktrans %}To continue, agree to our new <a href="{{ terms_url }}" class="text-primary-600 underline hover:text-primary-700">Terms of Use</a> and our <a href="{{ privacy_url }}" class="text-primary-600 underline hover:text-primary-700">Privacy Policy</a>.{% endblocktrans %}
+        {% else %}
+          {% blocktrans %}By continuing, you agree to our <a href="{{ terms_url }}" class="text-primary-600 underline hover:text-primary-700">Terms of Use</a> and <a href="{{ privacy_url }}" class="text-primary-600 underline hover:text-primary-700">Privacy Policy</a>.{% endblocktrans %}
+        {% endif %}
       </p>
       <form method="post" action="{% url 'pages:before_you_start' %}" data-terms-step>
         {% csrf_token %}
