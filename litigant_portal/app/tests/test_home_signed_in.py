@@ -229,6 +229,56 @@ def test_first_sign_in_to_another_page_shows_no_message_on_home_later(
     assert _card(content) is not None
 
 
+def _signup_with_guest_work(client):
+    _chat(_guest(client))
+    _home(client)
+    response = client.post(
+        reverse("account_signup"),
+        {
+            "email": EMAIL,
+            "password1": PASSWORD,
+            "password2": PASSWORD,
+            "terms": "on",
+        },
+    )
+    return response["Location"]
+
+
+def test_first_sign_in_with_guest_work_greets_on_the_keep_page(
+    client, new_home
+):
+    answers_url = _signup_with_guest_work(client)
+
+    assert answers_url.startswith(reverse("pages:anonymous_answers"))
+    assert TOAST in client.get(answers_url).content.decode()
+
+
+def test_keeping_guest_work_on_first_sign_in_shows_the_card_on_home(
+    client, new_home
+):
+    answers_url = _signup_with_guest_work(client)
+    client.get(answers_url)
+
+    response = client.post(answers_url, {"choice": "keep"})
+
+    content = client.get(response["Location"]).content.decode()
+    assert _message(content) is None
+    assert _rows(_card(content)) == [("frame-left", CHATS_ROW)]
+
+
+def test_discarding_guest_work_on_first_sign_in_shows_no_greeting_later(
+    client, new_home
+):
+    answers_url = _signup_with_guest_work(client)
+    client.get(answers_url)
+
+    response = client.post(answers_url, {"choice": "discard"})
+
+    content = client.get(response["Location"]).content.decode()
+    assert _message(content) is None
+    assert _card(content) is None
+
+
 def test_anonymous_visitor_sees_no_message(client, new_home):
     assert _message(_home(client)) is None
 

@@ -4,7 +4,6 @@ import smtplib
 from urllib.parse import urlsplit
 
 from allauth.account.adapter import DefaultAccountAdapter
-from allauth.account.utils import get_login_redirect_url
 from allauth.core import context
 from allauth.mfa.adapter import DefaultMFAAdapter
 from allauth.mfa.totp.internal.auth import generate_totp_secret
@@ -45,12 +44,13 @@ SIGN_IN_NOTICES = (
 SIGN_IN_NOTICE_TAG = "sign-in-notice"
 
 
-def _greeted_on_home(request, *, signup, redirect_url, **kwargs) -> bool:
+def _greeted_on_home(request, target: str) -> bool:
     """Whether the first sign-in goes straight to the new home page."""
-    if not request.session.get(FIRST_SIGN_IN_KEY) or not new_home_shown():
-        return False
-    target = get_login_redirect_url(request, redirect_url, signup=signup)
-    return urlsplit(target).path == reverse("pages:home")
+    return (
+        bool(request.session.get(FIRST_SIGN_IN_KEY))
+        and new_home_shown()
+        and urlsplit(target).path == reverse("pages:home")
+    )
 
 
 def _sign_in_notices_drop(request) -> None:
@@ -130,24 +130,25 @@ class AccountAdapter(DefaultAccountAdapter):
         answers page first, with where it was going as ``next``. Runs
         after ``next`` is resolved, which allauth's redirect hooks are
         not."""
-        greeted_on_home = _greeted_on_home(request, **kwargs)
         response = super().post_login(request, user, **kwargs)
-        if greeted_on_home:
+        session_key = request.session.get(ANONYMOUS_SESSION_KEY)
+        if session_key:
+            counts = user_identity_anonymous_settle(
+                user=user, session_key=session_key
+            )
+            if any(counts.values()):
+                query = urlencode({"next": response["Location"]})
+                response = redirect(
+                    f"{reverse('pages:anonymous_answers')}?{query}"
+                )
+            else:
+                del request.session[ANONYMOUS_SESSION_KEY]
+        if _greeted_on_home(request, response["Location"]):
             _sign_in_notices_drop(request)
         elif new_home_shown():
             # Going elsewhere: the toast there is the greeting.
             request.session.pop(FIRST_SIGN_IN_KEY, None)
-        session_key = request.session.get(ANONYMOUS_SESSION_KEY)
-        if not session_key:
-            return response
-        counts = user_identity_anonymous_settle(
-            user=user, session_key=session_key
-        )
-        if not any(counts.values()):
-            del request.session[ANONYMOUS_SESSION_KEY]
-            return response
-        query = urlencode({"next": response["Location"]})
-        return redirect(f"{reverse('pages:anonymous_answers')}?{query}")
+        return response
 
     def add_message(
         self,
