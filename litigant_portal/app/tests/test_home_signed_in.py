@@ -1,5 +1,5 @@
-"""Tests for the signed-in blocks on the two-door home page: the first
-sign-in message and the pick-up card.
+"""Tests for the signed-in parts of the two-door home page: the first
+sign-in message, the pick-up card, and "Continue" on a started guide.
 
 ``client.force_login()`` skips the account adapter, so a first sign-in
 goes through the real signup or login page, and a forced login is a
@@ -11,15 +11,24 @@ import re
 import pytest
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.cache import cache
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from litigant_portal.app.models import ChatThread, UserIdentity, Variable
+from litigant_portal.app.models import (
+    ChatThread,
+    FlowViewState,
+    TopicFlow,
+    UserIdentity,
+    Variable,
+)
 from litigant_portal.app.services.chat_engine import chat_message_create
 from litigant_portal.app.services.user import user_identity_ensure
 from litigant_portal.app.session import TERMS_AGREED_KEY
 from litigant_portal.app.terms import TERMS_VERSION
-from litigant_portal.state.services import variable_answer_set
+from litigant_portal.state.services import topic_create, variable_answer_set
 
 pytestmark = [pytest.mark.postgres, pytest.mark.django_db]
 
@@ -97,6 +106,12 @@ def _answer(identity):
     )
 
 
+def _text(fragment):
+    return " ".join(
+        re.sub(r"<svg.*?</svg>|<[^>]+>", " ", fragment, flags=re.S).split()
+    )
+
+
 def _card(content):
     match = re.search(
         r'<section\b[^>]*class="[^"]*pick-up-card.*?</section>', content, re.S
@@ -106,16 +121,39 @@ def _card(content):
 
 def _rows(card):
     return [
-        (
-            target,
-            re.sub(
-                r"<svg.*?</svg>|<[^>]+>|\s+", " ", inner, flags=re.S
-            ).strip(),
-        )
+        (target, _text(inner))
         for target, inner in re.findall(
             r'<button\b[^>]*popovertarget="([^"]*)"[^>]*>(.*?)</button>',
             card,
             re.S,
+        )
+    ]
+
+
+def _guides(court, *slugs):
+    topic = topic_create(title="Adult Name Change", court=court, icon="user")
+    return [
+        TopicFlow.objects.create(
+            topic=topic, slug=slug, name=f"Name {slug}", enabled=True
+        )
+        for slug in slugs
+    ]
+
+
+def _section_finished(identity, flow):
+    FlowViewState.objects.create(
+        identity=identity, flow=flow, viewed={"section-1": "signature"}
+    )
+
+
+def _guide_texts(content):
+    card = re.search(
+        r'<section\b[^>]*id="guides".*?</section>', content, re.S
+    ).group()
+    return [
+        _text(inner)
+        for inner in re.findall(
+            r'<a\b[^>]*href="/t/[^"]*"[^>]*>(.*?)</a>', card, re.S
         )
     ]
 
@@ -356,3 +394,77 @@ def test_style_guide_shows_the_card_with_both_rows(client, new_home):
         ("frame-right", ANSWERS_ROW),
     ]
     assert 'class="site-frame-shortcut' not in content
+
+
+def test_one_guide_with_a_finished_section_says_continue(client, new_home):
+    (flow,) = _guides("arizona", "options")
+    _section_finished(_signed_in_again(client), flow)
+
+    assert _guide_texts(_home(client)) == [
+        "Continue the Adult Name Change guide"
+    ]
+
+
+def test_one_guide_with_no_finished_section_says_start(client, new_home):
+    _guides("arizona", "options")
+    _signed_in_again(client)
+
+    assert _guide_texts(_home(client)) == ["Start the Adult Name Change guide"]
+
+
+def test_several_guides_label_only_the_started_one(client, new_home):
+    standard, _waiver = _guides("north-dakota", "standard", "waiver")
+    _section_finished(_signed_in_again(client), standard)
+
+    assert _guide_texts(_home(client)) == [
+        "Name standard Continue",
+        "Name waiver",
+    ]
+
+
+def test_anonymous_visitor_always_sees_start(client, new_home):
+    (flow,) = _guides("arizona", "options")
+    _section_finished(_guest(client), flow)
+
+    assert _guide_texts(_home(client)) == ["Start the Adult Name Change guide"]
+
+
+def test_answers_saved_from_chat_only_do_not_start_a_guide(client, new_home):
+    _guides("arizona", "options")
+    _answer(_signed_in_again(client))
+
+    assert _guide_texts(_home(client)) == ["Start the Adult Name Change guide"]
+
+
+def test_home_queries_do_not_grow_with_the_number_of_guides(client, new_home):
+    identity = _signed_in_again(client)
+    flows = _guides("north-dakota", "one", "two")
+    for flow in flows:
+        _section_finished(identity, flow)
+
+    def queries():
+        cache.clear()
+        with CaptureQueriesContext(connection) as captured:
+            _home(client)
+        return len(captured)
+
+    with_two = queries()
+    topic = flows[0].topic
+    for slug in ("three", "four"):
+        flow = TopicFlow.objects.create(
+            topic=topic, slug=slug, name=slug, enabled=True
+        )
+        _section_finished(identity, flow)
+
+    assert queries() == with_two
+
+
+def test_style_guide_shows_a_topic_card_with_the_continue_label(
+    client, new_home
+):
+    content = client.get(reverse("pages:style_guide")).content.decode()
+
+    section = re.search(
+        r'<section id="topic-card".*?</section>', content, re.S
+    ).group()
+    assert re.search(r'class="topic-card\b.*?Continue.*?</a>', section, re.S)

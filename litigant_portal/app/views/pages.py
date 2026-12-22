@@ -73,17 +73,20 @@ from litigant_portal.app.views.utils import (
 def home(request):
     """Home page - dashboard with hero and topic grid."""
     new_home = new_home_shown()
+    signed_in = request.user.is_authenticated
     return render(
         request,
         "pages/home.html",
         {
-            "topic_cards": topic_flow_cards(),
+            "topic_cards": topic_flow_cards(
+                request.identity if signed_in else None
+            ),
             "briefcase_groups": briefcase_answers(request),
             "activity_threads": activity_threads(request),
             "prompts": topic_prompts(),
             "new_home": new_home,
             "first_sign_in": new_home
-            and request.user.is_authenticated
+            and signed_in
             and session_first_sign_in_pop(request.session),
         },
     )

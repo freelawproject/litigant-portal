@@ -452,6 +452,18 @@ def topic_flow_find(
     return flows.first()
 
 
+def topic_flow_started_ids(*, identity: UserIdentity) -> set[UUID]:
+    """
+    Return IDs of the flows where the identity finished a section.
+    """
+    return set(
+        FlowViewState.objects.filter(identity=identity)
+        .exclude(viewed={})
+        .order_by()
+        .values_list("flow_id", flat=True)
+    )
+
+
 def variable_answer_list(
     *, identity: UserIdentity, answered_only: bool = False
 ) -> list[VariableAnswer]:

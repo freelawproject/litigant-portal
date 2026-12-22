@@ -58,14 +58,19 @@
             {% if topic_cards|length == 1 %}
               {% with card=topic_cards.0 %}
                 <c-atoms.button href="{{ card.url }}" variant="primary" size="xl" full_width class="mb-4 justify-center text-center">
-                  {% blocktrans with topic=card.topic %}Start the {{ topic }} guide{% endblocktrans %}
+                  {% if card.started %}
+                    {% blocktrans with topic=card.topic %}Continue the {{ topic }} guide{% endblocktrans %}
+                  {% else %}
+                    {% blocktrans with topic=card.topic %}Start the {{ topic }} guide{% endblocktrans %}
+                  {% endif %}
                 </c-atoms.button>
               {% endwith %}
             {% else %}
               <p class="mb-2 text-sm text-greyscale-600">{% trans "Choose your situation:" %}</p>
+              {% trans "Continue" as continue_label %}
               <div class="mb-4 flex flex-col gap-3">
                 {% for card in topic_cards %}
-                  <c-molecules.topic-card icon="{{ card.icon }}" title="{{ card.title }}" description="{% if card_topics|length > 1 %}{{ card.topic }}{% endif %}" href="{{ card.url }}" />
+                  <c-molecules.topic-card icon="{{ card.icon }}" title="{{ card.title }}" description="{% if card_topics|length > 1 %}{{ card.topic }}{% endif %}" label="{% if card.started %}{{ continue_label }}{% endif %}" href="{{ card.url }}" />
                 {% endfor %}
               </div>
             {% endif %}
