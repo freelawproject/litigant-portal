@@ -48,6 +48,7 @@ from litigant_portal.app.services.user import (
 from litigant_portal.app.session import (
     ANONYMOUS_SESSION_KEY,
     anonymous_session_timeout_minutes,
+    session_first_sign_in_pop,
     terms_agree,
     terms_agreed,
 )
@@ -71,6 +72,7 @@ from litigant_portal.app.views.utils import (
 @xframe_options_sameorigin
 def home(request):
     """Home page - dashboard with hero and topic grid."""
+    new_home = new_home_shown()
     return render(
         request,
         "pages/home.html",
@@ -79,7 +81,10 @@ def home(request):
             "briefcase_groups": briefcase_answers(request),
             "activity_threads": activity_threads(request),
             "prompts": topic_prompts(),
-            "new_home": new_home_shown(),
+            "new_home": new_home,
+            "first_sign_in": new_home
+            and request.user.is_authenticated
+            and session_first_sign_in_pop(request.session),
         },
     )
 

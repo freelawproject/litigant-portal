@@ -16,6 +16,13 @@
 
 {% block content %}
   {% if new_home %}
+    {% if first_sign_in %}
+      <div class="px-4 pt-4">
+        <c-atoms.alert variant="success" role="status" class="mx-auto max-w-4xl">
+          {% trans "You are signed in. We save your chats and answers to your account." %}
+        </c-atoms.alert>
+      </div>
+    {% endif %}
     {% trans "Get help with your court case" as hero_heading %}
     {% trans "Free legal information for people handling a case on their own. Choose how you want to start." as hero_subheading %}
     <c-organisms.hero heading="{{ hero_heading }}" subheading="{{ hero_subheading }}" :search="False" />

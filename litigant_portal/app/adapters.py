@@ -1,8 +1,10 @@
 import base64
 import logging
 import smtplib
+from urllib.parse import urlsplit
 
 from allauth.account.adapter import DefaultAccountAdapter
+from allauth.account.utils import get_login_redirect_url
 from allauth.core import context
 from allauth.mfa.adapter import DefaultMFAAdapter
 from allauth.mfa.totp.internal.auth import generate_totp_secret
@@ -21,7 +23,11 @@ from litigant_portal.app.services.user import (
     user_identity_anonymous_settle,
     user_identity_merge_anonymous,
 )
-from litigant_portal.app.session import ANONYMOUS_SESSION_KEY
+from litigant_portal.app.session import (
+    ANONYMOUS_SESSION_KEY,
+    FIRST_SIGN_IN_KEY,
+)
+from litigant_portal.app.views.utils import new_home_shown
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +35,34 @@ logger = logging.getLogger(__name__)
 def _court_name() -> str:
     site = site_get()
     return site.branding_name or site.court_name or "Litigant Portal"
+
+
+# allauth's notices that the new home's first sign-in box replaces.
+SIGN_IN_NOTICES = (
+    "account/messages/email_confirmed.txt",
+    "account/messages/logged_in.txt",
+)
+SIGN_IN_NOTICE_TAG = "sign-in-notice"
+
+
+def _greeted_on_home(request, *, signup, redirect_url, **kwargs) -> bool:
+    """Whether the first sign-in goes straight to the new home page."""
+    if not request.session.get(FIRST_SIGN_IN_KEY) or not new_home_shown():
+        return False
+    target = get_login_redirect_url(request, redirect_url, signup=signup)
+    return urlsplit(target).path == reverse("pages:home")
+
+
+def _sign_in_notices_drop(request) -> None:
+    kept = [
+        message
+        for message in messages.get_messages(request)
+        if SIGN_IN_NOTICE_TAG not in message.extra_tags.split()
+    ]
+    for message in kept:
+        messages.add_message(
+            request, message.level, message.message, message.extra_tags
+        )
 
 
 class AccountAdapter(DefaultAccountAdapter):
@@ -85,12 +119,24 @@ class AccountAdapter(DefaultAccountAdapter):
         )
         return redirect("account_login")
 
+    def login(self, request, user):
+        first_sign_in = user.last_login is None
+        super().login(request, user)
+        if first_sign_in:
+            request.session[FIRST_SIGN_IN_KEY] = True
+
     def post_login(self, request, user, **kwargs):
         """Send a login or signup that has anonymous work waiting to the
         answers page first, with where it was going as ``next``. Runs
         after ``next`` is resolved, which allauth's redirect hooks are
         not."""
+        greeted_on_home = _greeted_on_home(request, **kwargs)
         response = super().post_login(request, user, **kwargs)
+        if greeted_on_home:
+            _sign_in_notices_drop(request)
+        elif new_home_shown():
+            # Going elsewhere: the toast there is the greeting.
+            request.session.pop(FIRST_SIGN_IN_KEY, None)
         session_key = request.session.get(ANONYMOUS_SESSION_KEY)
         if not session_key:
             return response
@@ -102,6 +148,26 @@ class AccountAdapter(DefaultAccountAdapter):
             return response
         query = urlencode({"next": response["Location"]})
         return redirect(f"{reverse('pages:anonymous_answers')}?{query}")
+
+    def add_message(
+        self,
+        request,
+        level,
+        message_template=None,
+        message_context=None,
+        extra_tags="",
+        message=None,
+    ):
+        if message_template in SIGN_IN_NOTICES:
+            extra_tags = f"{extra_tags} {SIGN_IN_NOTICE_TAG}".strip()
+        super().add_message(
+            request,
+            level,
+            message_template,
+            message_context,
+            extra_tags,
+            message,
+        )
 
     def logout(self, request):
         # Unchosen work is kept, as on the page: the flush would leave it
