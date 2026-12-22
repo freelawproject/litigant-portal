@@ -293,11 +293,12 @@ def terms(request):
 
 
 def before_you_start(request):
-    """The step an anonymous visitor passes before a guide or the chat.
+    """The step a visitor passes before a guide or the chat.
 
-    GET shows it; POST stores the agreement in the session. Both return to
-    ``next`` when it is on this site, else to the home page. A visitor who
-    already agreed, or is signed in, goes there at once. 404 wherever
+    GET shows it; POST stores the agreement on the account, or in the
+    session when not signed in. Both return to ``next`` when it is on this
+    site, else to the home page. A visitor who already agreed goes there at
+    once. 404 wherever
     ``features().new_home_and_terms`` is off.
 
     After a timeout the page explains it in a box above the step, in place

@@ -333,6 +333,11 @@ async function chatRequest(url, body) {
   if (!response.ok) {
     const error = new Error('Chat request failed')
     error.status = response.status
+    try {
+      error.code = (await response.json())?.code
+    } catch {
+      // Not every error has a JSON body.
+    }
     throw error
   }
   return response.json()
@@ -631,6 +636,11 @@ function applyUploadStatus(job, status, error) {
   job.isDone = status === 'done'
   job.isFailed = status === 'failed'
   job.rowClass = UPLOAD_ROW_CLASSES[status]
+}
+
+// The terms changed since the page loaded. A reload shows the step.
+function isTermsRefusal(status, code) {
+  return status === 403 && code === 'terms_required'
 }
 
 // A JSON error from our own view is shown as is.
@@ -1183,6 +1193,10 @@ document.addEventListener('alpine:init', () => {
           await this.followConversation(stream, stream.terminal ? null : turn)
         }
       } catch (error) {
+        if (isTermsRefusal(error.status, error.code)) {
+          window.location.reload()
+          return
+        }
         if (opening && threadId && !stream.turnId && error.status === 409) {
           // Another tab just submitted. Follow that turn without greeting again.
           await this.followConversation(stream)
@@ -1743,6 +1757,10 @@ document.addEventListener('alpine:init', () => {
               body,
             })
             const data = await res.json().catch(() => null)
+            if (isTermsRefusal(res.status, data?.code)) {
+              window.location.reload()
+              return
+            }
             if (!res.ok) {
               const reason = uploadFailureMessage(file, res, data)
               this.setUploadStatus(job, 'failed', reason)
