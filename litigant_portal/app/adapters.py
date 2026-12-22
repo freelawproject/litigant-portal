@@ -1,6 +1,7 @@
 import base64
 import logging
 import smtplib
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 from allauth.account.adapter import DefaultAccountAdapter
@@ -17,15 +18,21 @@ from django.utils.http import urlencode
 from django.utils.translation import gettext as _
 
 from litigant_portal.app.client_ip import get_client_ip
+from litigant_portal.app.features import features
 from litigant_portal.app.selectors.site import site_get
+from litigant_portal.app.selectors.user import user_terms_agreed
 from litigant_portal.app.services.user import (
     user_identity_anonymous_settle,
     user_identity_merge_anonymous,
+    user_terms_accept,
 )
 from litigant_portal.app.session import (
     ANONYMOUS_SESSION_KEY,
     FIRST_SIGN_IN_KEY,
+    TERMS_AGREED_AT_KEY,
+    TERMS_AGREED_KEY,
 )
+from litigant_portal.app.terms import TERMS_VERSION
 from litigant_portal.app.views.utils import new_home_shown
 
 logger = logging.getLogger(__name__)
@@ -120,10 +127,28 @@ class AccountAdapter(DefaultAccountAdapter):
         return redirect("account_login")
 
     def login(self, request, user):
+        """Mark a first sign-in, and keep an agreement to the current terms
+        made on the step before signing in."""
         first_sign_in = user.last_login is None
+        agreed = request.session.get(TERMS_AGREED_KEY) == TERMS_VERSION
+        agreed_at = request.session.get(TERMS_AGREED_AT_KEY)
         super().login(request, user)
         if first_sign_in:
             request.session[FIRST_SIGN_IN_KEY] = True
+        if (
+            agreed
+            and features().new_home_and_terms
+            and not user_terms_agreed(user=user)
+        ):
+            user_terms_accept(
+                user=user,
+                version=TERMS_VERSION,
+                accepted_at=(
+                    datetime.fromtimestamp(agreed_at, tz=UTC)
+                    if agreed_at
+                    else None
+                ),
+            )
 
     def post_login(self, request, user, **kwargs):
         """Send a login or signup that has anonymous work waiting to the
