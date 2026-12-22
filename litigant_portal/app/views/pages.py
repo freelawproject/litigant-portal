@@ -51,6 +51,7 @@ from litigant_portal.app.session import (
     session_first_sign_in_pop,
     terms_agree,
     terms_agreed,
+    terms_version_agreed,
 )
 from litigant_portal.app.views.utils import (
     ALL_COURTS,
@@ -298,8 +299,8 @@ def before_you_start(request):
     GET shows it; POST stores the agreement on the account, or in the
     session when not signed in. Both return to ``next`` when it is on this
     site, else to the home page. A visitor who already agreed goes there at
-    once. 404 wherever
-    ``features().new_home_and_terms`` is off.
+    once. A signed-in user who agreed to an older version is told the
+    terms changed. 404 wherever ``features().new_home_and_terms`` is off.
 
     After a timeout the page explains it in a box above the step, in place
     of the floating message.
@@ -324,6 +325,8 @@ def before_you_start(request):
         {
             "next": next_url,
             "signup_url": signup_url,
+            "terms_changed": request.user.is_authenticated
+            and terms_version_agreed(request) is not None,
             "timeout_minutes": anonymous_session_timeout_minutes(),
         },
     )

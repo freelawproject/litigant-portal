@@ -4,7 +4,7 @@ from allauth.account import app_settings as allauth_settings
 from django.conf import settings
 from django.utils.crypto import salted_hmac
 
-from litigant_portal.app.selectors.user import user_terms_agreed
+from litigant_portal.app.selectors.user import user_terms_version_find
 from litigant_portal.app.services.user import user_terms_accept
 from litigant_portal.app.terms import TERMS_VERSION
 
@@ -86,15 +86,22 @@ def session_marker(request) -> str | None:
     return digest.hexdigest()[:16]
 
 
-def terms_agreed(request) -> bool:
-    """Whether this visitor agreed to the current Terms of Use: on the
-    account for a signed-in user, read once per request, else in the
+def terms_version_agreed(request) -> str | None:
+    """The Terms of Use version this visitor agreed to, None if never: on
+    the account for a signed-in user, read once per request, else in the
     session."""
-    if request.user.is_authenticated:
-        if not hasattr(request, "_terms_agreed_cache"):
-            request._terms_agreed_cache = user_terms_agreed(user=request.user)
-        return request._terms_agreed_cache
-    return request.session.get(TERMS_AGREED_KEY) == TERMS_VERSION
+    if not request.user.is_authenticated:
+        return request.session.get(TERMS_AGREED_KEY)
+    if not hasattr(request, "_terms_version_cache"):
+        request._terms_version_cache = user_terms_version_find(
+            user=request.user
+        )
+    return request._terms_version_cache
+
+
+def terms_agreed(request) -> bool:
+    """Whether this visitor agreed to the current Terms of Use."""
+    return terms_version_agreed(request) == TERMS_VERSION
 
 
 def terms_agree(request) -> None:
@@ -102,7 +109,7 @@ def terms_agree(request) -> None:
     a signed-in user, else in the session."""
     if request.user.is_authenticated:
         user_terms_accept(user=request.user, version=TERMS_VERSION)
-        vars(request).pop("_terms_agreed_cache", None)
+        vars(request).pop("_terms_version_cache", None)
     else:
         request.session[TERMS_AGREED_KEY] = TERMS_VERSION
 
