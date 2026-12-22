@@ -1224,3 +1224,43 @@ test('suggested prompts stay hidden while a thread loads', async () => {
   await opening
   assert.equal(app.showPrompts, true)
 })
+
+function refusal(code) {
+  return async () => ({
+    ok: false,
+    status: 403,
+    json: async () => ({
+      error: 'Agree to the Terms of Use to continue.',
+      code,
+    }),
+  })
+}
+
+test('a terms refusal reloads the page instead of showing an error', async () => {
+  const { app, context } = makeApp(refusal('terms_required'))
+  let reloads = 0
+  context.window.location = { reload: () => reloads++ }
+  const reports = []
+  context.window.lpLogger = (options) => reports.push(options)
+
+  await app.sendMessage('Help', null)
+
+  assert.equal(reloads, 1)
+  assert.equal(
+    app.messages.some((item) => item.html.includes('Browse the help topics')),
+    false
+  )
+  assert.equal(reports.length, 0)
+  assert.equal(app.streaming, false)
+})
+
+test('another 403 still shows the fallback without reloading', async () => {
+  const { app, context } = makeApp(refusal('forbidden'))
+  let reloads = 0
+  context.window.location = { reload: () => reloads++ }
+
+  await app.sendMessage('Help', null)
+
+  assert.equal(reloads, 0)
+  assert.match(app.messages.at(-1).html, /Browse the help topics/)
+})

@@ -4,6 +4,8 @@ from allauth.account import app_settings as allauth_settings
 from django.conf import settings
 from django.utils.crypto import salted_hmac
 
+from litigant_portal.app.selectors.user import user_terms_agreed
+from litigant_portal.app.services.user import user_terms_accept
 from litigant_portal.app.terms import TERMS_VERSION
 
 # The anonymous session's key. Written by AnonymousSessionKeyMiddleware
@@ -85,15 +87,24 @@ def session_marker(request) -> str | None:
 
 
 def terms_agreed(request) -> bool:
-    """Whether this visitor agreed to the current Terms of Use. A
-    signed-in user agreed at sign-up."""
+    """Whether this visitor agreed to the current Terms of Use: on the
+    account for a signed-in user, read once per request, else in the
+    session."""
     if request.user.is_authenticated:
-        return True
+        if not hasattr(request, "_terms_agreed_cache"):
+            request._terms_agreed_cache = user_terms_agreed(user=request.user)
+        return request._terms_agreed_cache
     return request.session.get(TERMS_AGREED_KEY) == TERMS_VERSION
 
 
 def terms_agree(request) -> None:
-    request.session[TERMS_AGREED_KEY] = TERMS_VERSION
+    """Store an agreement to the current Terms of Use: on the account for
+    a signed-in user, else in the session."""
+    if request.user.is_authenticated:
+        user_terms_accept(user=request.user, version=TERMS_VERSION)
+        vars(request).pop("_terms_agreed_cache", None)
+    else:
+        request.session[TERMS_AGREED_KEY] = TERMS_VERSION
 
 
 def session_first_sign_in_pop(session) -> bool:

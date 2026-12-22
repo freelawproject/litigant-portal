@@ -56,7 +56,7 @@ function makeApp(fetchImpl) {
   app.$nextTick = (callback) => callback()
   app.$refs = {}
   app.csrfToken = () => ''
-  return { app, calls }
+  return { app, calls, context }
 }
 
 function response(status, body) {
@@ -127,6 +127,22 @@ test('a 400 with a JSON error keeps the server message', async () => {
   assert.equal(job.isFailed, true)
   assert.equal(job.error, 'File is too large (max 20 MB).')
   assert.equal(app.uploads.length, 0)
+})
+
+test('a terms refusal reloads the page instead of failing the upload', async () => {
+  const { app, context } = makeApp(async () =>
+    response(403, {
+      error: 'Agree to the Terms of Use to continue.',
+      code: 'terms_required',
+    })
+  )
+  let reloads = 0
+  context.window.location = { reload: () => reloads++ }
+
+  await app.uploadFiles([{ name: 'contract.pdf', size: 10 }])
+
+  assert.equal(reloads, 1)
+  assert.notEqual(app.uploadJobs[0].status, 'failed')
 })
 
 test('a bare 413 on a file under our limit does not quote the limit', async () => {

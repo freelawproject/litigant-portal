@@ -529,6 +529,11 @@ function applyUploadStatus(job, status, error) {
   job.rowClass = UPLOAD_ROW_CLASSES[status]
 }
 
+// The terms changed since the page loaded. A reload shows the step.
+function isTermsRefusal(response, body) {
+  return response.status === 403 && body?.code === 'terms_required'
+}
+
 // A JSON error from our own view is shown as is.
 function uploadFailureMessage(file, response, body) {
   if (body && body.error) return body.error
@@ -1061,7 +1066,14 @@ document.addEventListener('alpine:init', () => {
           body,
           signal: stream.controller.signal,
         })
-        if (!res.ok) throw new Error('Request failed: ' + res.status)
+        if (!res.ok) {
+          const body = await res.json().catch(() => null)
+          if (isTermsRefusal(res, body)) {
+            window.location.reload()
+            return
+          }
+          throw new Error('Request failed: ' + res.status)
+        }
 
         reader = res.body.getReader()
         const decoder = new TextDecoder()
@@ -1539,6 +1551,10 @@ document.addEventListener('alpine:init', () => {
               body,
             })
             const data = await res.json().catch(() => null)
+            if (isTermsRefusal(res, data)) {
+              window.location.reload()
+              return
+            }
             if (!res.ok) {
               const reason = uploadFailureMessage(file, res, data)
               this.setUploadStatus(job, 'failed', reason)
