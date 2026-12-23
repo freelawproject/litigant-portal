@@ -12,6 +12,9 @@ from litigant_portal.agents.assistant import LitigantAssistant
 from litigant_portal.app.models import (
     ChatMessage,
     ChatThread,
+    Topic,
+    TopicFlow,
+    TopicFlowSection,
     UserIdentity,
     Variable,
 )
@@ -94,6 +97,35 @@ def test_greeting_then_user_reply_preserves_history_and_defers_title(opening):
     assert "Conversation opening" not in messages[0]["content"]
     assert completion.call_args.kwargs["tools"]
     description.assert_called_once()
+
+
+def test_opening_from_a_guide_reads_that_guides_flow(opening):
+    identity, _, _, _ = opening
+    flow = TopicFlow.objects.create(
+        topic=Topic.objects.create(court="test", slug="test", title="Test"),
+        slug="standard",
+        name="Test guide",
+        enabled=True,
+        layout=["overview"],
+    )
+    TopicFlowSection.objects.create(
+        flow=flow, key="overview", heading="Overview", content="Guide text"
+    )
+    events = list(
+        chat.run(
+            identity=identity,
+            message="",
+            intent="open",
+            agent_class=LitigantAssistant,
+            thread_type="user_chat",
+            model="test-model",
+            topic_flow="test/standard",
+        )
+    )
+    assert events[-1]["type"] == "done"
+    message = ChatMessage.objects.get(thread__identity=identity)
+    assert message.thread.state == {"active_topic_flow": "test/standard"}
+    assert "Guide text" in message.identity_prompt["text"]
 
 
 def test_first_user_message_starts_chat_even_if_the_model_fails(opening):

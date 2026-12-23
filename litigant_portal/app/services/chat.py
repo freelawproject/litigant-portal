@@ -19,6 +19,10 @@ from litigant_portal.agents.assistant import LitigantAssistant
 from litigant_portal.agents.base import Agent, Tool, ToolOutput
 from litigant_portal.agents.bedrock import ResolvedBedrockModel
 from litigant_portal.agents.message_schema import UserMessage
+from litigant_portal.agents.tools.load_topic_flow import (
+    topic_flow_from_path,
+    topic_flow_path,
+)
 from litigant_portal.app.models import (
     ChatMessage,
     ChatThread,
@@ -69,6 +73,19 @@ def _result(turn: ChatTurn) -> TurnResult:
         "intent": turn.intent,
         "status": turn.status,
     }
+
+
+def _chat_thread_create(
+    *, identity: UserIdentity, thread_type: str, topic_flow: str
+) -> ChatThread:
+    """A new thread, started on ``topic_flow`` when it names an enabled flow."""
+    flow = (
+        topic_flow_from_path(topic_flow, graph=False) if topic_flow else None
+    )
+    state = {"active_topic_flow": topic_flow_path(flow)} if flow else {}
+    return ChatThread.objects.create(
+        identity=identity, thread_type=thread_type, state=state
+    )
 
 
 def _message(fields: MultiValueDict[str, str]) -> UserMessage | None:
@@ -127,6 +144,7 @@ def submit(
             message=message,
             client_timezone=timezone_name,
             language=language or settings.LANGUAGE_CODE,
+            topic_flow=fields.get("topic_flow", ""),
         )
     except (UserIdentity.DoesNotExist, ChatThread.DoesNotExist) as error:
         raise NotFound(_("Thread not found")) from error
@@ -145,6 +163,7 @@ def _submit(
     message: UserMessage | None,
     client_timezone: str,
     language: str,
+    topic_flow: str,
 ) -> ChatTurn:
     # The first submission has no thread to lock. Lock the identity first,
     # in the same order used by account merge and reset.
@@ -187,8 +206,10 @@ def _submit(
             raise InvalidInput(_("Invalid attachment"))
 
     if thread_id is None:
-        thread = ChatThread.objects.create(
-            identity=identity, thread_type=USER_CHAT_THREAD_TYPE
+        thread = _chat_thread_create(
+            identity=identity,
+            thread_type=USER_CHAT_THREAD_TYPE,
+            topic_flow=topic_flow,
         )
         sequence = 1
     else:
@@ -264,6 +285,7 @@ def run(
     attachment_ids: list[str] | None = None,
     client_timezone: ZoneInfo | None = None,
     intent: Literal["message", "open"] = "message",
+    topic_flow: str = "",
 ) -> Iterator[workers.ChatEventType]:
     """
     Run the agent inline for evaluations.
@@ -282,8 +304,8 @@ def run(
     )
     agent = agent_class()
     target = chat_engine.model_target(agent, model)
-    thread = thread or ChatThread.objects.create(
-        identity=identity, thread_type=thread_type
+    thread = thread or _chat_thread_create(
+        identity=identity, thread_type=thread_type, topic_flow=topic_flow
     )
     agent.prepare_thread(thread_id=thread.id)
     user_message = None

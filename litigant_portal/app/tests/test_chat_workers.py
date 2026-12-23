@@ -101,6 +101,47 @@ def test_retry_reuses_the_original_thread_message_and_job(client):
     assert job.lock_mode == "ordered"
 
 
+def _guide(*, enabled=True):
+    return TopicFlow.objects.create(
+        topic=Topic.objects.create(court="test", slug="test", title="Test"),
+        slug="standard",
+        name="Test guide",
+        enabled=enabled,
+        layout=["overview"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "enabled", "active"),
+    [
+        ("test/standard", True, "test/standard"),
+        ("test/standard", False, None),
+        ("test/missing", True, None),
+        ("not a path", True, None),
+    ],
+    ids=["enabled-flow", "disabled-flow", "unknown-flow", "malformed-path"],
+)
+def test_new_conversation_starts_on_the_guide_flow_it_names(
+    client, path, enabled, active
+):
+    _guide(enabled=enabled)
+    receipt = submit(client, intent="open", topic_flow=path)
+    thread = ChatThread.objects.get(pk=receipt["thread_id"])
+    assert thread.state.get("active_topic_flow") == active
+
+
+def test_existing_conversation_ignores_a_guide_flow(client):
+    _guide()
+    first = submit(client, message="Help")
+    submit(
+        client,
+        message="More",
+        thread_id=first["thread_id"],
+        topic_flow="test/standard",
+    )
+    assert ChatThread.objects.get().state == {}
+
+
 @pytest.mark.parametrize("same_id_on_account", [False, True])
 def test_retry_after_keeping_an_anonymous_chat(
     client, django_user_model, same_id_on_account
