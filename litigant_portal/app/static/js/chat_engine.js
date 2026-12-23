@@ -534,6 +534,19 @@ function isTermsRefusal(response, body) {
   return response.status === 403 && body?.code === 'terms_required'
 }
 
+// The step returns to the page asked for, so name the open conversation.
+function termsStepShow(threadId) {
+  if (!threadId) {
+    window.location.reload()
+    return
+  }
+  const params = new URLSearchParams(window.location.search)
+  params.set('thread', threadId)
+  window.location.assign(
+    window.location.pathname + '?' + params + window.location.hash
+  )
+}
+
 // A JSON error from our own view is shown as is.
 function uploadFailureMessage(file, response, body) {
   if (body && body.error) return body.error
@@ -915,7 +928,14 @@ document.addEventListener('alpine:init', () => {
           this.base + 'threads/' + encodeURIComponent(threadId) + '/',
           { headers: { Accept: 'application/json' } }
         )
-        if (!res.ok) throw new Error('Request failed: ' + res.status)
+        if (!res.ok) {
+          const body = await res.json().catch(() => null)
+          if (isTermsRefusal(res, body)) {
+            termsStepShow(threadId)
+            return
+          }
+          throw new Error('Request failed: ' + res.status)
+        }
         const data = await res.json()
         if (navigationId !== this.navigationId) return
         this.threadId = data.id
@@ -1069,7 +1089,7 @@ document.addEventListener('alpine:init', () => {
         if (!res.ok) {
           const body = await res.json().catch(() => null)
           if (isTermsRefusal(res, body)) {
-            window.location.reload()
+            termsStepShow(threadId)
             return
           }
           throw new Error('Request failed: ' + res.status)
@@ -1552,7 +1572,7 @@ document.addEventListener('alpine:init', () => {
             })
             const data = await res.json().catch(() => null)
             if (isTermsRefusal(res, data)) {
-              window.location.reload()
+              termsStepShow(this.threadId)
               return
             }
             if (!res.ok) {

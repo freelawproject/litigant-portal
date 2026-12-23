@@ -1264,3 +1264,43 @@ test('another 403 still shows the fallback without reloading', async () => {
   assert.equal(reloads, 0)
   assert.match(app.messages.at(-1).html, /Browse the help topics/)
 })
+
+function stepLocation() {
+  const page = { reloads: 0, urls: [] }
+  page.location = {
+    pathname: '/chat/',
+    search: '',
+    hash: '',
+    reload: () => page.reloads++,
+    assign: (url) => page.urls.push(url),
+  }
+  return page
+}
+
+test('a terms refusal in a conversation comes back to it after the step', async () => {
+  const { app, context } = makeApp(refusal('terms_required'))
+  const page = stepLocation()
+  context.window.location = page.location
+
+  await app.sendMessage('Help', 'thread-1')
+
+  assert.deepEqual(page.urls, ['/chat/?thread=thread-1'])
+  assert.equal(page.reloads, 0)
+})
+
+test('a terms refusal on opening a conversation goes to the step', async () => {
+  const id = '123e4567-e89b-12d3-a456-426614174000'
+  const { app, context } = makeApp(refusal('terms_required'))
+  const page = stepLocation()
+  context.window.location = page.location
+
+  await app.openThread(id)
+
+  assert.deepEqual(page.urls, [`/chat/?thread=${id}`])
+  assert.equal(
+    app.messages.some((item) =>
+      item.html.includes('Unable to load this conversation')
+    ),
+    false
+  )
+})
