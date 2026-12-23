@@ -170,8 +170,8 @@ class AccountAdapter(DefaultAccountAdapter):
                 del request.session[ANONYMOUS_SESSION_KEY]
         if _greeted_on_home(request, response["Location"]):
             _sign_in_notices_drop(request)
-        elif new_home_shown():
-            # Going elsewhere: the toast there is the greeting.
+        else:
+            # Going elsewhere, or to the old home: the toast is the greeting.
             request.session.pop(FIRST_SIGN_IN_KEY, None)
         return response
 
