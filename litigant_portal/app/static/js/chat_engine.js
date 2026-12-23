@@ -643,6 +643,19 @@ function isTermsRefusal(status, code) {
   return status === 403 && code === 'terms_required'
 }
 
+// The step returns to the page asked for, so name the open conversation.
+function termsStepShow(threadId) {
+  if (!threadId) {
+    window.location.reload()
+    return
+  }
+  const params = new URLSearchParams(window.location.search)
+  params.set('thread', threadId)
+  window.location.assign(
+    window.location.pathname + '?' + params + window.location.hash
+  )
+}
+
 // A JSON error from our own view is shown as is.
 function uploadFailureMessage(file, response, body) {
   if (body && body.error) return body.error
@@ -1072,6 +1085,10 @@ document.addEventListener('alpine:init', () => {
         this.scrollToBottom()
         loaded = true
       } catch (e) {
+        if (isTermsRefusal(e.status, e.code)) {
+          termsStepShow(threadId)
+          return
+        }
         if (navigationId === this.navigationId) {
           console.error('Failed to load thread:', e)
           this.messages.push(
@@ -1194,7 +1211,7 @@ document.addEventListener('alpine:init', () => {
         }
       } catch (error) {
         if (isTermsRefusal(error.status, error.code)) {
-          window.location.reload()
+          termsStepShow(stream.threadId)
           return
         }
         if (opening && threadId && !stream.turnId && error.status === 409) {
@@ -1758,7 +1775,7 @@ document.addEventListener('alpine:init', () => {
             })
             const data = await res.json().catch(() => null)
             if (isTermsRefusal(res.status, data?.code)) {
-              window.location.reload()
+              termsStepShow(this.threadId)
               return
             }
             if (!res.ok) {
