@@ -954,7 +954,8 @@ body:has(#a11y-compare:checked) .a11y-demo-pane > :last-child > * {
   }
 
   .site-frame-close,
-  .site-frame-toggle {
+  .site-frame-toggle,
+  .site-frame-shortcut {
     display: none;
   }
 }
@@ -969,7 +970,8 @@ body:has(#a11y-compare:checked) .a11y-demo-pane > :last-child > * {
     }
 
     .site-frame-close,
-    .site-frame-toggle {
+    .site-frame-toggle,
+    .site-frame-shortcut {
       display: none;
     }
   }

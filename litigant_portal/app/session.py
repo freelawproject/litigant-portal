@@ -15,6 +15,10 @@ ANONYMOUS_SESSION_KEY = "_anonymous_session_key"
 # the epoch. Written and checked by AnonymousSessionTimeoutMiddleware.
 LAST_ACTIVITY_KEY = "_last_activity"
 
+# Set by the account adapter on an account's first sign-in to the new
+# home page, popped by that page.
+FIRST_SIGN_IN_KEY = "_first_sign_in"
+
 # Where allauth keeps a half-done sign-in (the two-factor code, the
 # confirm email) and the reset or invite key.
 ACCOUNT_STEP_KEYS = ("account_login", "_password_reset_key")
@@ -90,6 +94,12 @@ def terms_agreed(request) -> bool:
 
 def terms_agree(request) -> None:
     request.session[TERMS_AGREED_KEY] = TERMS_VERSION
+
+
+def session_first_sign_in_pop(session) -> bool:
+    """Whether this is the first page after the account's first sign-in.
+    True only once."""
+    return bool(session.pop(FIRST_SIGN_IN_KEY, False))
 
 
 def not_activity(view):

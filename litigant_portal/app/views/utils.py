@@ -34,6 +34,7 @@ from litigant_portal.state.selectors import (
     flow_state,
     topic_flow_find,
     topic_flow_list,
+    topic_flow_started_ids,
     topic_list,
 )
 
@@ -70,14 +71,16 @@ def topic_flow_row_get(court, topic, role, *, graph=True):
     return flow
 
 
-def topic_flow_cards() -> list[dict]:
-    """``{title, description, topic, icon, url}`` per enabled flow with a
-    guided page: the home page's guide cards (#1068).
+def topic_flow_cards(identity=None) -> list[dict]:
+    """``{title, description, topic, icon, url, started}`` per enabled flow
+    with a guided page: the home page's guide cards (#1068).
 
     One card per flow, however many a topic has, so merging a topic's flows
     (#930) or splitting one changes the cards with no code change. A topic
-    with no court has no page yet, so its flows get no card.
+    with no court has no page yet, so its flows get no card. ``started`` is
+    False without an identity.
     """
+    started = topic_flow_started_ids(identity=identity) if identity else set()
     cards = []
     for flow in topic_flow_list():
         page = topic_flow_url_kwargs(flow)
@@ -89,6 +92,7 @@ def topic_flow_cards() -> list[dict]:
                     "topic": flow.topic.title,
                     "icon": flow.topic.icon,
                     "url": reverse("pages:topic_flow", kwargs=page),
+                    "started": flow.id in started,
                 }
             )
     return cards

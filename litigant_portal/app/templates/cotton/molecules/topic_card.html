@@ -1,10 +1,11 @@
-<c-vars icon="" title="" description="" href="#" />
+<c-vars icon="" title="" description="" label="" href="#" />
 <a href="{{ href }}" class="topic-card {{ class }}" {{ attrs }}>
   <div class="topic-card-icon">
     <c-atoms.icon name="{{ icon|default:'question-mark-circle' }}" class="w-6 h-6" />
   </div>
   <div class="topic-card-content">
     <h3 class="topic-card-title">{{ title }}</h3>
+    {% if label %}<c-atoms.badge variant="neutral" class="mt-1">{{ label }}</c-atoms.badge>{% endif %}
     {% if description %}<p class="topic-card-description">{{ description }}</p>{% endif %}
   </div>
   <c-atoms.icon name="chevron-right" class="topic-card-arrow w-5 h-5" />
