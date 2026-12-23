@@ -1,9 +1,12 @@
+import time
 from functools import wraps
 
 from allauth.account import app_settings as allauth_settings
 from django.conf import settings
 from django.utils.crypto import salted_hmac
 
+from litigant_portal.app.selectors.user import user_terms_version_find
+from litigant_portal.app.services.user import user_terms_accept
 from litigant_portal.app.terms import TERMS_VERSION
 
 # The anonymous session's key. Written by AnonymousSessionKeyMiddleware
@@ -26,6 +29,9 @@ ACCOUNT_STEP_KEYS = ("account_login", "_password_reset_key")
 # The Terms of Use version an anonymous visitor agreed to on the
 # "Before you start" step.
 TERMS_AGREED_KEY = "_terms_agreed"
+
+# When they agreed, in whole seconds since the epoch.
+TERMS_AGREED_AT_KEY = "_terms_agreed_at"
 
 
 def anonymous_session_timeout() -> int:
@@ -84,16 +90,33 @@ def session_marker(request) -> str | None:
     return digest.hexdigest()[:16]
 
 
+def terms_version_agreed(request) -> str | None:
+    """The Terms of Use version this visitor agreed to, None if never: on
+    the account for a signed-in user, read once per request, else in the
+    session."""
+    if not request.user.is_authenticated:
+        return request.session.get(TERMS_AGREED_KEY)
+    if not hasattr(request, "_terms_version_cache"):
+        request._terms_version_cache = user_terms_version_find(
+            user=request.user
+        )
+    return request._terms_version_cache
+
+
 def terms_agreed(request) -> bool:
-    """Whether this visitor agreed to the current Terms of Use. A
-    signed-in user agreed at sign-up."""
-    if request.user.is_authenticated:
-        return True
-    return request.session.get(TERMS_AGREED_KEY) == TERMS_VERSION
+    """Whether this visitor agreed to the current Terms of Use."""
+    return terms_version_agreed(request) == TERMS_VERSION
 
 
 def terms_agree(request) -> None:
-    request.session[TERMS_AGREED_KEY] = TERMS_VERSION
+    """Store an agreement to the current Terms of Use: on the account for
+    a signed-in user, else in the session."""
+    if request.user.is_authenticated:
+        user_terms_accept(user=request.user, version=TERMS_VERSION)
+        vars(request).pop("_terms_version_cache", None)
+    else:
+        request.session[TERMS_AGREED_KEY] = TERMS_VERSION
+        request.session[TERMS_AGREED_AT_KEY] = int(time.time())
 
 
 def session_first_sign_in_pop(session) -> bool:

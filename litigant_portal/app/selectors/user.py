@@ -3,13 +3,14 @@ from allauth.mfa.models import Authenticator
 from django.contrib.auth.models import Group, User
 from django.db.models import Exists, OuterRef, Q, QuerySet
 
-from litigant_portal.app.models import ChatMessage, UserIdentity
+from litigant_portal.app.models import ChatMessage, UserIdentity, UserProfile
 from litigant_portal.app.models.chat_engine import USER_CHAT_THREAD_TYPE
 from litigant_portal.app.permissions import (
     COURT_ADMINS_GROUP,
     FLP_STAFF_GROUP,
     Tier,
 )
+from litigant_portal.app.terms import TERMS_VERSION
 
 
 def _member_of(name: str) -> Exists:
@@ -102,6 +103,21 @@ def user_assignable_roles(*, viewer: User) -> list[Tier]:
     below their own. Superuser is never one; that's infra's to grant."""
     tier = user_tier(user=viewer)
     return [t for t in reversed(Tier) if t < tier and t < Tier.SUPERUSER]
+
+
+def user_terms_version_find(*, user: User) -> str | None:
+    """The Terms of Use version the user last agreed to, None if never."""
+    version = (
+        UserProfile.objects.filter(user=user)
+        .values_list("terms_version", flat=True)
+        .first()
+    )
+    return version or None
+
+
+def user_terms_agreed(*, user: User) -> bool:
+    """Whether the user agreed to the current Terms of Use."""
+    return user_terms_version_find(user=user) == TERMS_VERSION
 
 
 def user_identity_anonymous_find(*, session_key: str) -> UserIdentity | None:

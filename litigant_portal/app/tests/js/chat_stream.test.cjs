@@ -1224,3 +1224,107 @@ test('suggested prompts stay hidden while a thread loads', async () => {
   await opening
   assert.equal(app.showPrompts, true)
 })
+
+function refusal(code) {
+  return async () => ({
+    ok: false,
+    status: 403,
+    json: async () => ({
+      error: 'Agree to the Terms of Use to continue.',
+      code,
+    }),
+  })
+}
+
+test('a terms refusal reloads the page instead of showing an error', async () => {
+  const { app, context } = makeApp(refusal('terms_required'))
+  let reloads = 0
+  context.window.location = { reload: () => reloads++ }
+  const reports = []
+  context.window.lpLogger = (options) => reports.push(options)
+
+  await app.sendMessage('Help', null)
+
+  assert.equal(reloads, 1)
+  assert.equal(
+    app.messages.some((item) => item.html.includes('Browse the help topics')),
+    false
+  )
+  assert.equal(reports.length, 0)
+  assert.equal(app.streaming, false)
+})
+
+test('another 403 still shows the fallback without reloading', async () => {
+  const { app, context } = makeApp(refusal('forbidden'))
+  let reloads = 0
+  context.window.location = { reload: () => reloads++ }
+
+  await app.sendMessage('Help', null)
+
+  assert.equal(reloads, 0)
+  assert.match(app.messages.at(-1).html, /Browse the help topics/)
+})
+
+function stepLocation() {
+  const page = { reloads: 0, urls: [] }
+  page.location = {
+    pathname: '/chat/',
+    search: '',
+    hash: '',
+    reload: () => page.reloads++,
+    assign: (url) => page.urls.push(url),
+  }
+  return page
+}
+
+test('a terms refusal in a conversation comes back to it after the step', async () => {
+  const { app, context } = makeApp(refusal('terms_required'))
+  const page = stepLocation()
+  context.window.location = page.location
+
+  await app.sendMessage('Help', 'thread-1')
+
+  assert.deepEqual(page.urls, ['/chat/?thread=thread-1'])
+  assert.equal(page.reloads, 0)
+})
+
+test('a terms refusal on opening a conversation goes to the step', async () => {
+  const id = '123e4567-e89b-12d3-a456-426614174000'
+  const { app, context } = makeApp(refusal('terms_required'))
+  const page = stepLocation()
+  context.window.location = page.location
+
+  await app.openThread(id)
+
+  assert.deepEqual(page.urls, [`/chat/?thread=${id}`])
+  assert.equal(
+    app.messages.some((item) =>
+      item.html.includes('Unable to load this conversation')
+    ),
+    false
+  )
+})
+
+test('a late terms refusal from a conversation left behind is ignored', async () => {
+  const first = '123e4567-e89b-12d3-a456-426614174000'
+  const second = '123e4567-e89b-12d3-a456-426614174001'
+  const refused = refusal('terms_required')
+  const held = []
+  const { app, context } = makeApp(
+    (url) =>
+      new Promise((resolve) => {
+        held.push({ url, release: async () => resolve(await refused()) })
+      })
+  )
+  const page = stepLocation()
+  context.window.location = page.location
+
+  const openingFirst = app.openThread(first)
+  const openingSecond = app.openThread(second)
+  await held.find((h) => h.url.includes(first)).release()
+  await openingFirst
+  await held.find((h) => h.url.includes(second)).release()
+  await openingSecond
+
+  assert.deepEqual(page.urls, [`/chat/?thread=${second}`])
+})
