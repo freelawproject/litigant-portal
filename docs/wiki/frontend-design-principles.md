@@ -74,8 +74,8 @@ Enough to settle the recurring questions without a meeting.
 
 **The test: if the JS is emitting HTML tags or Tailwind class strings, it is rendering.** State lives in JS. Markup and classes come from templates. That catches the two real cases we have — the `<pre>` and `<blockquote>` strings inside `renderMarkdown`, and the `DROPZONE_IDLE` / `DROPZONE_ACTIVE` class pair that hands the template a Tailwind string through a bound property (#784, which carries two CSP-safe candidate patterns).
 
-**The named exception: streamed assistant content.** Text arriving token by token over SSE has no natural server round-trip, so it is assembled client-side. The condition on the exception is that escaping stays centralized in one place, which `escapeHtml()` already is. Naming it as an exception is the point; pretending the rule has no exceptions is how the rule gets ignored everywhere else.
+**The named exception: streamed assistant content.** Text arriving token by token over a WebSocket has no natural server round-trip, so it is assembled client-side. The condition on the exception is that escaping stays centralized in one place, which `escapeHtml()` already is. Naming it as an exception is the point; pretending the rule has no exceptions is how the rule gets ignored everywhere else.
 
-**The counter-example, which proves the boundary is reachable:** tool call and result cards travel the same SSE stream under the same constraints, and Django renders them server-side before shipping the HTML. Same stream, markup stayed in templates. Point at that, not at an abstraction.
+**The counter-example, which proves the boundary is reachable:** tool call and result cards travel the same chat stream under the same constraints, and Django renders them server-side before shipping the HTML. Same stream, markup stayed in templates. Point at that, not at an abstraction.
 
 Worth naming why the slope is slippery rather than treating each instance as carelessness. Once a JS component owns the state, emitting a string is three lines and threading the data back into a template is a plumbing exercise. A rule that only says "don't" loses to that every time.

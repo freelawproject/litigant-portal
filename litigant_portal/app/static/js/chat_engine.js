@@ -319,22 +319,126 @@ function makeErrorMessage(event) {
   return message
 }
 
-const INITIAL_RESPONSE_TIMEOUT_MS = 30000
+const CHAT_REQUEST_TIMEOUT_MS = 30000
 const STREAM_STALL_TIMEOUT_MS = 60000
 
-function clearStreamTimers(stream) {
-  clearTimeout(stream.initialResponseTimer)
-  clearTimeout(stream.stallTimer)
-  stream.initialResponseTimer = null
-  stream.stallTimer = null
+async function chatRequest(url, body) {
+  const response = await fetch(url, {
+    method: body ? 'POST' : 'GET',
+    headers: { Accept: 'application/json' },
+    body,
+    cache: 'no-store',
+    signal: window.AbortSignal?.timeout?.(CHAT_REQUEST_TIMEOUT_MS),
+  })
+  if (!response.ok) {
+    const error = new Error('Chat request failed')
+    error.status = response.status
+    throw error
+  }
+  return response.json()
 }
 
-function resetStallTimer(app, stream) {
-  clearTimeout(stream.stallTimer)
-  stream.stallTimer = setTimeout(
-    () => app.failStream(stream),
-    STREAM_STALL_TIMEOUT_MS
-  )
+async function submitTurn(base, body, sessionReady) {
+  body.append('submission_id', crypto.randomUUID())
+  try {
+    return await chatRequest(base + 'turns/', body)
+  } catch (error) {
+    // A lost response can leave a committed turn. Reuse its submission ID.
+    // A first anonymous request may also have lost its session cookie.
+    if (error.status || !sessionReady) throw error
+    return chatRequest(base + 'turns/', body)
+  }
+}
+
+function isOutstanding(status) {
+  return ['queued', 'running', 'stopping'].includes(status)
+}
+
+// A Stop request shouldn't have to wait for the next status check.
+function waitForCheck(stream, delay) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(wake, delay)
+    function wake() {
+      clearTimeout(timer)
+      stream.wake = null
+      resolve()
+    }
+    stream.wake = wake
+  })
+}
+
+async function waitForTurn(base, stream, csrfToken) {
+  const url = base + 'turns/' + stream.turnId + '/'
+  let delay = 1000
+  let stopSent = false
+  while (true) {
+    if (!navigator.onLine) {
+      await new Promise((resolve) =>
+        window.addEventListener('online', resolve, { once: true })
+      )
+    }
+    let turn
+    try {
+      if (stream.stopping && !stopSent) {
+        const body = new FormData()
+        body.append('csrfmiddlewaretoken', csrfToken)
+        turn = await chatRequest(url + 'stop/', body)
+        stopSent = true
+        delay = 1000
+      } else {
+        turn = await chatRequest(url)
+      }
+    } catch (error) {
+      if (navigator.onLine) throw error
+      continue
+    }
+    if (!isOutstanding(turn.status)) return turn.status
+    if (turn.status === 'stopping') {
+      stream.stopping = true
+      stopSent = true
+    }
+    if (stream.stopping && !stopSent) continue
+    await waitForCheck(stream, delay)
+    delay = Math.min(5000, delay * 2)
+  }
+}
+
+// Only the submitting page attaches. A closed or silent socket hands off
+// to the status endpoint, since the worker can still finish without us.
+function connectTurn(stream, onEvent) {
+  const url = new URL('/ws/chat/' + stream.turnId, window.location.href)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  return new Promise((resolve) => {
+    let socket
+    try {
+      socket = new WebSocket(url)
+    } catch {
+      resolve()
+      return
+    }
+    stream.socket = socket
+    let timer = setTimeout(detach, STREAM_STALL_TIMEOUT_MS)
+    function detach() {
+      clearTimeout(timer)
+      socket.onclose = socket.onmessage = null
+      stream.socket = null
+      socket.close()
+      resolve()
+    }
+    socket.onclose = detach
+    socket.onmessage = ({ data }) => {
+      try {
+        onEvent(JSON.parse(data))
+      } catch (error) {
+        window.lpLogger?.({ type: error, msg: 'Chat event failed' })
+        detach()
+        return
+      }
+      if (stream.terminal) return detach()
+      clearTimeout(timer)
+      timer = setTimeout(detach, STREAM_STALL_TIMEOUT_MS)
+    }
+  })
 }
 
 // Chip data for an attachment shown on a sent user message.
@@ -609,10 +713,6 @@ function decorateUpload(upload, selected) {
 }
 
 document.addEventListener('alpine:init', () => {
-  // A single component managing every part of the chat: the history sidebar
-  // and the center conversation (messages, input, streaming). The stream URL
-  // is agent-specific, so the template passes it in via data-stream-url
-  // (the CSP build can't evaluate x-data arguments).
   Alpine.data('chatApp', () => ({
     // Mount point of the agent's API (e.g. "/api/agents/assistant/") — the
     // component itself is agent-agnostic.
@@ -623,6 +723,8 @@ document.addEventListener('alpine:init', () => {
     briefcaseFetches: 0,
     // History sidebar
     threads: [],
+    sessionReady: false,
+    pageUrl: '',
     showEmpty: false,
     // Conversation
     messages: [],
@@ -678,12 +780,16 @@ document.addEventListener('alpine:init', () => {
     attachLabel: 'Attach',
     attachDisabled: true,
 
-    init() {
+    async init() {
       this.base = this.$root.dataset.agentBase
       this.reviewWarningText = this.$root.dataset.reviewWarning
       this.briefcaseUrl = this.$root.dataset.briefcaseUrl
       setCitationChips(this.$root.dataset.citationChips === 'true')
-      this.loadThreads()
+      // On the first visit the sidebar establishes the anonymous session.
+      // Starting a turn in parallel could give the socket a different owner.
+      this.loadingThread = true
+      await this.loadThreads()
+      this.loadingThread = false
       this.openInitialConversation()
     },
 
@@ -696,25 +802,36 @@ document.addEventListener('alpine:init', () => {
       params.delete('thread')
       params.delete('q')
       const query = params.toString()
-      const url =
+      this.pageUrl =
         window.location.pathname +
         (query ? '?' + query : '') +
         window.location.hash
-      window.history.replaceState(null, '', url)
+      const saved = window.history.state
+      window.history.replaceState(saved, '', this.pageUrl)
       if (message) this.sendMessage(message, null)
       else if (threadId) {
         if (UUID_RE.test(threadId)) this.openThread(threadId)
+      } else if (UUID_RE.test(saved?.chatThread)) {
+        this.openThread(saved.chatThread, saved)
       } else this.newChat()
+    },
+
+    // Reload resumes the selected conversation without putting private
+    // messages or a persistent conversation link in the address bar.
+    rememberThread(turnId = null) {
+      window.history?.replaceState(
+        { chatThread: this.threadId, chatTurn: turnId },
+        '',
+        this.pageUrl
+      )
     },
 
     // --- History ---
 
     async loadThreads() {
       try {
-        const res = await fetch(this.base + 'threads/', {
-          headers: { Accept: 'application/json' },
-        })
-        const data = await res.json()
+        const data = await chatRequest(this.base + 'threads/')
+        this.sessionReady = true
         this.threads = (data.threads || []).map((thread) => ({
           ...thread,
           title: thread.description || NEW_CHAT_TITLE,
@@ -776,6 +893,7 @@ document.addEventListener('alpine:init', () => {
       this.pendingOpening = null
       this.closeDrawers()
       this.threadId = null
+      if (window.history?.state?.chatThread) this.rememberThread()
       this.threadTitle = ''
       // A fresh array detaches the view from any in-flight stream, which
       // keeps writing into its own buffer.
@@ -791,8 +909,11 @@ document.addEventListener('alpine:init', () => {
       this.queueOpening()
     },
 
-    queueOpening() {
+    // Opening an active conversation follows its existing turn. Only an
+    // idle conversation needs a new greeting.
+    queueOpening(turn = null) {
       this.pendingOpening = {
+        turn,
         navigationId: this.navigationId,
         threadId: this.threadId,
       }
@@ -801,10 +922,17 @@ document.addEventListener('alpine:init', () => {
 
     startPendingOpening() {
       if (this.streaming || this.loadingThread) return
-      const opening = this.pendingOpening
+      const visit = this.pendingOpening
       this.pendingOpening = null
-      if (opening && opening.navigationId === this.navigationId) {
-        this.sendMessage('', opening.threadId, 'open')
+      if (visit && visit.navigationId === this.navigationId) {
+        if (visit.turn) {
+          const stream = this.beginStream(visit.threadId)
+          this.followConversation(stream, visit.turn).finally(() =>
+            this.finishStream(stream)
+          )
+        } else {
+          this.sendMessage('', visit.threadId, 'open')
+        }
       }
     },
 
@@ -867,7 +995,7 @@ document.addEventListener('alpine:init', () => {
 
     // Load a thread's messages into the center conversation. If a stream
     // is running for that thread, re-attach to its live buffer instead.
-    async openThread(threadId) {
+    async openThread(threadId, saved = null) {
       if (
         this.loadingThreadId === threadId ||
         (!this.loadingThread && this.threadId === threadId)
@@ -891,6 +1019,8 @@ document.addEventListener('alpine:init', () => {
         this.refreshBriefcase()
         this.threadTitle = (row && row.title) || NEW_CHAT_TITLE
         this.messages = live.messages
+        this.setState(live.state)
+        this.rememberThread(live.turnId)
         this.conversationEmpty = false
         this.updateQuestion()
         this.clearInput()
@@ -905,15 +1035,22 @@ document.addEventListener('alpine:init', () => {
       this.clearInput()
       this.clearAttachments()
       let loaded = false
+      let turn
       try {
-        const res = await fetch(
-          this.base + 'threads/' + encodeURIComponent(threadId) + '/',
-          { headers: { Accept: 'application/json' } }
+        const data = await chatRequest(
+          this.base + 'threads/' + encodeURIComponent(threadId) + '/'
         )
-        if (!res.ok) throw new Error('Request failed: ' + res.status)
-        const data = await res.json()
         if (navigationId !== this.navigationId) return
+        turn = data.outstanding_turns?.[0]
+        if (UUID_RE.test(saved?.chatTurn)) {
+          // The worker may have finished between reload and this request.
+          turn =
+            data.outstanding_turns?.find((t) => t.turn_id === saved.chatTurn) ||
+            (await chatRequest(this.base + 'turns/' + saved.chatTurn + '/'))
+          if (navigationId !== this.navigationId) return
+        }
         this.threadId = data.id
+        this.rememberThread(turn?.turn_id)
         this.refreshBriefcase()
         this.threadTitle = data.description || NEW_CHAT_TITLE
         this.messages = placeCardsAfterReply((data.items || []).map(buildItem))
@@ -939,7 +1076,7 @@ document.addEventListener('alpine:init', () => {
         if (navigationId === this.navigationId) {
           this.loadingThread = false
           this.loadingThreadId = null
-          if (loaded) this.queueOpening()
+          if (loaded && (turn || !saved)) this.queueOpening(turn)
           this.refreshSendState()
         }
       }
@@ -953,13 +1090,15 @@ document.addEventListener('alpine:init', () => {
       this.refreshSendState()
     },
 
+    get composerDisabled() {
+      return this.streaming || this.loadingThread
+    },
+
     // The send button is disabled while streaming, while a thread is
     // loading, or when there is nothing to send: no text and no chips.
     refreshSendState() {
       this.sendDisabled =
-        this.streaming ||
-        this.loadingThread ||
-        (!this.input.trim() && !this.hasAttachments)
+        this.composerDisabled || (!this.input.trim() && !this.hasAttachments)
     },
 
     handleKeydown(e) {
@@ -1001,51 +1140,22 @@ document.addEventListener('alpine:init', () => {
     send() {
       const message = this.input.trim()
       if (!message && !this.hasAttachments) return false
-      if (this.streaming || this.loadingThread) return false
+      if (this.composerDisabled) return false
       this.clearInput()
       this.sendMessage(message, this.threadId)
       return true
     },
 
-    // Send a message (optionally continuing a thread) and stream the reply
-    // into the stream's own buffer — the view shows it only while attached.
     async sendMessage(message, threadId, intent = 'message') {
-      if (this.streaming || this.loadingThread) return
+      if (this.composerDisabled) return
       const opening = intent === 'open'
-      // Attachments ride on this message; the composer chips clear.
       const attachments = opening ? [] : this.attachments
-      if (!opening) this.clearAttachments()
-
-      const stream = {
-        threadId: threadId || null,
-        messages: this.messages,
-        // Index of the assistant text part receiving content, if any.
-        openIndex: null,
-        hadAssistantText: false,
-        failureRendered: false,
-        terminal: false,
-        receivedFirstStreamEvent: false,
-        inFlightToolIds: [],
-        judging: false,
-        controller: new AbortController(),
+      if (!opening) {
+        this.clearAttachments()
+        this.messages.push(makeMessage('user', message, attachments))
       }
-      this.activeStream = stream
-      if (!opening)
-        stream.messages.push(makeMessage('user', message, attachments))
-      this.conversationEmpty = false
-      this.updateQuestion()
-      this.streaming = true
-      this.setThreadStatus(stream.threadId, 'streaming')
-      this.refreshSendState()
-      this.updateThinking()
+      const stream = this.beginStream(threadId)
       this.scrollToBottom()
-      stream.initialResponseTimer = setTimeout(
-        () => this.failStream(stream),
-        INITIAL_RESPONSE_TIMEOUT_MS
-      )
-      resetStallTimer(this, stream)
-
-      let reader
       try {
         const body = new FormData()
         body.append('intent', intent)
@@ -1056,89 +1166,224 @@ document.addEventListener('alpine:init', () => {
         if (threadId) body.append('thread_id', threadId)
         attachments.forEach((a) => body.append('attachment_ids', a.id))
 
-        const res = await fetch(this.base + 'stream/', {
-          method: 'POST',
-          body,
-          signal: stream.controller.signal,
-        })
-        if (!res.ok) throw new Error('Request failed: ' + res.status)
-
-        reader = res.body.getReader()
-        const decoder = new TextDecoder()
-        let buffer = ''
-
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) {
-            if (!stream.terminal) this.failStream(stream)
-            break
-          }
-
-          buffer += decoder.decode(value, { stream: true })
-          const lines = buffer.split('\n')
-          buffer = lines.pop() || ''
-
-          for (const line of lines) {
-            if (!line.startsWith('data: ')) continue
-            const payload = line.slice(6).trim()
-            if (!payload) continue
-            try {
-              this.handleEvent(stream, JSON.parse(payload))
-            } catch (e) {
-              // Ignore parse errors for partial chunks.
-            }
-            if (stream.terminal) break
-          }
-          if (stream.terminal) {
-            break
-          }
+        const turn = await submitTurn(this.base, body, this.sessionReady)
+        if (turn.client_timezone_invalid === true) {
+          window.lpLogger?.({
+            type: 'warning',
+            msg: 'Client timezone unavailable; using UTC',
+          })
         }
-      } catch (e) {
-        if (!stream.failureRendered && !stream.terminal) {
-          window.lpLogger?.({ type: e, msg: 'Chat stream failed' })
-          this.failStream(stream)
+        this.acceptTurn(stream, turn)
+        if (!stream.stopping && ['queued', 'running'].includes(turn.status)) {
+          await connectTurn(stream, (event) => this.handleEvent(stream, event))
+        }
+        if (!stream.failureRendered) {
+          // Another tab may have submitted a follow-up while we streamed.
+          // After done, load history directly. Otherwise check this turn first.
+          await this.followConversation(stream, stream.terminal ? null : turn)
+        }
+      } catch (error) {
+        if (opening && threadId && !stream.turnId && error.status === 409) {
+          // Another tab just submitted. Follow that turn without greeting again.
+          await this.followConversation(stream)
+        } else {
+          this.reportFailure(stream, error, intent)
         }
       } finally {
-        clearStreamTimers(stream)
-        if (reader) {
-          try {
-            await reader.cancel()
-          } catch {
-            // Cleanup failures do not replace the stream outcome.
-          } finally {
-            try {
-              reader.releaseLock()
-            } catch {
-              // Cleanup failures do not replace the stream outcome.
-            }
-          }
-        }
-        this.streaming = false
-        // Viewed streams end quietly; backgrounded ones flag their row
-        // green until the user opens the thread.
-        this.setThreadStatus(
-          stream.threadId,
-          this.attached(stream) ? null : 'unseen'
-        )
-        this.activeStream = null
-        this.startPendingOpening()
-        this.updateThinking()
-        this.refreshSendState()
-        this.loadThreads()
-        // Wait for Alpine to re-enable the input without taking focus elsewhere.
-        this.$nextTick(() => {
-          if (
-            this.attached(stream) &&
-            !this.streaming &&
-            !this.attachOpen &&
-            !this.confirmingDelete &&
-            document.hasFocus() &&
-            document.activeElement === document.body
-          ) {
-            this.$refs.input?.focus({ preventScroll: true })
-          }
-        })
+        this.finishStream(stream)
       }
+    },
+
+    beginStream(threadId) {
+      this.activeStream = {
+        threadId,
+        turnId: null,
+        messages: this.messages,
+        state: this.stateData,
+        openIndex: null,
+        hadAssistantText: false,
+        failureRendered: false,
+        terminal: false,
+        judging: false,
+        stopping: false,
+        waiting: false,
+        socket: null,
+      }
+      this.conversationEmpty = false
+      this.updateQuestion()
+      this.streaming = true
+      this.setThreadStatus(threadId, 'streaming')
+      this.refreshSendState()
+      this.updateThinking()
+      return this.activeStream
+    },
+
+    acceptTurn(stream, turn) {
+      if (
+        !UUID_RE.test(turn.turn_id) ||
+        !UUID_RE.test(turn.thread_id) ||
+        (stream.threadId && stream.threadId !== turn.thread_id)
+      ) {
+        throw new Error('Invalid chat turn')
+      }
+      stream.turnId = turn.turn_id
+      stream.threadId = turn.thread_id
+      this.setThreadStatus(stream.threadId, 'streaming')
+      if (this.attached(stream)) {
+        this.threadId = turn.thread_id
+        this.rememberThread(stream.turnId)
+        if (!this.threadTitle) this.threadTitle = NEW_CHAT_TITLE
+        this.markActive()
+      }
+      if (
+        turn.intent === 'message' &&
+        !this.threads.some((t) => t.id === turn.thread_id)
+      )
+        this.loadThreads()
+    },
+
+    get showStop() {
+      return (
+        !!this.activeStream &&
+        this.attached(this.activeStream) &&
+        !this.activeStream.terminal
+      )
+    },
+
+    get showSend() {
+      return !this.showStop
+    },
+
+    get stopping() {
+      return !!this.activeStream?.stopping
+    },
+
+    get waitingForReply() {
+      return this.showStop && this.activeStream.waiting && !this.stopping
+    },
+
+    get stoppingReply() {
+      return this.showStop && this.stopping
+    },
+
+    stop() {
+      const stream = this.activeStream
+      if (!this.showStop || stream.stopping) return
+      stream.stopping = true
+      if (stream.socket?.readyState === WebSocket.OPEN) {
+        stream.socket.send('stop')
+      } else {
+        // If submission or connection is pending, waitForTurn will POST Stop
+        // as soon as we know which turn to cancel.
+        stream.socket?.close()
+        stream.wake?.()
+      }
+    },
+
+    async reloadSaved(stream) {
+      const data = await chatRequest(
+        this.base + 'threads/' + stream.threadId + '/'
+      )
+      const saved = placeCardsAfterReply(data.items.map(buildItem))
+      stream.messages.splice(0, stream.messages.length, ...saved)
+      stream.hadAssistantText = false
+      stream.state = data.state
+      if (this.attached(stream)) {
+        this.updateQuestion()
+        this.threadTitle = data.description || NEW_CHAT_TITLE
+        this.setState(data.state)
+        this.scrollToBottom()
+      }
+      this.refreshBriefcase()
+      return data.outstanding_turns || []
+    },
+
+    // A reload, a missed socket or a queued follow-up can all leave the
+    // browser behind the database. Read completed turns in submission order.
+    async followConversation(stream, turn) {
+      try {
+        if (!turn) [turn] = await this.reloadSaved(stream)
+        while (turn) {
+          if (turn.turn_id !== stream.turnId) {
+            if (!this.attached(stream)) return
+            if (stream.turnId) stream.stopping = false
+            stream.terminal = false
+            this.acceptTurn(stream, turn)
+          }
+          let status = turn.status
+          if (isOutstanding(status)) {
+            stream.waiting = true
+            stream.judging = false
+            this.updateThinking()
+            status = await waitForTurn(this.base, stream, this.csrfToken())
+          }
+          // A retry can return a completed turn before we open a socket.
+          const [next] = await this.reloadSaved(stream)
+          if (status === 'failed' || status === 'interrupted') {
+            this.failStream(stream)
+            return
+          }
+          turn = next
+        }
+      } catch (error) {
+        if (!stream.terminal) return this.reportFailure(stream, error)
+        window.lpLogger?.({ type: error, msg: 'Chat history refresh failed' })
+        this.appendAssistant(
+          stream,
+          'We couldn’t refresh this conversation. Reload this page to see the latest messages.'
+        )
+        if (this.attached(stream)) this.scrollToBottom()
+      }
+    },
+
+    reportFailure(stream, error, intent) {
+      window.lpLogger?.({ type: error, msg: 'Chat stream failed' })
+      if (stream.turnId) {
+        stream.unknown = true
+        this.failStream(stream, {
+          message:
+            'We couldn’t check the reply. Reload this page to see if it finished.',
+        })
+      } else if (error.status === 403 || error.status === 409) {
+        // A rejected retry can follow a successful first submission.
+        this.failStream(stream, {
+          message:
+            intent === 'message'
+              ? 'We couldn’t confirm whether your message was sent. Reload this page and check your chats before sending it again.'
+              : 'We couldn’t open this chat. Reload this page and try again.',
+        })
+      } else {
+        this.failStream(stream)
+      }
+    },
+
+    finishStream(stream) {
+      this.streaming = false
+      this.setThreadStatus(
+        stream.threadId,
+        this.attached(stream) ? null : 'unseen'
+      )
+      if (this.attached(stream)) {
+        if (!stream.unknown) this.rememberThread()
+        this.conversationEmpty = !this.messages.length
+      }
+      this.activeStream = null
+      this.startPendingOpening()
+      this.updateThinking()
+      this.refreshSendState()
+      this.loadThreads()
+      this.$nextTick(() => {
+        if (
+          this.attached(stream) &&
+          !this.streaming &&
+          !this.attachOpen &&
+          !this.confirmingDelete &&
+          document.hasFocus() &&
+          document.activeElement === document.body
+        ) {
+          this.$refs.input?.focus({ preventScroll: true })
+        }
+      })
     },
 
     // Swap in the server-rendered briefcase when a tool saved or corrected
@@ -1180,10 +1425,6 @@ document.addEventListener('alpine:init', () => {
       ) {
         return
       }
-      this.markFirstStreamEvent(stream)
-      if (stream.inFlightToolIds.length === 0) {
-        resetStallTimer(this, stream)
-      }
       if (event.type === 'heartbeat') {
         if (stream.judging) {
           stream.judging = false
@@ -1191,24 +1432,7 @@ document.addEventListener('alpine:init', () => {
         }
         return
       }
-      if (event.type === 'thread') {
-        if (event.client_timezone_invalid === true) {
-          window.lpLogger?.({
-            type: 'warning',
-            msg: 'Client timezone unavailable; using UTC',
-          })
-        }
-        stream.threadId = event.thread_id
-        this.setThreadStatus(stream.threadId, 'streaming')
-        if (this.attached(stream)) {
-          this.threadId = event.thread_id
-          // Placeholder until the generated description arrives.
-          if (!this.threadTitle) this.threadTitle = NEW_CHAT_TITLE
-          this.markActive()
-        }
-        // Surface the new thread's row (and its dot) right away.
-        this.loadThreads()
-      } else if (event.type === 'judging') {
+      if (event.type === 'judging') {
         stream.judging = true
       } else if (event.type === 'content_delta') {
         stream.judging = false
@@ -1222,22 +1446,12 @@ document.addEventListener('alpine:init', () => {
           ? stream.messages.length
           : replyInsertIndex(stream.messages)
         stream.messages.splice(index, 0, tool)
-        if (!stream.inFlightToolIds.includes(event.id)) {
-          stream.inFlightToolIds.push(event.id)
-        }
-        clearTimeout(stream.stallTimer)
-        stream.stallTimer = null
       } else if (event.type === 'tool_response') {
         this.applyToolResponse(stream, event)
-        stream.inFlightToolIds = stream.inFlightToolIds.filter(
-          (id) => id !== event.id
-        )
-        if (stream.inFlightToolIds.length === 0 && !stream.terminal) {
-          resetStallTimer(this, stream)
-        }
       } else if (event.type === 'description') {
         if (this.attached(stream)) this.threadTitle = event.description
       } else if (event.type === 'state') {
+        stream.state = event.state
         if (this.attached(stream)) this.setState(event.state)
       } else if (event.type === 'briefcase_changed') {
         // Facts are shared, but applicability follows the thread being viewed.
@@ -1247,7 +1461,6 @@ document.addEventListener('alpine:init', () => {
       } else if (event.type === 'done') {
         stream.judging = false
         stream.terminal = true
-        clearStreamTimers(stream)
       }
       if (this.attached(stream)) {
         this.updateThinking()
@@ -1255,20 +1468,11 @@ document.addEventListener('alpine:init', () => {
       }
     },
 
-    markFirstStreamEvent(stream) {
-      if (stream.receivedFirstStreamEvent) return
-      stream.receivedFirstStreamEvent = true
-      clearTimeout(stream.initialResponseTimer)
-      stream.initialResponseTimer = null
-    },
-
     failStream(stream, event = {}) {
-      if (stream.failureRendered || stream.terminal) return
+      if (stream.failureRendered) return
       stream.judging = false
       stream.failureRendered = true
       stream.terminal = true
-      clearStreamTimers(stream)
-      stream.controller.abort()
       stream.messages.forEach((message, index) => {
         if (message.isTool && message.status === 'calling') {
           stream.messages[index] = computeToolFlags({

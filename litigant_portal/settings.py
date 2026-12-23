@@ -148,9 +148,12 @@ INSTALLED_APPS = [
     "django_cotton",
     "django_linear_migrations",
     "heroicons",
+    "procrastinate.contrib.django",
     # Local apps
     "litigant_portal.app",
 ]
+
+PROCRASTINATE_IMPORT_PATHS = ["litigant_portal.workers.tasks"]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

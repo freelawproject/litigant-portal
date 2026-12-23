@@ -451,19 +451,13 @@ def test_current_adapter_preserves_stream_error_and_export(field, system):
     case = read_cases(Config())[0].model_copy(update={"history": []})
     export = {"messages": []}
     error = {"type": "error", field: "Continue with the guided flow."}
-    response = MagicMock()
-    response.__iter__.return_value = iter(
-        "data: " + json.dumps(event) + "\n\n"
-        for event in (
-            {"type": "thread", "thread_id": "test"},
-            error,
-            {"type": "done"},
-        )
+    response = iter(
+        [{"type": "thread", "thread_id": "test"}, error, {"type": "done"}]
     )
     events = []
     with (
         patch(
-            "litigant_portal.app.services.chat_engine.chat_stream",
+            "litigant_portal.app.services.chat.run",
             return_value=response,
         ),
         patch("litigant_portal.app.models.ChatThread.objects.get"),
@@ -474,7 +468,6 @@ def test_current_adapter_preserves_stream_error_and_export(field, system):
         pytest.raises(RuntimeError, match="Continue with the guided flow"),
     ):
         systems.invoke(system, case, "synthetic", Mock(), events.append)
-    response.close.assert_called_once()
     assert error in events
     assert events[-1] == {"type": "thread_export", "data": export}
 
@@ -972,21 +965,15 @@ def test_current_adapter_uploads_attachments_on_the_final_turn(tmp_path):
     responses = []
 
     def stream(**kwargs):
-        response = MagicMock()
-        response.__iter__.return_value = iter(
-            "data: " + json.dumps(event) + "\n\n"
-            for event in (
-                {"type": "thread", "thread_id": "test"},
-                {"type": "done"},
-            )
-        )
         responses.append(kwargs)
-        return response
+        return iter(
+            [{"type": "thread", "thread_id": "test"}, {"type": "done"}]
+        )
 
     export = {"messages": [{"meta": False, "data": {"role": "assistant"}}]}
     with (
         patch(
-            "litigant_portal.app.services.chat_engine.chat_stream",
+            "litigant_portal.app.services.chat.run",
             side_effect=stream,
         ),
         patch("litigant_portal.app.models.ChatThread.objects.get"),

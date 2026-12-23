@@ -12,8 +12,8 @@ from django.test import TestCase
 
 from litigant_portal.agents.base import Agent, Tool, ToolOutput
 from litigant_portal.app.models import ChatMessage, ChatThread, UserIdentity
+from litigant_portal.app.services import chat
 from litigant_portal.app.services import chat_engine as engine
-from litigant_portal.app.services.chat_engine import chat_stream
 
 pytestmark = pytest.mark.usefixtures("resolved_bedrock_model")
 
@@ -80,7 +80,7 @@ class UnknownCitationTests(TestCase):
             ),
             patch.object(engine.litellm, "token_counter", return_value=0),
         ):
-            response = chat_stream(
+            response = chat.run(
                 identity=self.identity,
                 message="Help me.",
                 agent_class=CitingAgent,
@@ -88,7 +88,7 @@ class UnknownCitationTests(TestCase):
                 model=MODEL,
                 thread_id=str(self.thread.id),
             )
-            list(response.streaming_content)
+            list(response)
 
     def _final_assistant(self):
         return [
@@ -100,7 +100,9 @@ class UnknownCitationTests(TestCase):
         ][-1]
 
     def test_an_id_the_thread_never_saw_is_stored_and_logged(self):
-        with self.assertLogs(engine.logger, level="WARNING") as logs:
+        with self.assertLogs(
+            "litigant_portal.lp_logger", level="WARNING"
+        ) as logs:
             self._stream(
                 [iter([_chunk(content="Fee is $160 [source:court/ghost].")])]
             )
@@ -108,8 +110,9 @@ class UnknownCitationTests(TestCase):
             self._final_assistant().data["unknown_citations"], ["court/ghost"]
         )
         (line,) = logs.output
-        self.assertIn("['court/ghost']", line)
-        self.assertIn(str(self.thread.id), line)
+        self.assertIn("Unknown chat citation IDs", line)
+        self.assertNotIn("court/ghost", line)
+        self.assertNotIn(str(self.thread.id), line)
 
     def test_ids_from_the_prompt_and_a_loaded_flow_are_known(self):
         self._stream(

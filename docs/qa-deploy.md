@@ -75,7 +75,7 @@ Post-change verification (from #550): the page loads over HTTPS; assets and link
 ## Verifying a deploy
 
 1. `https://qa.litigantportal.com/` loads and shows the deployed ref's UI.
-2. Open the assistant and confirm a reply streams back (proves `AWS_BEARER_TOKEN_BEDROCK` and the SSE path).
+2. Open the assistant and verify the turn returns 202, the WebSocket receives text and the saved reply survives a reload. Follow the [coordinated rollout instructions](../litigant_portal/workers/README.md#coordinated-rollout) when switching versions.
 3. A topic flow renders with its corpus content (proves `sync_corpus` ran).
 4. `https://qa.litigantportal.com/interview/` still answers (proves the deploy didn't disturb docassemble).
 

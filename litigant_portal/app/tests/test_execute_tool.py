@@ -1,11 +1,12 @@
 """Tests for _execute_tool's error normalization in the chat engine.
 
 Every failure mode (unknown tool, invalid args, tool raising) must come back
-as a ToolOutput error result — an exception escaping the tool loop would kill
-the SSE stream mid-conversation. An error result and its log line never carry
-the raw exception text, because it can hold a litigant's answer. All tests are
-DB-free and run in the fast suite.
+as a ToolOutput error result so the chat stream can continue. Neither the
+result nor the log line may include the raw exception text, which can hold
+a litigant's answer.
 """
+
+from uuid import UUID
 
 import pytest
 from pydantic import field_validator
@@ -15,6 +16,7 @@ from litigant_portal.agents.base import Tool, ToolOutput
 from litigant_portal.agents.tools.record_fact import RecordFact
 from litigant_portal.app.services.chat_engine import _execute_tool
 
+THREAD_ID = UUID(int=1)
 CANARY = "CANARY-123-45-6789"
 
 
@@ -61,7 +63,7 @@ class CustomErrorTool(Tool):
 
 def test_unknown_tool_returns_error_output():
     output = _execute_tool(
-        tool_class=None, args={}, thread_id="t1", name="NoSuchTool"
+        tool_class=None, args={}, thread_id=THREAD_ID, name="NoSuchTool"
     )
     assert output.result == "Error: Unknown tool: NoSuchTool"
 
@@ -70,7 +72,7 @@ def test_invalid_args_return_error_output():
     output = _execute_tool(
         tool_class=EchoTool,
         args={"greeting": {"not": "a string"}},
-        thread_id="t1",
+        thread_id=THREAD_ID,
         name="EchoTool",
     )
     assert output.result.startswith("Error: ")
@@ -84,15 +86,18 @@ def test_extra_args_are_accepted_not_errors():
     output = _execute_tool(
         tool_class=EchoTool,
         args={"greeting": "hello", "made_up_arg": True},
-        thread_id="t1",
+        thread_id=THREAD_ID,
         name="EchoTool",
     )
-    assert output.result == "hello on t1"
+    assert output.result == f"hello on {THREAD_ID}"
 
 
 def test_raising_tool_returns_error_type_only():
     output = _execute_tool(
-        tool_class=ExplodingTool, args={}, thread_id="t1", name="ExplodingTool"
+        tool_class=ExplodingTool,
+        args={},
+        thread_id=THREAD_ID,
+        name="ExplodingTool",
     )
     assert output.result == "Error: the tool failed (RuntimeError)."
 
@@ -101,7 +106,7 @@ def test_bad_record_fact_call_names_the_field():
     output = _execute_tool(
         tool_class=RecordFact,
         args={"facts": CANARY},
-        thread_id="t1",
+        thread_id=THREAD_ID,
         name="RecordFact",
     )
     assert output.result == "Error: facts: dict_type"
@@ -111,7 +116,7 @@ def test_custom_validator_error_returns_error_type_only():
     output = _execute_tool(
         tool_class=ValidatingTool,
         args={"value": CANARY},
-        thread_id="t1",
+        thread_id=THREAD_ID,
         name="ValidatingTool",
     )
     assert output.result == "Error: value: value_error"
@@ -138,7 +143,7 @@ def test_tool_error_keeps_the_value_out_of_result_and_logs(
     tool_class, args, log_output
 ):
     output = _execute_tool(
-        tool_class=tool_class, args=args, thread_id="t1", name="AnyTool"
+        tool_class=tool_class, args=args, thread_id=THREAD_ID, name="AnyTool"
     )
     logs = log_output()
     assert CANARY not in output.result
@@ -150,10 +155,10 @@ def test_successful_tool_output_passes_through():
     output = _execute_tool(
         tool_class=EchoTool,
         args={"greeting": "hello"},
-        thread_id="t1",
+        thread_id=THREAD_ID,
         name="EchoTool",
     )
-    assert output.result == "hello on t1"
+    assert output.result == f"hello on {THREAD_ID}"
     assert output.render_data == {"greeting": "hello"}
     assert output.refresh_system_prompt is True
     assert output.cost == 0.25
@@ -161,7 +166,10 @@ def test_successful_tool_output_passes_through():
 
 def test_error_output_keeps_toploop_defaults():
     output = _execute_tool(
-        tool_class=ExplodingTool, args={}, thread_id="t1", name="ExplodingTool"
+        tool_class=ExplodingTool,
+        args={},
+        thread_id=THREAD_ID,
+        name="ExplodingTool",
     )
     assert output.render_data is None
     assert output.refresh_system_prompt is False

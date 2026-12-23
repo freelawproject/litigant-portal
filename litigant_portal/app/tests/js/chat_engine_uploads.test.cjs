@@ -16,9 +16,8 @@ function makeApp(fetchImpl) {
   const components = {}
   const calls = []
   const context = {
-    AbortController,
+    crypto: require('node:crypto'),
     FormData,
-    TextDecoder,
     URLSearchParams,
     console: { ...console, error() {} },
     fetch: (url, options) => {
@@ -272,11 +271,11 @@ test('a new pick keeps only the rows still uploading', async () => {
   assert.equal(app.uploadJobs.find((j) => j.name === 'slow.pdf').isDone, true)
 })
 
-// An app with one uploaded, selected file and a stream endpoint that fails
+// An app with one uploaded, selected file and a turn endpoint that fails
 // fast, so a send leaves no timers behind.
 async function makeAttachApp() {
   const made = makeApp(async (url) =>
-    url.endsWith('stream/') ? response(500) : response(200, { upload: UPLOAD })
+    url.endsWith('turns/') ? response(500) : response(200, { upload: UPLOAD })
   )
   const { app } = made
   app.threads = []
@@ -286,8 +285,8 @@ async function makeAttachApp() {
   return made
 }
 
-function streamCalls(calls) {
-  return calls.filter((c) => c.url.endsWith('stream/'))
+function turnCalls(calls) {
+  return calls.filter((c) => c.url.endsWith('turns/'))
 }
 
 async function settle() {
@@ -301,7 +300,7 @@ test('attaching with an empty composer sends the files right away', async () => 
   app.confirmAttach()
   await settle()
 
-  const [sent] = streamCalls(calls)
+  const [sent] = turnCalls(calls)
   assert.ok(sent)
   assert.equal(sent.options.body.get('message'), '')
   assert.equal(sent.options.body.get('thread_id'), 'thread-id')
@@ -323,7 +322,7 @@ test('attaching with text in the composer keeps the chips', async () => {
   app.confirmAttach()
   await settle()
 
-  assert.equal(streamCalls(calls).length, 0)
+  assert.equal(turnCalls(calls).length, 0)
   assert.equal(app.attachments.length, 1)
   assert.equal(app.hasAttachments, true)
 })
@@ -335,7 +334,7 @@ test('attaching while a reply streams keeps the chips', async () => {
   app.confirmAttach()
   await settle()
 
-  assert.equal(streamCalls(calls).length, 0)
+  assert.equal(turnCalls(calls).length, 0)
   assert.equal(app.attachments.length, 1)
 })
 
@@ -345,7 +344,7 @@ test('chips kept by a stream send on their own once it ends', async () => {
   app.streaming = true
   app.confirmAttach()
   await settle()
-  assert.equal(streamCalls(calls).length, 0)
+  assert.equal(turnCalls(calls).length, 0)
 
   app.streaming = false
   app.refreshSendState()
@@ -353,7 +352,7 @@ test('chips kept by a stream send on their own once it ends', async () => {
   app.send()
   await settle()
 
-  const [sent] = streamCalls(calls)
+  const [sent] = turnCalls(calls)
   assert.ok(sent)
   assert.equal(sent.options.body.get('message'), '')
   assert.deepEqual(sent.options.body.getAll('attachment_ids'), ['u1'])
@@ -366,14 +365,14 @@ test('chips kept by typed text send on their own once it is cleared', async () =
   app.input = 'I got this ticket'
   app.confirmAttach()
   await settle()
-  assert.equal(streamCalls(calls).length, 0)
+  assert.equal(turnCalls(calls).length, 0)
 
   app.updateInput({ target: { value: '', style: {}, scrollHeight: 0 } })
   assert.equal(app.sendDisabled, false)
   app.send()
   await settle()
 
-  const [sent] = streamCalls(calls)
+  const [sent] = turnCalls(calls)
   assert.ok(sent)
   assert.equal(sent.options.body.get('message'), '')
   assert.deepEqual(sent.options.body.getAll('attachment_ids'), ['u1'])
@@ -386,7 +385,7 @@ test('an empty composer with no chips cannot send', async () => {
   assert.equal(app.sendDisabled, true)
   app.send()
   await settle()
-  assert.equal(streamCalls(calls).length, 0)
+  assert.equal(turnCalls(calls).length, 0)
 })
 
 test('removing the last chip disables the send button again', async () => {
@@ -435,7 +434,7 @@ test('attaching with nothing selected makes no request', async () => {
   app.confirmAttach()
   await settle()
 
-  assert.equal(streamCalls(calls).length, 0)
+  assert.equal(turnCalls(calls).length, 0)
   assert.equal(app.attachments.length, 0)
 })
 

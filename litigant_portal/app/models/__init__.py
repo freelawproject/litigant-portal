@@ -13,6 +13,7 @@ from litigant_portal.state.models import (
     Variable,
     VariableAnswer,
 )
+from litigant_portal.workers.models import ChatTurn
 
 from .chat_engine import ChatMessage, ChatThread, PromptArtifact
 from .site import Contact, Resource, Site
@@ -23,6 +24,7 @@ __all__ = [
     "FlowViewState",
     "ChatMessage",
     "ChatThread",
+    "ChatTurn",
     "PromptArtifact",
     "Contact",
     "Form",

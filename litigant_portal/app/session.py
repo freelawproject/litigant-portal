@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from functools import wraps
+from typing import Any, Concatenate
 
 from allauth.account import app_settings as allauth_settings
 from django.conf import settings
@@ -102,12 +104,14 @@ def session_first_sign_in_pop(session) -> bool:
     return bool(session.pop(FIRST_SIGN_IN_KEY, False))
 
 
-def not_activity(view):
+def not_activity[**P, R](
+    view: Callable[Concatenate[Any, P], R],
+) -> Callable[Concatenate[Any, P], R]:
     """Keep requests to this view from moving the last activity time.
     For background requests the visitor did not make."""
 
     @wraps(view)
-    def wrapped(request, *args, **kwargs):
+    def wrapped(request: Any, /, *args: P.args, **kwargs: P.kwargs) -> R:
         request.not_activity = True
         return view(request, *args, **kwargs)
 
