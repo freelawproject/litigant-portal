@@ -64,6 +64,7 @@ def test_greeting_then_user_reply_preserves_history_and_defers_title(opening):
     message = ChatMessage.objects.get(thread__identity=identity)
     assert message.data == {"role": "assistant", "content": "Welcome."}
     assert "Starting a new conversation" in message.identity_prompt["text"]
+    assert "from the guide" not in message.identity_prompt["text"]
     assert "Starting a new conversation" not in (
         message.prompt_artifact.system_prompt
     )
@@ -99,7 +100,7 @@ def test_greeting_then_user_reply_preserves_history_and_defers_title(opening):
     description.assert_called_once()
 
 
-def test_opening_from_a_guide_reads_that_guides_flow(opening):
+def test_opening_from_a_guide_reads_its_flow_and_names_it(opening):
     identity, _, _, _ = opening
     flow = TopicFlow.objects.create(
         topic=Topic.objects.create(court="test", slug="test", title="Test"),
@@ -125,7 +126,10 @@ def test_opening_from_a_guide_reads_that_guides_flow(opening):
     assert events[-1]["type"] == "done"
     message = ChatMessage.objects.get(thread__identity=identity)
     assert message.thread.state == {"active_topic_flow": "test/standard"}
-    assert "Guide text" in message.identity_prompt["text"]
+    prompt = message.identity_prompt["text"]
+    assert "Guide text" in prompt
+    assert 'from the guide "Test guide"' in prompt
+    assert "do not select a flow yet" not in prompt
 
 
 def test_first_user_message_starts_chat_even_if_the_model_fails(opening):

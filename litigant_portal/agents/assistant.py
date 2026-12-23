@@ -224,9 +224,12 @@ flow is active. Available flows:
 {flows}"""
 
 
-def generate_time_prompt(context: TurnTimeContext) -> str:
+def generate_time_prompt(
+    context: TurnTimeContext, *, guide: str | None = None
+) -> str:
     """
     Present the turn's UTC timing in the browser's timezone for the model.
+    ``guide`` names the flow a new conversation was opened from.
     """
     current_time = context.current_time.astimezone(UTC)
     if context.client_timezone is None:
@@ -257,14 +260,24 @@ def generate_time_prompt(context: TurnTimeContext) -> str:
     )
     if context.turn_kind != "message":
         duration = context.elapsed_since_last_message
-        prompt += "\n\n" + OPENING_PROMPT.format(
-            situation=(
+        if context.turn_kind == "resume":
+            situation = (
+                "Resuming an existing conversation already in progress. "
+                "Continue from its current state instead of starting over."
+            )
+        elif guide:
+            situation = (
+                f'Starting a new conversation from the guide "{guide}", '
+                "which is the current flow. Greet the person, say you can "
+                "help with this guide, and ask what they need."
+            )
+        else:
+            situation = (
                 "Starting a new conversation. Greet the person and ask "
                 "what they need; do not select a flow yet."
-                if context.turn_kind == "start"
-                else "Resuming an existing conversation already in progress. "
-                "Continue from its current state instead of starting over."
-            ),
+            )
+        prompt += "\n\n" + OPENING_PROMPT.format(
+            situation=situation,
             elapsed=str(timedelta(seconds=int(duration.total_seconds())))
             if duration is not None
             else "No previous conversation message.",
@@ -492,7 +505,11 @@ class LitigantAssistant(Agent):
                 identity=thread.identity, answered_only=True
             )
         time_prompt = (
-            generate_time_prompt(time_context) if time_context else ""
+            generate_time_prompt(
+                time_context, guide=flow.name if flow else None
+            )
+            if time_context
+            else ""
         )
         if not answers and current is None and not time_prompt:
             return None
