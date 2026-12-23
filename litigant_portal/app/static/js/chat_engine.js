@@ -1086,7 +1086,7 @@ document.addEventListener('alpine:init', () => {
         loaded = true
       } catch (e) {
         if (isTermsRefusal(e.status, e.code)) {
-          termsStepShow(threadId)
+          if (navigationId === this.navigationId) termsStepShow(threadId)
           return
         }
         if (navigationId === this.navigationId) {
