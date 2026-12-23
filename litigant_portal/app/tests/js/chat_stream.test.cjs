@@ -1304,3 +1304,27 @@ test('a terms refusal on opening a conversation goes to the step', async () => {
     false
   )
 })
+
+test('a late terms refusal from a conversation left behind is ignored', async () => {
+  const first = '123e4567-e89b-12d3-a456-426614174000'
+  const second = '123e4567-e89b-12d3-a456-426614174001'
+  const refused = refusal('terms_required')
+  const held = []
+  const { app, context } = makeApp(
+    (url) =>
+      new Promise((resolve) => {
+        held.push({ url, release: async () => resolve(await refused()) })
+      })
+  )
+  const page = stepLocation()
+  context.window.location = page.location
+
+  const openingFirst = app.openThread(first)
+  const openingSecond = app.openThread(second)
+  await held.find((h) => h.url.includes(first)).release()
+  await openingFirst
+  await held.find((h) => h.url.includes(second)).release()
+  await openingSecond
+
+  assert.deepEqual(page.urls, [`/chat/?thread=${second}`])
+})

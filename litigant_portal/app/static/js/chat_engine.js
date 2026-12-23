@@ -931,7 +931,7 @@ document.addEventListener('alpine:init', () => {
         if (!res.ok) {
           const body = await res.json().catch(() => null)
           if (isTermsRefusal(res, body)) {
-            termsStepShow(threadId)
+            if (navigationId === this.navigationId) termsStepShow(threadId)
             return
           }
           throw new Error('Request failed: ' + res.status)
