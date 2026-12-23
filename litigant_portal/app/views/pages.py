@@ -25,6 +25,7 @@ from litigant_portal.agents.bedrock import (
     BedrockModelUnavailable,
     default_model,
 )
+from litigant_portal.agents.tools.load_topic_flow import topic_flow_path
 from litigant_portal.app.features import features
 from litigant_portal.app.forms import UserProfileForm
 from litigant_portal.app.models import UserProfile
@@ -101,21 +102,24 @@ def chat_view(request):
     is always present, empty list included — the panel is a fixed part of the
     frame and its empty state is a render, not an absence.
     """
+    guide_url, guide_flow = _guide(request.GET.get("guide", ""))
     return render(
         request,
         "pages/chat/index.html",
         {
             "briefcase_groups": briefcase_answers(request),
-            "guide_url": _guide_url(request.GET.get("guide", "")),
+            "guide_url": guide_url,
+            "guide_flow": guide_flow,
             "prompts": topic_prompts(),
         },
     )
 
 
-def _guide_url(path):
-    """The guide page at ``path``, rebuilt from its route, or the home
-    page's guide cards when ``path`` is not an enabled guide here."""
-    fallback = reverse("pages:home") + "#guides"
+def _guide(path):
+    """The guide page at ``path``, rebuilt from its route, and its flow's
+    path; or the home page's guide cards and no flow when ``path`` is not
+    an enabled guide here."""
+    fallback = (reverse("pages:home") + "#guides", "")
     try:
         parts = urlsplit(path)
     except ValueError:
@@ -129,10 +133,13 @@ def _guide_url(path):
     if match.view_name != "pages:topic_flow":
         return fallback
     try:
-        topic_flow_row_get(**match.kwargs, graph=False)
+        flow = topic_flow_row_get(**match.kwargs, graph=False)
     except Http404:
         return fallback
-    return reverse("pages:topic_flow", kwargs=match.kwargs)
+    return (
+        reverse("pages:topic_flow", kwargs=match.kwargs),
+        topic_flow_path(flow),
+    )
 
 
 def start_over(request):

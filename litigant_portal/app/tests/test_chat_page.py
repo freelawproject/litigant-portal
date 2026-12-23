@@ -295,7 +295,7 @@ def test_message_box_has_a_visible_label_and_the_ai_notice(client):
         "malformed-url",
     ],
 )
-def test_follow_the_guide_falls_back_to_home(client, guide):
+def test_follow_the_guide_falls_back_to_home_with_no_flow(client, guide):
     query = {} if guide is None else {"guide": guide}
     content = client.get(reverse("pages:chat"), query).content.decode()
     hrefs = [
@@ -306,6 +306,7 @@ def test_follow_the_guide_falls_back_to_home(client, guide):
         if re.sub(r"<[^>]+>|\s+", " ", inner).strip() == "Follow the guide"
     ]
     assert hrefs == [reverse("pages:home") + "#guides"]
+    assert 'data-guide-flow=""' in content
     assert "evil.example" not in content
     assert "alert(1)" not in content
 

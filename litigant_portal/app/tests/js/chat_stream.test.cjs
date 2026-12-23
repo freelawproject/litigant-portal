@@ -392,6 +392,66 @@ test('rejoining a live reply cancels a queued opening without fetching history',
   assert.equal(turns.length, 0)
 })
 
+test('init reads the guide flow from the page', async () => {
+  const { app } = makeApp()
+  app.$root = {
+    dataset: { agentBase: app.base, guideFlow: 'pets/standard' },
+  }
+  app.openInitialConversation = () => {}
+  await app.init()
+  assert.equal(app.guideFlow, 'pets/standard')
+})
+
+test('a guide flow rides on new chats until one is accepted, never on an existing chat', async () => {
+  const posted = []
+  const { app } = makeApp(async (_url, options) => {
+    if (!options.body) return json({ ...turn, status: 'completed', items: [] })
+    posted.push(options.body.get('topic_flow'))
+    if (posted.length < 3) throw new Error('offline')
+    return json({ ...turn, intent: 'open', status: 'completed' })
+  })
+  app.guideFlow = 'pets/standard'
+  await app.sendMessage('Help', turn.thread_id)
+  await app.sendMessage('', null, 'open')
+  await app.sendMessage('', null, 'open')
+  await app.sendMessage('', null, 'open')
+  assert.deepEqual(posted, [null, 'pets/standard', 'pets/standard', null])
+  assert.equal(app.guideFlow, '')
+})
+
+test('opening an existing conversation on load drops the guide flow', async () => {
+  const id = '123e4567-e89b-12d3-a456-426614174000'
+  const { app, context } = makeApp(async () => json({ id, items: [] }))
+  context.window.location = {
+    pathname: '/chat/',
+    search: '?thread=' + id,
+    hash: '',
+  }
+  context.window.history = { replaceState() {} }
+  app.sendMessage = async () => {}
+  app.guideFlow = 'pets/standard'
+  app.openInitialConversation()
+  await settle()
+  assert.equal(app.guideFlow, '')
+})
+
+test('a conversation that fails to load on open keeps the guide flow', async () => {
+  const id = '123e4567-e89b-12d3-a456-426614174000'
+  const { app, context } = makeApp(async () => {
+    throw new Error('offline')
+  })
+  context.window.location = {
+    pathname: '/chat/',
+    search: '?thread=' + id,
+    hash: '',
+  }
+  context.window.history = { replaceState() {} }
+  app.guideFlow = 'pets/standard'
+  app.openInitialConversation()
+  await settle()
+  assert.equal(app.guideFlow, 'pets/standard')
+})
+
 test('opening a conversation sends one automatic turn and keeps drafts', async () => {
   const { app } = makeApp(async () => ({
     ok: true,
