@@ -296,6 +296,25 @@ def test_socket_requires_current_terms_when_enabled(client, settings):
 
 
 @pytest.mark.django_db(transaction=True)
+def test_socket_requires_current_terms_when_signed_in(
+    client, settings, django_user_model
+):
+    client.force_login(django_user_model.objects.create_user("ada"))
+    turn_id = submit(client, message="Help")["turn_id"]
+    settings.DEPLOYMENT_ENV = "dev"
+    disconnect: dict[str, str | int] = {
+        "type": "websocket.disconnect",
+        "code": 1000,
+    }
+    rejected = socket_exchange(client, turn_id, control=disconnect)
+    assert rejected == (False, 1008)
+
+    client.post(reverse("pages:before_you_start"))
+    accepted, _ = socket_exchange(client, turn_id, control=disconnect)
+    assert accepted
+
+
+@pytest.mark.django_db(transaction=True)
 def test_socket_disconnect_preserves_queued_turn_until_stop(client, settings):
     settings.ANONYMOUS_SESSION_TIMEOUT_SECONDS = 600
     turn_id = submit(client, message="Help")["turn_id"]
