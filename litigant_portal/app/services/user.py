@@ -28,6 +28,7 @@ from litigant_portal.app.selectors.user import (
     user_identity_find,
 )
 from litigant_portal.state.services import (
+    identity_flow_views_merge,
     identity_state_merge,
     identity_state_reset,
 )
@@ -219,18 +220,29 @@ def user_identity_anonymous_settle(
     answers, threads and uploads ``user`` may bring into their account,
     all zero on a miss. Answers the account already gave are not counted,
     since a merge would drop them. An identity that holds nothing is
-    deleted on the way, since no choice is needed for it. The identity is
-    locked before the count, so a write still in flight for it is counted
-    or waits."""
+    deleted on the way, since no choice is needed for it; its finished
+    guide sections move to the account first. The identity is locked
+    before the count, so a write still in flight for it is counted or
+    waits."""
     anon_identity = user_identity_anonymous_find(session_key=session_key)
     if anon_identity is None:
         return dict(_NO_COUNTS)
     identities = UserIdentity.objects.filter(pk=anon_identity.pk)
-    _identities_lock(identities)
+    target_identity = user_identity_find(user=user)
+    locked = [anon_identity.pk]
+    if target_identity is not None:
+        locked.append(target_identity.pk)
+    _identities_lock(UserIdentity.objects.filter(pk__in=locked))
     counts = user_identity_counts(
-        identity=anon_identity, target_identity=user_identity_find(user=user)
+        identity=anon_identity, target_identity=target_identity
     )
     if not any(counts.values()):
+        if anon_identity.flow_views.exists():
+            identity_flow_views_merge(
+                source_identity=anon_identity,
+                target_identity=target_identity
+                or user_identity_ensure(user=user),
+            )
         user_identities_delete(identities=identities)
     return counts
 

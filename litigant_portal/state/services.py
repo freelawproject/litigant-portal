@@ -519,10 +519,23 @@ def identity_state_merge(
     moved = source_identity.variable_answers.exclude(
         variable_id__in=answered
     ).update(identity=target_identity)
-    source_identity.flow_views.exclude(
+    identity_flow_views_merge(
+        source_identity=source_identity, target_identity=target_identity
+    )
+    return moved
+
+
+def identity_flow_views_merge(
+    *, source_identity: UserIdentity, target_identity: UserIdentity
+) -> int:
+    """
+    Transfer flow views for flows the target has no view of yet.
+
+    The caller holds both owner locks. Return the number of views moved.
+    """
+    return source_identity.flow_views.exclude(
         flow_id__in=target_identity.flow_views.values("flow_id")
     ).update(identity=target_identity)
-    return moved
 
 
 def identity_state_reset(*, identity: UserIdentity) -> None:
