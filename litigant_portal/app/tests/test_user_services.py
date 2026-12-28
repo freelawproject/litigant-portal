@@ -473,6 +473,32 @@ class IdentityAnonymousSettleTests(TestCase):
         self.assertEqual(view.identity, mine)
         self.assertEqual(view.viewed, {"overview": "b"})
 
+    def test_locks_an_account_identity_created_after_the_lookup(self):
+        anon = UserIdentity.objects.create(session_key="abc123")
+        mine = UserIdentity.objects.create(user=self.user)
+        view = self._finished(anon)
+        locked = []
+
+        def lock(identities):
+            pks = _identities_lock(identities)
+            locked.extend(pks)
+            return pks
+
+        with (
+            mock.patch(
+                "litigant_portal.app.services.user.user_identity_find",
+                return_value=None,
+            ),
+            mock.patch(
+                "litigant_portal.app.services.user._identities_lock",
+                side_effect=lock,
+            ),
+        ):
+            self._settle()
+        self.assertIn(mine.pk, locked)
+        view.refresh_from_db()
+        self.assertEqual(view.identity, mine)
+
     def test_finished_sections_wait_for_the_choice_when_there_is_work(self):
         anon = UserIdentity.objects.create(session_key="abc123")
         ChatThread.objects.create(identity=anon).messages.create(

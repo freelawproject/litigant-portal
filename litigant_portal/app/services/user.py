@@ -238,10 +238,15 @@ def user_identity_anonymous_settle(
     )
     if not any(counts.values()):
         if anon_identity.flow_views.exists():
+            if target_identity is None:
+                # May have been created since the lookup, so lock it too.
+                target_identity = user_identity_ensure(user=user)
+                _identities_lock(
+                    UserIdentity.objects.filter(pk=target_identity.pk)
+                )
             identity_flow_views_merge(
                 source_identity=anon_identity,
-                target_identity=target_identity
-                or user_identity_ensure(user=user),
+                target_identity=target_identity,
             )
         user_identities_delete(identities=identities)
     return counts
