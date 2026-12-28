@@ -94,27 +94,18 @@ def test_thread_list_orders_by_most_recently_updated():
     assert ids[0] == str(first.id)
 
 
-def test_thread_list_snippet_skips_hidden_and_meta_messages():
+def test_thread_list_carries_no_message_text():
     client, identity = _client_identity()
-    thread = _thread(identity)
-    _message(thread, "My question")
-    _message(thread, "visible answer", role="assistant")
-    _message(thread, "injected context", hidden=True)
-    _message(thread, "bookkeeping", meta=True)
+    thread = _thread(identity, description="Filing fee")
+    _message(thread, "How much is the fee?")
+    _message(
+        thread, "The fee is **$160**. [source:court/clerk]", role="assistant"
+    )
 
-    threads = client.get(ASSISTANT_BASE + "threads/").json()["threads"]
+    res = client.get(ASSISTANT_BASE + "threads/")
 
-    assert threads[0]["snippet"] == "visible answer"
-
-
-def test_thread_list_snippet_is_truncated_to_500_chars():
-    client, identity = _client_identity()
-    thread = _thread(identity)
-    _message(thread, "x" * 600)
-
-    threads = client.get(ASSISTANT_BASE + "threads/").json()["threads"]
-
-    assert len(threads[0]["snippet"]) == 500
+    assert "snippet" not in res.json()["threads"][0]
+    assert "$160" not in res.content.decode()
 
 
 @pytest.mark.parametrize(

@@ -21,7 +21,6 @@ def thread_list(request: HttpRequest, *, thread_type: str) -> JsonResponse:
         {
             "id": str(thread.id),
             "description": thread.description,
-            "snippet": (thread.snippet or "")[:500],
             "last_at": (
                 thread.last_message_at or thread.updated_at
             ).isoformat(),

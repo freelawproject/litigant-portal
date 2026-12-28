@@ -5,8 +5,6 @@ are excluded from every frontend projection, and injecting one doesn't disturb
 the thread's ordering.
 """
 
-import json
-
 import pytest
 from django.test import Client, TestCase
 
@@ -167,13 +165,7 @@ class HiddenMessageProjectionTests(TestCase):
         self.assertIn("visible question", contents)
         self.assertNotIn("HIDDEN CONTEXT", contents)
 
-    def test_hidden_excluded_from_sidebar_snippet(self):
-        data = json.loads(
-            self.client.get("/api/agents/assistant/threads/").content
-        )
-        snippet = next(
-            t["snippet"]
-            for t in data["threads"]
-            if t["id"] == str(self.thread.id)
-        )
-        self.assertEqual(snippet, "visible question")
+    def test_hidden_excluded_from_thread_list(self):
+        response = self.client.get("/api/agents/assistant/threads/")
+        self.assertContains(response, str(self.thread.id))
+        self.assertNotContains(response, "HIDDEN CONTEXT")
