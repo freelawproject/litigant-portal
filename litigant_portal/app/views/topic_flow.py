@@ -7,6 +7,7 @@ from django.http import (
     HttpResponseBadRequest,
     JsonResponse,
 )
+from django.middleware.csrf import REASON_NO_CSRF_COOKIE
 from django.shortcuts import redirect, render
 from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
@@ -22,6 +23,7 @@ from litigant_portal.app.session import terms_agreed
 from litigant_portal.app.topic_flow import rows
 from litigant_portal.app.topic_flow.contacts import contact_dicts
 from litigant_portal.app.topic_flow.downloads import ics_artifact, vcf_artifact
+from litigant_portal.app.views.pages import before_you_start_cookies_blocked
 from litigant_portal.app.views.utils import (
     briefcase_answers,
     has_identity,
@@ -643,8 +645,11 @@ def csrf_failure(request, reason=""):
     Django's default CSRF failure page. A visitor who has not agreed to the
     terms goes to the "Before you start" step first, as in the view.
 
+    The "Before you start" step itself, posted with no CSRF cookie, shows
+    again with a message that cookies are blocked.
+
     Wired app-wide via ``CSRF_FAILURE_VIEW`` since Django only supports one
-    such hook, but it only special-cases this one route.
+    such hook, but it only special-cases these two routes.
     """
     try:
         match = resolve(request.path)
@@ -661,4 +666,11 @@ def csrf_failure(request, reason=""):
                 guide = reverse("pages:topic_flow", kwargs=match.kwargs)
                 return redirect(terms_step_url(guide))
             return redirect(launch_url)
+    if (
+        match
+        and match.url_name == "before_you_start"
+        and reason == REASON_NO_CSRF_COOKIE
+        and features().new_home_and_terms
+    ):
+        return before_you_start_cookies_blocked(request)
     return _django_csrf_failure(request, reason=reason)
