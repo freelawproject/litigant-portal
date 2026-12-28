@@ -87,6 +87,12 @@ class IdentityMiddlewareTests(TestCase):
 
 
 SITE_PASSWORD = "letmein-test"
+GATE_COOKIE = "site_password_ok"
+PROBE_COOKIE = "site_password_probe"
+COOKIES_BLOCKED = (
+    b"Your browser is blocking cookies. Allow cookies for this site to "
+    b"continue."
+)
 
 
 @pytest.fixture
@@ -106,6 +112,31 @@ def test_site_gate_rejects_wrong_password(site_gate, client):
     assert b"Incorrect password." in response.content
 
 
+def test_site_gate_page_sets_the_probe_cookie(site_gate, client):
+    response = client.get("/")
+    assert PROBE_COOKIE in response.cookies
+
+
+def test_site_gate_right_password_without_cookies_says_why(site_gate, client):
+    response = client.post("/chat/", {"site_password": SITE_PASSWORD})
+    assert response.status_code == 200
+    assert b"This site is under development" in response.content
+    assert COOKIES_BLOCKED in response.content
+    assert GATE_COOKIE not in response.cookies
+
+
+def test_site_gate_wrong_password_without_cookies_says_incorrect(
+    site_gate, client
+):
+    response = client.post("/", {"site_password": "wrong"})
+    assert b"Incorrect password." in response.content
+    assert COOKIES_BLOCKED not in response.content
+
+
+def test_site_gate_page_does_not_say_cookies_are_blocked(site_gate, client):
+    assert COOKIES_BLOCKED not in client.get("/").content
+
+
 def test_site_gate_lets_api_through(site_gate, client):
     response = client.get("/api/health/")
     assert b"This site is under development" not in response.content
@@ -120,6 +151,7 @@ def test_site_gate_refuses_even_the_right_password_after_ten_attempts(
     response = client.post("/", {"site_password": SITE_PASSWORD})
     assert response.status_code == 429
     assert b"Too many attempts." in response.content
+    assert COOKIES_BLOCKED not in response.content
 
 
 def test_site_gate_counts_each_viewer_address_apart(
@@ -143,6 +175,7 @@ def test_site_gate_counts_each_viewer_address_apart(
 def test_site_gate_correct_password_opens_the_site(
     site_gate, settings, client
 ):
+    client.get("/chat/")
     response = client.post("/chat/", {"site_password": SITE_PASSWORD})
     assert response.status_code == 302
     assert response["Location"] == "/chat/"

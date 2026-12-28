@@ -113,9 +113,13 @@ class SitePasswordMiddleware:
 
     An open gate is a signed cookie, not session data, so a visitor who
     only reads pages has no session, and a session timeout leaves the gate
-    open."""
+    open.
+
+    The password page sets a probe cookie. The right password without it
+    means the browser keeps no cookies, and the page says so."""
 
     COOKIE = "site_password_ok"
+    PROBE_COOKIE = "site_password_probe"
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -137,15 +141,12 @@ class SitePasswordMiddleware:
                 method="POST",
                 increment=True,
             ):
-                return render(
-                    request,
-                    "site_password.html",
-                    {"limited": True},
-                    status=429,
-                )
+                return self._page(request, {"limited": True}, status=429)
             if secrets.compare_digest(
                 request.POST["site_password"].encode(), password.encode()
             ):
+                if self.PROBE_COOKIE not in request.COOKIES:
+                    return self._page(request, {"cookies_blocked": True})
                 response = redirect(request.get_full_path())
                 response.set_signed_cookie(
                     self.COOKIE,
@@ -156,8 +157,21 @@ class SitePasswordMiddleware:
                     samesite="Lax",
                 )
                 return response
-            return render(request, "site_password.html", {"error": True})
-        return render(request, "site_password.html")
+            return self._page(request, {"error": True})
+        return self._page(request)
+
+    def _page(self, request, context=None, status=200):
+        response = render(
+            request, "site_password.html", context, status=status
+        )
+        response.set_cookie(
+            self.PROBE_COOKIE,
+            "1",
+            secure=settings.SESSION_COOKIE_SECURE,
+            httponly=True,
+            samesite="Lax",
+        )
+        return response
 
 
 class AnonymousSessionKeyMiddleware:
