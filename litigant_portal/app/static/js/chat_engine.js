@@ -744,6 +744,9 @@ document.addEventListener('alpine:init', () => {
     // Server-rendered briefcase fragment, re-fetched when a tool saves a fact.
     briefcaseUrl: '',
     briefcaseFetches: 0,
+    // The flow of the guide that linked here. Only the first new
+    // conversation starts on it.
+    guideFlow: '',
     // History sidebar
     threads: [],
     sessionReady: false,
@@ -807,6 +810,7 @@ document.addEventListener('alpine:init', () => {
       this.base = this.$root.dataset.agentBase
       this.reviewWarningText = this.$root.dataset.reviewWarning
       this.briefcaseUrl = this.$root.dataset.briefcaseUrl
+      this.guideFlow = this.$root.dataset.guideFlow || ''
       setCitationChips(this.$root.dataset.citationChips === 'true')
       // On the first visit the sidebar establishes the anonymous session.
       // Starting a turn in parallel could give the socket a different owner.
@@ -833,10 +837,18 @@ document.addEventListener('alpine:init', () => {
       window.history.replaceState(saved, '', this.pageUrl)
       if (message) this.sendMessage(message, null)
       else if (threadId) {
-        if (UUID_RE.test(threadId)) this.openThread(threadId)
+        if (UUID_RE.test(threadId)) this.openSavedThread(threadId)
       } else if (UUID_RE.test(saved?.chatThread)) {
-        this.openThread(saved.chatThread, saved)
+        this.openSavedThread(saved.chatThread, saved)
       } else this.newChat()
+    },
+
+    // An existing conversation keeps its own flow. If it cannot load, the
+    // next new conversation still starts on the guide.
+    async openSavedThread(threadId, saved = null) {
+      const guideFlow = this.guideFlow
+      this.guideFlow = ''
+      if (await this.openThread(threadId, saved)) this.guideFlow = guideFlow
     },
 
     // Reload resumes the selected conversation without putting private
@@ -1058,6 +1070,7 @@ document.addEventListener('alpine:init', () => {
       this.clearInput()
       this.clearAttachments()
       let loaded = false
+      let failed = false
       let turn
       try {
         const data = await chatRequest(
@@ -1090,6 +1103,7 @@ document.addEventListener('alpine:init', () => {
           return
         }
         if (navigationId === this.navigationId) {
+          failed = true
           console.error('Failed to load thread:', e)
           this.messages.push(
             makeErrorMessage({
@@ -1107,6 +1121,7 @@ document.addEventListener('alpine:init', () => {
           this.refreshSendState()
         }
       }
+      return failed
     },
 
     // --- Input ---
@@ -1191,6 +1206,7 @@ document.addEventListener('alpine:init', () => {
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
         if (timeZone) body.append('client_timezone', timeZone)
         if (threadId) body.append('thread_id', threadId)
+        else if (this.guideFlow) body.append('topic_flow', this.guideFlow)
         attachments.forEach((a) => body.append('attachment_ids', a.id))
 
         const turn = await submitTurn(this.base, body, this.sessionReady)
@@ -1201,6 +1217,7 @@ document.addEventListener('alpine:init', () => {
           })
         }
         this.acceptTurn(stream, turn)
+        if (!threadId) this.guideFlow = ''
         if (!stream.stopping && ['queued', 'running'].includes(turn.status)) {
           await connectTurn(stream, (event) => this.handleEvent(stream, event))
         }
