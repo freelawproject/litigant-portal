@@ -16,7 +16,6 @@
             <p class="text-sm font-medium text-greyscale-800 truncate">{{ thread.description|default:new_chat_title }}</p>
             <time class="text-xs text-greyscale-400 flex-shrink-0" datetime="{{ thread.last_at|date:'c' }}">{{ thread.when }}</time>
           </div>
-          <p class="text-xs text-greyscale-500 truncate mt-0.5">{{ thread.snippet }}</p>
         </div>
       </div>
     </a>

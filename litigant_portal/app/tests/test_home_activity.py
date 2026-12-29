@@ -60,7 +60,6 @@ def test_home_left_region_lists_the_visitors_threads_as_chat_deep_links():
     assert f"?thread={thread.id}" in left
     assert str(draft.id) not in left
     assert "Name change" in left
-    assert "hi need help with north dakota" in left
     assert "Your chats will show here." not in left
     # The empty state's "Start a chat" is gone with it, so the list
     # carries its own.
@@ -70,6 +69,21 @@ def test_home_left_region_lists_the_visitors_threads_as_chat_deep_links():
     # would say "0 minutes ago".
     assert "just now" in left
     assert "0 minutes" not in left
+
+
+def test_home_left_region_shows_no_message_text():
+    client, identity = _client_identity()
+    thread = _thread(identity, description="Filing fee")
+    _message(thread, "How much is the fee?")
+    _message(
+        thread, "The fee is **$160**. [source:court/clerk]", role="assistant"
+    )
+
+    left = _left_region(client.get(reverse("pages:home")).content.decode())
+
+    assert "Filing fee" in left
+    assert "$160" not in left
+    assert "[source:" not in left
 
 
 def test_home_left_region_titles_an_undescribed_thread_new_chat():

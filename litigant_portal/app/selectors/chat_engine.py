@@ -2,7 +2,6 @@ import json
 import re
 
 from django.db.models import Exists, F, OuterRef, Q, QuerySet, Subquery, Sum
-from django.db.models.fields.json import KT
 
 from litigant_portal.app.models import ChatMessage, ChatThread, UserIdentity
 from litigant_portal.app.models.chat_engine import USER_CHAT_THREAD_TYPE
@@ -17,9 +16,6 @@ def chat_thread_list(
     visible = ChatMessage.objects.filter(
         thread=OuterRef("pk"), hidden=False, meta=False
     ).order_by(F("turn__sequence").desc(nulls_last=True), "-created_at")
-    snippet_source = visible.filter(
-        data__role__in=["user", "assistant"]
-    ).exclude(data__content="")
     threads = ChatThread.objects.filter(
         identity=identity, thread_type=thread_type
     )
@@ -27,7 +23,6 @@ def chat_thread_list(
         threads = threads.filter(Exists(visible.filter(data__role="user")))
     return threads.annotate(
         last_message_at=Subquery(visible.values("created_at")[:1]),
-        snippet=Subquery(snippet_source.values(text=KT("data__content"))[:1]),
     ).order_by("-updated_at")
 
 

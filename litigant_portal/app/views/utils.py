@@ -214,7 +214,6 @@ def activity_threads(request) -> list[dict]:
             {
                 "id": str(thread.id),
                 "description": thread.description,
-                "snippet": (thread.snippet or "")[:500],
                 "last_at": last_at,
                 "when": _activity_when(last_at),
             }

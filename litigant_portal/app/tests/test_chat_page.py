@@ -205,6 +205,14 @@ class MessagesLiveRegionTests(TestCase):
 
 @pytest.mark.postgres
 @pytest.mark.django_db
+def test_thread_list_rows_bind_no_message_preview(client):
+    content = client.get(reverse("pages:chat")).content.decode()
+    assert 'x-text="thread.title"' in content
+    assert "thread.snippet" not in content
+
+
+@pytest.mark.postgres
+@pytest.mark.django_db
 def test_attachment_chips_carry_a_hint_to_send_a_message(client):
     content = client.get(reverse("pages:chat")).content.decode()
     block = ATTACHMENTS_BLOCK_RE.search(content)

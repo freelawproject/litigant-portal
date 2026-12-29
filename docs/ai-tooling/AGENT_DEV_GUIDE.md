@@ -345,18 +345,17 @@ tools opt in, the engine does the rest.
 Messages are stored once; the `chat_message_list` selector carves out each
 projection with two flags (`exclude_hidden`, `exclude_meta`):
 
-| Projection              | Call                                        | Used for                                     |
-| ----------------------- | ------------------------------------------- | -------------------------------------------- |
-| Accounting (everything) | `chat_message_list(thread=…)`               | `chat_thread_usage` token/cost totals        |
-| LLM history             | `…(exclude_meta=True)`                      | history for the agent loop                   |
-| Render view             | `…(exclude_hidden=True, exclude_meta=True)` | `chat_thread_render_items`, sidebar snippets |
+| Projection              | Call                                        | Used for                              |
+| ----------------------- | ------------------------------------------- | ------------------------------------- |
+| Accounting (everything) | `chat_message_list(thread=…)`               | `chat_thread_usage` token/cost totals |
+| LLM history             | `…(exclude_meta=True)`                      | history for the agent loop            |
+| Render view             | `…(exclude_hidden=True, exclude_meta=True)` | `chat_thread_render_items`            |
 
 ### Hidden messages
 
 A **hidden message** lives in the history the model sees but is **never returned
 to the frontend**. It's the `hidden` boolean on `ChatMessage`: the model reads
-it like any other turn, but it gets no bubble, no card, and never seeds a
-sidebar snippet.
+it like any other turn, but it gets no bubble and no card.
 
 ### Meta messages
 
@@ -403,7 +402,7 @@ chat_message_inject_hidden(
 It takes the `model` (to count tokens, like every message) and is keyed by
 `thread_id`. The message is stored with `hidden=True` and deliberately does
 **not** bump the thread's `updated_at` — injecting context never reorders the
-sidebar or changes the snippet.
+sidebar.
 
 ### Compaction messages _(designed; not yet implemented)_
 
