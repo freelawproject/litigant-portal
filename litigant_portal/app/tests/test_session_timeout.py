@@ -169,6 +169,7 @@ def test_zero_turns_the_timeout_off(client, settings):
 
 def _open_gate(client, settings):
     settings.SITE_PASSWORD = "letmein-test"
+    client.get(HOME)
     client.post(HOME, {"site_password": "letmein-test"})
 
 

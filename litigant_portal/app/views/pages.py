@@ -315,6 +315,18 @@ def before_you_start(request):
     if request.method == "POST":
         terms_agree(request)
         return redirect(next_url)
+    return _before_you_start_page(request, next_url)
+
+
+def before_you_start_cookies_blocked(request):
+    """The step again, for a POST that came with no CSRF cookie."""
+    next_url = _next_url(request, default=reverse("pages:home"))
+    return _before_you_start_page(request, next_url, cookies_blocked=True)
+
+
+def _before_you_start_page(request, next_url, *, cookies_blocked=False):
+    """Render the step. ``cookies_blocked`` adds the message and answers
+    403."""
     request.explains_session_end = True
     signup_url = (
         reverse("account_signup") + "?" + urlencode({"next": next_url})
@@ -323,12 +335,14 @@ def before_you_start(request):
         request,
         "pages/before_you_start.html",
         {
+            "cookies_blocked": cookies_blocked,
             "next": next_url,
             "signup_url": signup_url,
             "terms_changed": request.user.is_authenticated
             and terms_version_agreed(request) is not None,
             "timeout_minutes": anonymous_session_timeout_minutes(),
         },
+        status=403 if cookies_blocked else 200,
     )
 
 

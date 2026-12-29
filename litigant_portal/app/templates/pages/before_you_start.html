@@ -13,6 +13,11 @@
 
 {% block content %}
   <div class="flex flex-col gap-4 max-w-md mx-auto px-4 py-8">
+    {% if cookies_blocked %}
+      <c-atoms.alert variant="danger">
+        <p class="text-sm">{% trans "Your browser is blocking cookies. Allow cookies for this site to continue." %}</p>
+      </c-atoms.alert>
+    {% endif %}
     {% if session_ended and not user.is_authenticated %}
       <c-atoms.alert variant="warning" role="status">
         <p class="text-sm font-semibold">{% trans "Your session ended" %}</p>

@@ -56,6 +56,10 @@ ASSISTANT_URLS = [
 ANSWER_URLS = ["/chat/briefcase/", "/facts/confirm/"]
 PLAIN_INTERVIEW = "https://da.example.gov/interview?i=petition"
 FLOATING_NOTICE = "Your session ended because this page was not used"
+COOKIES_BLOCKED = (
+    "Your browser is blocking cookies. Allow cookies for this site to "
+    "continue."
+)
 OPEN_PAGES = ["home", "terms", "privacy", "help", "about", "accessibility"]
 MINUTES_SENTENCE = (
     r"After (\d+) (minutes?) without activity, your answers and chat are "
@@ -831,6 +835,74 @@ def test_interview_without_a_csrf_token_opens_with_the_switch_off(
     response = client.post(GUIDE + "interview/")
 
     assert response["Location"] == PLAIN_INTERVIEW
+
+
+def _blocked_box(content):
+    match = re.search(
+        r'<div role="alert"[^>]*>(?:(?!</div>).)*</div>',
+        _main(content),
+        re.S,
+    )
+    return match and _text(match.group())
+
+
+def test_agreeing_without_a_csrf_cookie_shows_the_step_and_says_why(step_on):
+    client = Client(enforce_csrf_checks=True)
+
+    response = client.post(STEP, {"next": "/chat/?q=hello"})
+
+    assert response.status_code == 403
+    main = _main(response.content.decode())
+    assert _text(re.search(r"<h1\b.*?</h1>", main, re.S).group()) == (
+        "Before you start"
+    )
+    assert "Agree and continue" in _text(main)
+    assert _blocked_box(response.content.decode()) == COOKIES_BLOCKED
+    assert re.search(
+        r'<input\b[^>]*type="hidden"[^>]*name="next"[^>]*'
+        r'value="/chat/\?q=hello"',
+        main,
+    )
+    assert TERMS_AGREED_KEY not in client.session
+
+
+def test_agreeing_again_from_that_page_with_cookies_goes_to_next(step_on):
+    client = Client(enforce_csrf_checks=True)
+    content = client.post(STEP, {"next": "/chat/"}).content.decode()
+    token = re.search(
+        r'name="csrfmiddlewaretoken" value="([^"]+)"', content
+    ).group(1)
+
+    response = client.post(
+        STEP, {"next": "/chat/", "csrfmiddlewaretoken": token}
+    )
+
+    assert response.status_code == 302
+    assert response["Location"] == "/chat/"
+    assert client.session[TERMS_AGREED_KEY] == TERMS_VERSION
+
+
+def test_agreeing_without_a_csrf_token_keeps_the_default_page(step_on):
+    client = Client(enforce_csrf_checks=True)
+    client.get(STEP)
+
+    response = client.post(STEP, {"next": "/chat/"})
+
+    assert response.status_code == 403
+    assert COOKIES_BLOCKED not in response.content.decode()
+    assert "Agree and continue" not in response.content.decode()
+
+
+def test_no_csrf_cookie_with_the_switch_off_keeps_the_default_page():
+    response = Client(enforce_csrf_checks=True).post(STEP)
+
+    assert response.status_code == 403
+    assert COOKIES_BLOCKED not in response.content.decode()
+    assert "Agree and continue" not in response.content.decode()
+
+
+def test_step_does_not_say_cookies_are_blocked_on_a_get(client, step_on):
+    assert COOKIES_BLOCKED not in _step(client)
 
 
 def _refused(response):
