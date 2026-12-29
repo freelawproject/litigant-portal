@@ -74,7 +74,7 @@
         {# sideways inside it, never the page. From md it heads the sidebar. #}
         <div class="sticky top-0 z-30 -mx-4 border-b border-greyscale-200 bg-greyscale-25 px-4 py-2 md:static md:mx-0 md:mb-6 md:border-0 md:bg-transparent md:p-0">
           <fieldset class="min-w-0">
-                                <c-atoms.checkbox id="a11y-compare" label="{{ compare_label }}" :checked="False" class="mt-1 md:mt-4" />
+                                <c-atoms.checkbox id="a11y-compare" label="{{ compare_label }}" class="mt-1 md:mt-4" />
             <legend class="text-sm font-semibold text-greyscale-900">{% trans "See the demos as" %}</legend>
 
             <div x-data="scrollRowToSelected" class="mt-1 flex gap-3 overflow-x-auto pb-1 md:mt-2 md:flex-col md:overflow-visible md:pb-0">
