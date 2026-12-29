@@ -479,6 +479,19 @@ def test_anonymous_visitor_always_sees_start(client, new_home):
     assert _guide_texts(_home(client)) == ["Start the Adult Name Change guide"]
 
 
+def test_guest_who_finished_a_section_sees_continue_after_signing_up(
+    client, new_home
+):
+    (flow,) = _guides("arizona", "options")
+    _section_finished(_guest(client), flow)
+
+    _signup(client)
+
+    assert _guide_texts(_home(client)) == [
+        "Continue the Adult Name Change guide"
+    ]
+
+
 def test_answers_saved_from_chat_only_do_not_start_a_guide(client, new_home):
     _guides("arizona", "options")
     _answer(_signed_in_again(client))
