@@ -43,6 +43,8 @@ def socket_identity(scope: WebSocketScope) -> UserIdentity | None:
 
     SessionMiddleware(lambda _: HttpResponse()).process_request(request)
     request.user = get_user(request)
+    if features().new_home_and_terms and not terms_agreed(request):
+        return None
     if request.user.is_authenticated:
         if not isinstance(request.user, User):
             return None
@@ -50,8 +52,6 @@ def socket_identity(scope: WebSocketScope) -> UserIdentity | None:
             return None
         return user_identity_find(user=request.user)
     if session_is_expired(request.session, int(time.time())):
-        return None
-    if features().new_home_and_terms and not terms_agreed(request):
         return None
     key = request.session.session_key
     return user_identity_anonymous_find(session_key=key) if key else None

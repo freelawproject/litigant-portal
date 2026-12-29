@@ -297,7 +297,7 @@ def test_account_that_signed_in_before_sees_no_message(client, new_home):
     assert _message(_home(client)) is None
 
 
-def test_old_home_keeps_the_message_for_the_new_home(client, settings):
+def test_old_home_greets_with_the_toast_only(client, settings):
     settings.DEPLOYMENT_ENV = "prod"
     _signup(client)
 
@@ -306,7 +306,7 @@ def test_old_home_keeps_the_message_for_the_new_home(client, settings):
     assert TOAST in content
 
     settings.DEPLOYMENT_ENV = "dev"
-    assert _message(_home(client)) is not None
+    assert _message(_home(client)) is None
 
 
 def test_confirming_the_email_in_the_signup_browser_shows_the_message(

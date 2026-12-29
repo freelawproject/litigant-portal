@@ -9,15 +9,33 @@ import html
 import re
 import time
 import uuid
+from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.test import Client
+from django.contrib.auth.models import Group
+from django.db import connection
+from django.test import Client, RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
-from litigant_portal.app.models import TopicFlow, UserIdentity, VariableAnswer
-from litigant_portal.app.session import LAST_ACTIVITY_KEY, TERMS_AGREED_KEY
+from litigant_portal.app.models import (
+    TopicFlow,
+    UserIdentity,
+    UserProfile,
+    VariableAnswer,
+)
+from litigant_portal.app.permissions import COURT_ADMINS_GROUP, FLP_STAFF_GROUP
+from litigant_portal.app.services.user import user_terms_accept
+from litigant_portal.app.session import (
+    LAST_ACTIVITY_KEY,
+    TERMS_AGREED_AT_KEY,
+    TERMS_AGREED_KEY,
+    terms_agree,
+    terms_agreed,
+)
 from litigant_portal.app.terms import TERMS_VERSION
 from litigant_portal.app.urls import assistant_patterns
 from litigant_portal.app.views import topic_flow as topic_flow_views
@@ -127,6 +145,17 @@ def _agree(client):
     session = client.session
     session[TERMS_AGREED_KEY] = TERMS_VERSION
     session.save()
+
+
+def _user(version=None, group=None):
+    user = get_user_model().objects.create_user(
+        username="pat", email="pat@example.com", password="pw"
+    )
+    if version:
+        user_terms_accept(user=user, version=version)
+    if group:
+        user.groups.add(Group.objects.get(name=group))
+    return user
 
 
 def test_step_is_routed_at_before_you_start():
@@ -253,17 +282,143 @@ def test_visitor_who_agreed_to_an_older_version_sees_the_step(client, step_on):
     assert response.status_code == 200
 
 
-def test_signed_in_user_goes_straight_to_next(client, step_on):
-    user = get_user_model().objects.create_user(
-        username="pat", email="pat@example.com", password="pw"
-    )
-    client.force_login(user)
+def test_signed_in_user_who_agreed_goes_straight_to_next(client, step_on):
+    client.force_login(_user(TERMS_VERSION))
 
     response = client.get(STEP + "?next=/chat/")
 
     assert response.status_code == 302
     assert response["Location"] == "/chat/"
     assert TERMS_AGREED_KEY not in client.session
+
+
+def test_step_for_a_signed_in_user_has_no_signed_out_text(client, step_on):
+    client.force_login(_user())
+
+    main = _main(_step(client, "?next=/chat/"))
+
+    assert _text(re.search(r"<h1\b.*?</h1>", main, re.S).group()) == (
+        "Before you start"
+    )
+    text = _text(main)
+    assert "By continuing, you agree to our Terms of Use and Privacy" in text
+    assert "Agree and continue" in text
+    assert "Go back" in text
+    assert "not signed in" not in text
+    assert "without activity" not in text
+    assert "Create a free account" not in text
+    assert reverse("account_signup") not in main
+
+
+def _title(content):
+    return _text(re.search(r"<title>(.*?)</title>", content, re.S).group(1))
+
+
+def test_step_says_the_terms_changed_to_a_user_who_agreed_before(
+    client, step_on
+):
+    client.force_login(_user("2020-01-01"))
+
+    content = _step(client, "?next=/chat/")
+    main = _main(content)
+
+    assert _text(re.search(r"<h1\b.*?</h1>", main, re.S).group()) == (
+        "We updated our terms"
+    )
+    assert _title(content).startswith("We updated our terms")
+    text = _text(main)
+    assert "To continue, agree to our new Terms of Use and our Privacy" in text
+    assert "Before you start" not in content
+    assert "By continuing" not in text
+    links = _links(main)
+    assert links["Terms of Use"] == reverse("pages:terms")
+    assert links["Privacy Policy"] == reverse("pages:privacy")
+    assert "Agree and continue" in text
+
+
+@pytest.mark.parametrize(
+    "profile", [False, True], ids=["no-profile", "blank-version"]
+)
+def test_step_says_before_you_start_to_a_user_who_never_agreed(
+    client, step_on, profile
+):
+    user = _user()
+    if profile:
+        UserProfile.objects.create(user=user)
+    client.force_login(user)
+
+    content = _step(client)
+
+    assert _title(content).startswith("Before you start")
+    assert "We updated our terms" not in content
+    assert "By continuing, you agree to our Terms of Use" in _text(
+        _main(content)
+    )
+
+
+def test_step_says_before_you_start_to_a_visitor_with_an_older_version(
+    client, step_on
+):
+    session = client.session
+    session[TERMS_AGREED_KEY] = "2020-01-01"
+    session.save()
+
+    content = _step(client)
+
+    assert _title(content).startswith("Before you start")
+    assert "We updated our terms" not in content
+
+
+def test_step_reads_the_profile_once(client, step_on):
+    client.force_login(_user("2020-01-01"))
+
+    with CaptureQueriesContext(connection) as queries:
+        client.get(STEP)
+
+    reads = [q for q in queries if "app_userprofile" in q["sql"]]
+    assert len(reads) == 1
+
+
+def test_agreeing_to_changed_terms_stores_the_current_version(client, step_on):
+    user = _user("2020-01-01")
+    client.force_login(user)
+
+    client.post(STEP, {"next": "/chat/"})
+    response = client.get(STEP + "?next=/chat/")
+
+    assert UserProfile.objects.get(user=user).terms_version == TERMS_VERSION
+    assert response.status_code == 302
+    assert response["Location"] == "/chat/"
+
+
+def test_signed_in_user_agreeing_stores_it_on_the_account(client, step_on):
+    user = _user()
+    client.force_login(user)
+    before = timezone.now()
+
+    response = client.post(STEP, {"next": "/chat/?q=hello"})
+
+    assert response.status_code == 302
+    assert response["Location"] == "/chat/?q=hello"
+    profile = UserProfile.objects.get(user=user)
+    assert profile.terms_version == TERMS_VERSION
+    assert profile.terms_accepted_at >= before
+    assert TERMS_AGREED_KEY not in client.session
+
+
+def test_signed_in_user_who_agreed_is_not_asked_in_a_new_session(
+    step_on, guide
+):
+    user = _user()
+    first = Client()
+    first.force_login(user)
+    first.post(STEP, {"next": GUIDE})
+    second = Client()
+    second.force_login(user)
+
+    assert second.get(GUIDE).status_code == 200
+    assert second.get("/chat/").status_code == 200
+    assert "refused" not in _refusals(second, "/chat/briefcase/")
 
 
 def test_step_does_not_give_a_reader_a_session(client, step_on, settings):
@@ -350,14 +505,66 @@ def test_older_terms_version_is_asked_again(client, step_on, guide):
     assert _asked(client.get(GUIDE)) == GUIDE
 
 
-def test_signed_in_user_is_not_asked(client, step_on, guide):
-    user = get_user_model().objects.create_user(
-        username="pat", email="pat@example.com", password="pw"
-    )
-    client.force_login(user)
+def test_signed_in_user_who_agreed_is_not_asked(client, step_on, guide):
+    client.force_login(_user(TERMS_VERSION))
 
     assert client.get(GUIDE).status_code == 200
     assert client.get("/chat/").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "version", [None, "2020-01-01"], ids=["never-agreed", "older-version"]
+)
+@pytest.mark.parametrize("url", [GUIDE, "/chat/"], ids=["guide", "chat"])
+def test_signed_in_user_who_has_not_agreed_is_asked(
+    client, step_on, guide, version, url
+):
+    client.force_login(_user(version))
+
+    assert _asked(client.get(url)) == url
+
+
+@pytest.mark.parametrize(
+    "group",
+    [FLP_STAFF_GROUP, COURT_ADMINS_GROUP],
+    ids=["staff", "court-admin"],
+)
+def test_staff_and_court_admins_are_asked_but_admin_opens(
+    client, step_on, guide, group
+):
+    client.force_login(_user(group=group))
+
+    assert _asked(client.get("/chat/")) == "/chat/"
+    assert client.get(reverse("pages:admin_dashboard")).status_code == 200
+
+
+def test_signed_in_user_is_not_asked_with_the_switch_off(client, guide):
+    client.force_login(_user())
+
+    assert client.get(GUIDE).status_code == 200
+    assert client.get("/chat/").status_code == 200
+    assert "refused" not in _refusals(client, "/chat/briefcase/")
+
+
+def test_terms_agreed_reads_the_profile_once_per_request(
+    django_assert_num_queries,
+):
+    request = RequestFactory().get("/chat/")
+    request.user = _user(TERMS_VERSION)
+
+    with django_assert_num_queries(1):
+        assert terms_agreed(request)
+        assert terms_agreed(request)
+
+
+def test_terms_agreed_is_true_after_agreeing_in_the_same_request():
+    request = RequestFactory().get("/chat/")
+    request.user = _user()
+    assert not terms_agreed(request)
+
+    terms_agree(request)
+
+    assert terms_agreed(request)
 
 
 def test_nobody_is_asked_with_the_switch_off(client, guide):
@@ -365,8 +572,88 @@ def test_nobody_is_asked_with_the_switch_off(client, guide):
     assert client.get("/chat/").status_code == 200
 
 
+def _sign_in(client):
+    response = client.post(
+        reverse("account_login"),
+        {"login": "pat@example.com", "password": "pw"},
+    )
+    assert "_auth_user_id" in client.session
+    return response
+
+
+@pytest.mark.parametrize(
+    "version", [None, "2020-01-01"], ids=["never-agreed", "older-version"]
+)
+def test_agreement_on_the_step_is_kept_at_sign_in(
+    client, step_on, guide, version
+):
+    user = _user(version)
+    client.post(STEP, {"next": GUIDE})
+
+    _sign_in(client)
+
+    assert UserProfile.objects.get(user=user).terms_version == TERMS_VERSION
+    assert client.get(GUIDE).status_code == 200
+
+
+def test_kept_agreement_records_when_the_visitor_agreed(client, step_on):
+    user = _user()
+    before = int(time.time())
+    client.post(STEP, {"next": "/chat/"})
+    session = client.session
+    assert before <= session[TERMS_AGREED_AT_KEY] <= int(time.time())
+    session[TERMS_AGREED_AT_KEY] = before - 600
+    session.save()
+
+    _sign_in(client)
+
+    profile = UserProfile.objects.get(user=user)
+    assert profile.terms_accepted_at == datetime.fromtimestamp(
+        before - 600, tz=UTC
+    )
+
+
+def test_sign_in_without_agreeing_stores_nothing(client, step_on, guide):
+    user = _user()
+
+    _sign_in(client)
+
+    assert not UserProfile.objects.filter(user=user).exists()
+    assert _asked(client.get(GUIDE)) == GUIDE
+
+
+def test_sign_in_with_an_older_session_agreement_stores_nothing(
+    client, step_on, guide
+):
+    user = _user()
+    session = client.session
+    session[TERMS_AGREED_KEY] = "2020-01-01"
+    session.save()
+
+    _sign_in(client)
+
+    assert not UserProfile.objects.filter(user=user).exists()
+    assert _asked(client.get(GUIDE)) == GUIDE
+
+
+def test_sign_in_stores_nothing_with_the_switch_off(client):
+    user = _user()
+    _agree(client)
+
+    _sign_in(client)
+
+    assert not UserProfile.objects.filter(user=user).exists()
+
+
 @pytest.mark.parametrize("name", OPEN_PAGES)
 def test_open_pages_never_ask(client, step_on, name):
+    assert client.get(reverse(f"pages:{name}")).status_code == 200
+
+
+@pytest.mark.parametrize("name", OPEN_PAGES)
+def test_open_pages_never_ask_a_signed_in_user(client, step_on, name):
+    client.force_login(_user())
+
     assert client.get(reverse(f"pages:{name}")).status_code == 200
 
 
@@ -405,14 +692,20 @@ def test_chat_list_works_after_agreeing(client, step_on):
     assert client.get(reverse("assistant:thread_list")).status_code == 200
 
 
-def test_endpoints_do_not_refuse_a_signed_in_user(client, step_on):
-    user = get_user_model().objects.create_user(
-        username="pat", email="pat@example.com", password="pw"
-    )
-    client.force_login(user)
+def test_endpoints_do_not_refuse_a_signed_in_user_who_agreed(client, step_on):
+    client.force_login(_user(TERMS_VERSION))
 
     assert client.get(reverse("assistant:thread_list")).status_code == 200
     assert client.get("/chat/briefcase/").status_code == 200
+
+
+@pytest.mark.parametrize("url", [ASSISTANT_URLS[0], "/chat/briefcase/"])
+def test_endpoint_refuses_a_signed_in_user_who_has_not_agreed(
+    client, step_on, url
+):
+    client.force_login(_user())
+
+    assert "refused" in _refusals(client, url)
 
 
 @pytest.mark.parametrize("url", ASSISTANT_URLS + ANSWER_URLS)
