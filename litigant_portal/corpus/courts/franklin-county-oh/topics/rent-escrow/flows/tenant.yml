@@ -42,6 +42,19 @@ layout:
   - contacts
   - resources
 
+# Which of the court's contacts and resources this page shows, in order (#1233).
+contacts:
+  - rent_escrow_clerks
+  - self_help_center
+  - columbus_311
+  - columbus_tenant_hotline
+  - lasco
+
+resources:
+  - fc_auditor_search
+  - jfs_prc
+  - rentful_614
+
 # Each id is a citation target stored in user threads. Add ids, never rename them.
 sections:
   - id: overview

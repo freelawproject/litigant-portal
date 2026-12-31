@@ -16,7 +16,7 @@ from django.views.csrf import csrf_failure as _django_csrf_failure
 from django.views.decorators.http import require_http_methods, require_POST
 
 from litigant_portal.app.features import features
-from litigant_portal.app.selectors.site import contact_list, site_get
+from litigant_portal.app.selectors.site import site_get
 from litigant_portal.app.selectors.topic_flow import topic_flow_url_kwargs
 from litigant_portal.app.session import terms_agreed
 from litigant_portal.app.topic_flow import rows
@@ -41,6 +41,7 @@ from litigant_portal.state.selectors import (
     flow_next_component,
     flow_state,
     interview_anchor,
+    topic_flow_contact_list,
     variable_answer_unreviewed_names,
 )
 from litigant_portal.state.services import (
@@ -451,7 +452,7 @@ def topic_flow_download(request, court, topic, role, output_id):
 def _row_download(request, court, topic, role, output_id):
     """The ``calendar`` block as a ``.ics`` from the flow's deadline rows and
     the visitor's stored answers, or the ``contacts`` block as a ``.vcf``
-    from the URL's court's Contact rows. Any other id is 404. The UID
+    from the contacts the flow shows. Any other id is 404. The UID
     segment is the block name."""
     flow = topic_flow_row_get(court, topic, role)
     uid_prefix = f"{court}-{topic}-{role}-{output_id}"
@@ -469,7 +470,7 @@ def _row_download(request, court, topic, role, output_id):
         )
     if output_id == "contacts":
         return vcf_artifact(
-            contact_dicts(contact_list(court=court), id_attr="ref"),
+            contact_dicts(topic_flow_contact_list(flow=flow), id_attr="ref"),
             uid_prefix=uid_prefix,
             filename="contacts.vcf",
         )

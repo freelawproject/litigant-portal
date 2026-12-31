@@ -73,6 +73,25 @@ class FlowStateType:
         return [self.answers[name] for name in self.projection.answered]
 
 
+def _chosen_rows(rows: list, keys: list[str]) -> list:
+    """The rows a flow chose by key, in its order, or all when it chose
+    none."""
+    if not keys:
+        return rows
+    by_key = {row.key: row for row in rows}
+    return [by_key[key] for key in keys if key in by_key]
+
+
+def topic_flow_contact_list(*, flow: TopicFlow) -> list[Contact]:
+    """The court contacts this flow shows."""
+    return _chosen_rows(contact_list(court=flow.topic.court), flow.contacts)
+
+
+def topic_flow_resource_list(*, flow: TopicFlow) -> list[Resource]:
+    """The court resources this flow shows."""
+    return _chosen_rows(resource_list(court=flow.topic.court), flow.resources)
+
+
 def flow_state(
     *,
     identity: UserIdentity | None,
@@ -85,11 +104,11 @@ def flow_state(
 
     Anonymous reads use an empty snapshot without creating an identity.
     Writes always resolve a real identity through the request middleware.
-    The court's contacts and resources are read here so every caller
+    The flow's contacts and resources are read here so every caller
     projects the same components.
     """
-    contacts = contact_list(court=flow.topic.court)
-    resources = resource_list(court=flow.topic.court)
+    contacts = topic_flow_contact_list(flow=flow)
+    resources = topic_flow_resource_list(flow=flow)
     variables = {v.name: v for v in Variable.objects.filter(in_schema=True)}
     answers = {}
     if identity is None:

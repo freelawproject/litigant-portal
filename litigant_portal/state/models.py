@@ -59,6 +59,10 @@ class TopicFlow(BaseModel):
     enabled = models.BooleanField(default=False)
     order = models.PositiveIntegerField(default=0)
     layout = models.JSONField(default=list, blank=True)
+    # Keys of the court's contacts and resources this flow shows, in order.
+    # Empty shows all of them.
+    contacts = models.JSONField(default=list, blank=True)
+    resources = models.JSONField(default=list, blank=True)
     interview_reference = models.CharField(max_length=255, blank=True)
     interview_prefill = models.JSONField(default=dict, blank=True)
 
