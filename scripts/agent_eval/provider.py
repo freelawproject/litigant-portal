@@ -7,13 +7,11 @@ import os
 import time
 from contextlib import ExitStack
 from contextvars import ContextVar
-from typing import TYPE_CHECKING
+from typing import NamedTuple
 from unittest.mock import patch
 
+from .bedrock import US_REGIONS, model_class
 from .schema import GradingConfig
-
-if TYPE_CHECKING:
-    from litigant_portal.agents.bedrock import ResolvedBedrockModel
 
 _OBSERVING = ContextVar("agent_eval_observing", default=False)
 REQUEST_FIELDS = {
@@ -62,7 +60,32 @@ def safe(value):
     return value
 
 
-def _bedrock_pricing_target(model: str) -> "ResolvedBedrockModel | None":
+class _PricingTarget(NamedTuple):
+    region: str
+    billing_model: str
+
+    def pricing_model(self, rates: dict) -> str:
+        model = self.billing_model
+        regional = (
+            f"bedrock_mantle/{self.region}/{model.removeprefix('bedrock_mantle/')}"
+            if model.startswith("bedrock_mantle/")
+            else f"bedrock/{self.region}/{model}"
+        )
+        if regional in rates:
+            return regional
+        # A commercial US GPT release can be priced under its US profile.
+        if (
+            model not in rates
+            and not self.region.startswith("us-gov-")
+            and model.startswith("openai.")
+            and model_class(model)
+            and f"us.{model}" in rates
+        ):
+            return f"us.{model}"
+        return model
+
+
+def _bedrock_pricing_target(model: str) -> _PricingTarget | None:
     """
     Interpret known qualified routes without discovery or Django startup.
     """
@@ -79,11 +102,9 @@ def _bedrock_pricing_target(model: str) -> "ResolvedBedrockModel | None":
             billing_model = f"bedrock_mantle/{model_id}"
         case _:
             return None
-    from litigant_portal.agents.bedrock import US_REGIONS, ResolvedBedrockModel
-
     if region not in US_REGIONS:
         return None
-    return ResolvedBedrockModel(model, region, billing_model=billing_model)
+    return _PricingTarget(region, billing_model)
 
 
 def usage_cost(response, model: str, config: GradingConfig) -> dict:
@@ -115,21 +136,15 @@ def usage_cost(response, model: str, config: GradingConfig) -> dict:
     if incoming is None or outgoing is None:
         return result
     override = config.prices.get(model)
-    target = None
-    if override is None:
-        try:
-            target = _bedrock_pricing_target(model)
-        except ImportError:
-            return result
+    target = _bedrock_pricing_target(model)
     if override is None and target is not None:
-        from litigant_portal.agents.bedrock import model_class
 
         def identity(value: str) -> tuple[str, str] | None:
             candidate = _bedrock_pricing_target(value)
             if candidate:
                 if candidate.region != target.region:
                     return None
-                value = candidate.billing_model or value
+                value = candidate.billing_model
             return model_class(
                 value.removeprefix("bedrock_mantle/").removeprefix("us.")
             )
@@ -160,7 +175,9 @@ def usage_cost(response, model: str, config: GradingConfig) -> dict:
         ) / 1_000_000
         return result
     try:
-        pricing_model = target.pricing_model() if target else model
+        pricing_model = (
+            target.pricing_model(litellm.model_cost) if target else model
+        )
         info = (
             litellm.model_cost.get(pricing_model, {})
             if target
@@ -181,7 +198,11 @@ def usage_cost(response, model: str, config: GradingConfig) -> dict:
             },
         }
         cost = (
-            target.completion_cost(usage)
+            litellm.completion_cost(
+                completion_response={"usage": usage},
+                model=pricing_model,
+                region_name=target.region,
+            )
             if target
             else litellm.completion_cost(
                 completion_response=response, model=model

@@ -7,8 +7,6 @@ import os
 import sys
 from pathlib import Path
 
-from litigant_portal.agents.bedrock import BedrockModelUnavailable
-
 from .schema import HERE, ROOT, Config, Weights, read_config
 
 
@@ -180,6 +178,6 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
         sys.exit(130)
-    except (ValueError, OSError, RuntimeError, BedrockModelUnavailable) as exc:
+    except (ValueError, OSError, RuntimeError) as exc:
         print(f"agent-eval: {exc}", file=sys.stderr)
         sys.exit(1)

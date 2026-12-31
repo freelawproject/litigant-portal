@@ -3,9 +3,9 @@ Adapters for the raw provider and the application chat service.
 """
 
 import asyncio
-import os
 from pathlib import Path
 
+from .bedrock import responses
 from .provider import close_stream, data
 from .schema import normalize_system
 
@@ -50,22 +50,8 @@ async def raw(case, model: str, emit, invocation_options=None) -> dict:
 
 
 async def _raw_turn(messages: list[dict], options: dict, on_text) -> str:
-    import litellm
-    from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
-
-    client = AsyncHTTPHandler()
     reply = []
-    try:
-        stream = await litellm.aresponses(
-            **options,
-            input=messages,
-            api_key=os.environ["AWS_BEARER_TOKEN_BEDROCK"],
-            client=client,
-            stream=True,
-            store=False,
-            num_retries=0,
-            caching=False,
-        )
+    async with responses(options, input=messages, stream=True) as stream:
         terminal = None
         try:
             async for chunk in stream:
@@ -113,8 +99,6 @@ async def _raw_turn(messages: list[dict], options: dict, on_text) -> str:
                 "Raw model returned an unsupported output item."
             )
         return "".join(reply)
-    finally:
-        await client.close()
 
 
 def current(

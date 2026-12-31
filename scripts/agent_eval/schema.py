@@ -17,8 +17,7 @@ from pydantic import (
     model_validator,
 )
 
-from litigant_portal.agents.bedrock import model_tiers
-
+from .bedrock import MODEL_LABELS
 from .models import pinned_evaluator_options
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -140,7 +139,7 @@ class Config(GradingConfig):
             raise ValueError("The current system requires at least one judge.")
         if self.legacy_fast_model is not None:
             aliases.append(self.legacy_fast_model)
-        if not set(aliases) <= model_tiers().keys():
+        if not set(aliases) <= MODEL_LABELS.keys():
             raise ValueError("Select enabled auto/ model identifiers.")
         pinned_evaluator_options(self.evaluator_model)
         return self

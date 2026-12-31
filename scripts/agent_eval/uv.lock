@@ -1138,16 +1138,22 @@ name = "litigant-portal-agent-eval"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "boto3" },
+    { name = "botocore" },
     { name = "litellm", extra = ["mcp"] },
     { name = "matplotlib" },
+    { name = "openai" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "boto3", specifier = ">=1.43.41" },
+    { name = "botocore", specifier = ">=1.43.41" },
     { name = "litellm", extras = ["mcp"], specifier = "==1.111.1" },
     { name = "matplotlib", specifier = ">=3.11.2" },
+    { name = "openai", specifier = ">=2.24.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]

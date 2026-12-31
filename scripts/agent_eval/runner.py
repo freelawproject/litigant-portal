@@ -340,9 +340,19 @@ def worker(run: Path, path: Path, grading: bool):
 
 
 def run_suite(config: Config, output: Path) -> Path:
-    from .remote import ContainerWorker
+    needs_db = any(system != "raw" for system in config.systems)
+    if needs_db:
+        from litigant_portal.agents.bedrock import BedrockModelUnavailable
 
-    resolved = models.resolve_models(config)
+        from .remote import ContainerWorker
+
+        try:
+            resolved = models.resolve_models(config)
+        except BedrockModelUnavailable as error:
+            raise ValueError(str(error)) from error
+    else:
+        resolved = models.resolve_models(config)
+
     run, cases = make_run(config, output)
     print(f"Results: {run}", flush=True)
     manifest_path = run / "manifest.json"
@@ -350,7 +360,6 @@ def run_suite(config: Config, output: Path) -> Path:
     manifest["resolved_models"] = resolved
     write_json(manifest_path, manifest)
     verify_references(run, manifest)
-    needs_db = any(system != "raw" for system in config.systems)
     try:
         rng = random.Random(config.seed)
         with ContainerWorker(run) if needs_db else nullcontext() as remote:
