@@ -1,0 +1,13 @@
+# Rent escrow topic metadata (Topic model fields). The folder name is the
+# topic slug. Separate from eviction (#1387): the tenant starts this one,
+# because the landlord isn't making repairs.
+
+title: 'Rent Escrow'
+subtitle: 'Paying your rent to the court until your landlord makes repairs'
+description: 'Pay rent to the court until repairs are made'
+icon: banknotes
+meta_description: 'Learn how rent escrow works for tenants in Franklin County whose landlord is not making repairs. General legal information for self-represented litigants.'
+prompts:
+  - "My landlord isn't making repairs. What are my rights?"
+  - 'How do I start rent escrow?'
+order: 1

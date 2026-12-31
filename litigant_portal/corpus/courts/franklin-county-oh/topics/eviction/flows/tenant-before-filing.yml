@@ -1,34 +1,11 @@
 # Eviction (Franklin County, OH), TENANT role, before a case is filed
 # (#1210). Built from the decision tree's pre-filing path (Taylor and
-# Jordan, #722) and the Self Help Center's rent escrow guide (April 2026),
-# both in pilot-sources/franklin-county-oh/ (the tree in _local/). The escrow
-# application form is #1211.
+# Jordan, #722) in pilot-sources/franklin-county-oh/_local/. Rent escrow is its
+# own topic (#1387).
 
 name: 'Before an Eviction Case Is Filed (Tenant)'
 enabled: true
 order: 0
-
-# Warm handoff to the docassemble interview that fills the Application to
-# Deposit Rent with the Clerk (#1211). Only reviewed answers are sent.
-handoff:
-  interview_reference: 'docassemble.fceviction:data/questions/rent-escrow.yml'
-  interview_prefill:
-    first_name: tenant_first
-    middle_name: tenant_middle
-    last_name: tenant_last
-    street_address: tenant_street
-    city: tenant_city
-    state: tenant_state
-    zip_code: tenant_zip
-    phone_number: tenant_phone
-    eviction_landlord_name: landlord_name
-    eviction_landlord_street: landlord_street
-    eviction_landlord_city: landlord_city
-    eviction_landlord_state: landlord_state
-    eviction_landlord_zip: landlord_zip
-    eviction_landlord_phone: landlord_phone
-    eviction_rent_amount: rent_amount
-    eviction_next_rent_due_date: next_rent_due_date
 
 # The page, top to bottom.
 layout:
@@ -37,13 +14,10 @@ layout:
   - notice_to_leave
   - rent_due_date
   - behind_on_rent
-  - repairs
-  - rent_escrow
   - ending_the_lease
   - retaliation
   - keep_records
   - interview
-  - packet
   - calendar
   - contacts
   - resources
@@ -53,7 +27,7 @@ sections:
   - id: overview
     heading: 'Before an eviction case is filed'
     content: |
-      This page is for tenants in Franklin County whose landlord has warned them about eviction, or who have problems with their home, but who have not received any papers from the court. If you already received a summons or complaint from Franklin County Municipal Court, use the page for responding to an eviction case instead.
+      This page is for tenants in Franklin County whose landlord has warned them about eviction, but who have not received any papers from the court. If you already received a summons or complaint from Franklin County Municipal Court, use the page for responding to an eviction case instead.
 
       Only a court can order you to leave your home. It is illegal for a landlord to change your locks, shut off your utilities, or put your belongings outside to force you out. If any of that is happening, call local law enforcement and a legal aid attorney right away, and keep receipts for anything it costs you. You may be able to recover that money.
 
@@ -88,7 +62,7 @@ sections:
     content: |
       Your rent is due on the day your lease says it is due. A grace period does not change that. If your lease says rent is due on the 1st and late fees start after the 5th, your rent is still due on the 1st, and paying on the 2nd is paying late.
 
-      This date matters for two things on this page. Rent escrow only works if you start it on or before the day rent is due. And some protections, like the retaliation defense, do not apply to a tenant who is behind on rent.
+      This date matters because some protections, like the retaliation defense, do not apply to a tenant who is behind on rent.
 
   - id: behind_on_rent
     heading: 'If you are behind on rent'
@@ -99,40 +73,10 @@ sections:
 
       If you cannot pay what you owe, apply for rental assistance as early as you can. Franklin County Job and Family Services runs the Prevention, Retention and Contingency (PRC) emergency assistance program, and Rentful 614 lists other housing help in Central Ohio. Both are in the resources at the end of this page.
 
-      If you are behind on rent, catch up before starting rent escrow. The court will likely give escrowed rent to the landlord if you were behind when you started.
-
-  - id: repairs
-    heading: 'Getting repairs made'
-    content: |
-      Ohio law requires landlords to keep a rental home fit and livable. That includes following building, housing, health, and safety codes; keeping plumbing, electrical, heating, and air conditioning they supplied in working order; supplying running water, hot water, and heat; and getting rid of pests like bedbugs, roaches, and rats. A lease cannot make you responsible for these repairs. You pay only for damage you or your guests caused.
-
-      Step 1: ask for the repairs in writing. Even if you already called or talked to your landlord, and even if the city already sent the landlord a code violation notice, you still need to send your own written request listing each repair. A letter, email, or text all count. If you mail a letter, keep a copy and ask the post office for a certificate of mailing, which costs less than $2. If you email or text, keep screenshots that show the landlord received it.
-
-      Send the request to the person or place where you normally pay rent. If you do not know your landlord's name or address, look up your rental's address on the Franklin County Auditor's website, which lists the owner.
-
-      Step 2: wait a reasonable time. The law gives the landlord a reasonable time to fix the problem, never more than 30 days. For a serious problem that can be fixed quickly, like a broken furnace in winter, a reasonable time can be just a few days. Enter the date you sent your request below to see the 30-day limit on your calendar.
-
-      Step 3: if the repairs are still not made, you can choose to end your lease and move, or start rent escrow with the court.
-
-  - id: rent_escrow
-    heading: 'Rent escrow: paying rent to the court until repairs are made'
-    content: |
-      Rent escrow lets you pay your rent to the court instead of your landlord. The court holds the money, and the landlord should not get it until the repairs are made. Before you start, you must have asked for repairs in writing, waited a reasonable time, and be current on rent.
-
-      Start on or before the day your rent is due. If rent is due on the 1st, go on the 1st or a few days before. Starting during a grace period can mean the court finds you were behind and gives the money to the landlord.
-
-      Bring your rent (cash or money order only) and a copy of your written repair request to the Rent Escrow window on the 3rd floor of the Municipal Court, 375 South High Street, Monday through Friday, 8 a.m. to 4 p.m. You need an Application to Deposit Rent with the Clerk. This page can fill it in for you ahead of time, or the clerk gives you a blank one. Do not sign it until you are in front of the clerk or a notary: it must be notarized, and the escrow clerks can notarize it for you.
-
-      There is no filing fee. The court keeps 1% of the rent you deposit. The clerk tells your landlord that you are escrowing rent. Every month until the repairs are made, pay your full rent to the court on time.
-
-      When you start escrow, you can also ask the court in a motion to order the repairs, lower your rent until repairs are made, or release escrowed money to you to pay for repairs yourself. Without a motion, the court probably will not schedule a hearing, and you may pay into escrow without getting repairs.
-
-      Escrow does not apply if your landlord rents out three or fewer homes and told you so in writing, or if you are a student living in college housing. The landlord's notice only counts if it was in your written lease or, if you have no written lease, given to you in writing when you moved in.
-
   - id: ending_the_lease
     heading: 'Ending your lease because of repairs'
     content: |
-      Instead of escrow, you can end your lease and move out if you asked for repairs in writing, waited a reasonable time, the problems were not fixed, and you are current on rent. Like escrow, this option does not apply if your landlord rents out three or fewer homes and told you so in writing, or if you are a student in college housing. If the landlord has started repairs in good faith, you may not have this right. If you have a housing voucher or subsidized housing, talk to your housing authority first, because that housing is hard to replace.
+      You can end your lease and move out if you asked for repairs in writing, waited a reasonable time (never more than 30 days), the problems were not fixed, and you are current on rent. This option does not apply if your landlord rents out three or fewer homes and told you so in writing, or if you are a student in college housing. The landlord's notice only counts if it was in your written lease or, if you have no written lease, given to you in writing when you moved in. If the landlord has started repairs in good faith, you may not have this right. If you have a housing voucher or subsidized housing, talk to your housing authority first, because that housing is hard to replace.
 
       Send a second letter saying the date you will move out and how you will return the keys, and keep a copy with a certificate of mailing. You owe rent only for the days you are still there. Get a receipt when you return the keys.
 
@@ -155,57 +99,13 @@ sections:
 interview:
   - id: interview-your-notice-and-repair-dates
     legacy_anchor: interview-1
-    title: 'Your notice and repair dates'
+    title: 'Your notice date'
     variables:
       - eviction_notice_received_date
-      - eviction_repair_request_date
-  # For the escrow application (#1211). Answers the tenant already gave on
-  # another Franklin page show here filled in.
-  - id: interview-your-rent
-    title: 'Your rent'
-    variables:
-      - eviction_rent_amount
-      - eviction_next_rent_due_date
-  - id: interview-your-landlord
-    title: 'Your landlord'
-    description: 'The person or company you pay rent to.'
-    variables:
-      - eviction_landlord_name
-      - eviction_landlord_street
-      - eviction_landlord_city
-      - eviction_landlord_state
-      - eviction_landlord_zip
-      - eviction_landlord_phone
-  - id: interview-your-name-and-contact-information
-    title: 'Your name and contact information'
-    description: 'This goes on your application so the court and your landlord can reach you.'
-    variables:
-      - first_name
-      - middle_name
-      - last_name
-      - street_address
-      - city
-      - state
-      - zip_code
-      - phone_number
-
-# The filing packet.
-packet:
-  - form: fc-eviction-rent-escrow
 
 deadlines:
-  - id: escrow_start
-    label: 'Rent due: start rent escrow by this day, or the last weekday before'
-    description: 'Bring your rent and the application to the Rent Escrow window on or before the day rent is due. If that day is a weekend or a court holiday, go on the last weekday before it. Starting late, even during a grace period, can mean the court gives the money to your landlord.'
-    offset_days: 0
-    offset_from: eviction_next_rent_due_date
   - id: earliest_filing
     label: 'Earliest day your landlord can file'
     description: 'A landlord must wait at least three full days after the Notice to Leave before filing. The day it was posted does not count, and the last day cannot be a Sunday or legal holiday. This is a good window to pay what you owe or reach a written agreement.'
     offset_days: 4
     offset_from: eviction_notice_received_date
-  - id: repair_time_limit
-    label: 'Longest your landlord has to make repairs'
-    description: 'The law gives a landlord a reasonable time to make repairs, never more than 30 days, and less for serious problems that can be fixed quickly. After that, you can choose rent escrow or ending your lease, as long as you are current on rent.'
-    offset_days: 30
-    offset_from: eviction_repair_request_date

@@ -14,7 +14,7 @@ can reproduce the Topic Flow → docassemble handoff fill locally.
 | `objection.pdf`            | Objection to the Magistrate's Decision, the court's own fillable form (#1214)                                                                           |
 | `after-judgment.yml`       | The after-judgment page's interview: one route per filing, the Objection today                                                                          |
 | `rent-escrow.pdf`          | Application to Deposit Rent with the Clerk, rev. 2/14/2014, made fillable (#1211)                                                                       |
-| `rent-escrow.yml`          | Interview that fills it, from the before-filing page, after an eligibility check                                                                        |
+| `rent-escrow.yml`          | Interview that fills it, from the rent escrow page, after an eligibility check                                                                          |
 | `personas.yml`             | Test answers for `make interview-fill`; `taylor` takes the counterclaim branch, `jamie` the Objection, `taylor-escrow` the rent escrow application      |
 | `lp-branding.css`          | Litigant Portal look on docassemble (copy of `../nd-name-change/lp-branding.css`)                                                                       |
 
