@@ -3,6 +3,7 @@
 exclude: ^litigant_portal/app/migrations/
 default_language_version:
   python: 'python3.13'
+  node: 'lts'
 ci:
   autoupdate_schedule: quarterly
   skip: [uv-lock-check]
