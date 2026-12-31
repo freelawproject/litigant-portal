@@ -46,7 +46,18 @@ Replace `/path/to/run` and the comparison paths with the output directories prin
 The CLI is `python -m scripts.agent_eval` in the evaluation environment, run
 from the repository root. Edit [config.yml](config.yml) for the systems, model
 selections, judges, repetitions, cases, timeout, seed, weights, and pricing overrides.
-`models` and `judges` use the application's enabled `auto/` identifiers and common names from `MODEL_MAPPING`. The runner discovers the Bedrock catalog once, resolves the selected families, and saves concrete versions and invocation options in `manifest.json` before attempts begin. All selected systems use the same candidate version; application modes require a tool-capable route. Unavailable selections fail before inference. Config loading and reports remain offline.
+`models` and `judges` use the `auto/` identifiers in [bedrock.py](bedrock.py).
+The runner resolves the selected families once and saves concrete versions and
+invocation options in `manifest.json` before attempts begin.
+
+- Raw-only runs use [raw_catalog.py](raw_catalog.py) to select the newest
+  available streaming release. For the same release, regional Converse takes
+  priority over Mantle, followed by a US inference profile.
+- Runs with `no_judge` or `current` use the application's catalog to select a
+  tool-capable candidate. A paired raw prompt uses that exact route through
+  the evaluator's own Bedrock client. Only the chat modes call `chat.run()`.
+
+Unavailable selections fail before inference. Config loading and reports remain offline.
 
 `current` runs every candidate/judge pair. `raw` and `no_judge` each run once per candidate, without a judge axis. Multiply the selected configurations by the number of selected cases and repetitions to get the planned answer attempts. External grading makes a separate call for each completed answer. `--judges` overrides the list for one run; `current` requires at least one judge. Candidate and judge selections may overlap.
 
@@ -55,8 +66,9 @@ selections, judges, repetitions, cases, timeout, seed, weights, and pricing over
 Raw-only runs can select a different route from mixed runs because application modes require tool support. Compare the concrete versions and invocation routes recorded in the manifests and call records before comparing latency or cost across runs; matching `auto/` aliases alone is insufficient.
 
 Orchestration, raw calls, judging, and charts run locally. Export
-`AWS_BEARER_TOKEN_BEDROCK` locally for catalog discovery, raw calls, and judging. Raw-only runs,
-judging saved answers, and offline reports do not require Docker.
+`AWS_BEARER_TOKEN_BEDROCK` locally for catalog discovery, raw calls, and judging.
+Raw-only runs, grading saved answers, recovery, and reporting work with just
+`scripts/agent_eval/` and its locked Python dependencies.
 
 Both application modes require the usual **already-running** Django and PostgreSQL development containers. The runner uses `docker compose exec -T django` to upload a temporary Python worker and the run's frozen references, including binary assets. The worker imports the container's app and uses its credentials, but creates and migrates its own database. The PostgreSQL role must be able to create and drop databases. Conversation records are exported to the run artifacts before the temporary database is deleted. Setup and migrations are excluded from answer latency.
 
@@ -169,7 +181,7 @@ external grading costs are separate. Missing usage/pricing keeps total cost unkn
 priced calls even when another call's cost is missing. These are estimates;
 SDK-internal retries without usage cannot be reconstructed as billed costs.
 
-Qualified Bedrock routes use the application's region-aware pricing rules, while recorded requests retain their invocation identifiers. Pricing snapshots record the effective pricing identifier and rates. Exact price-override keys take precedence; otherwise an unambiguous override for the same Bedrock family and release applies across route formats. Overrides qualified for another region or release do not match, and ambiguous overrides leave cost unknown.
+The evaluator prices qualified Bedrock routes by region and records the original invocation identifiers. Pricing snapshots record the effective pricing identifier and rates. Exact price-override keys take precedence. Otherwise an unambiguous override for the same Bedrock family and release applies across route formats. Overrides qualified for another region or release do not match, and ambiguous overrides leave cost unknown.
 
 ## Artifacts and manual checks
 

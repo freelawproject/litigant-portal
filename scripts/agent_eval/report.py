@@ -7,8 +7,7 @@ from collections import Counter
 from pathlib import Path
 from statistics import mean, median, pstdev
 
-from litigant_portal.agents.bedrock import MODEL_MAPPING
-
+from .bedrock import MODEL_LABELS
 from .judge import (
     injection_failures,
     judgment_path,
@@ -331,14 +330,16 @@ def summarize(run: Path, weights: Weights | None = None) -> dict:
                     {
                         "system": system,
                         "model": model,
-                        "model_label": MODEL_MAPPING.get(model, model),
+                        "model_label": MODEL_LABELS.get(model, model),
                         "model_ids": list(
                             dict.fromkeys(row["model_id"] for row in rows)
                         ),
                         "judge": runtime_judge,
-                        "judge_label": MODEL_MAPPING.get(
+                        "judge_label": MODEL_LABELS.get(
                             runtime_judge, runtime_judge
-                        ),
+                        )
+                        if runtime_judge is not None
+                        else None,
                         "group": group,
                         "planned": planned,
                         "recorded": len(rows),

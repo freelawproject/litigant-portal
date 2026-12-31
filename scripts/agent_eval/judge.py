@@ -4,12 +4,12 @@ Grade saved answers, then apply deterministic checks and versioned weights.
 
 import json
 import math
-import os
 import re
 import unicodedata
 from pathlib import Path
 from statistics import mean
 
+from .bedrock import responses
 from .models import evaluator_options
 from .provider import data
 from .schema import (
@@ -457,9 +457,6 @@ def paid_calls(run: Path, path: Path) -> tuple[Path, list[dict]]:
 async def evaluate(
     record: dict, config, run: Path, protocol: dict, capture=lambda text: None
 ) -> dict:
-    import litellm
-    from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
-
     case = Case.model_validate(record["case"])
     references = {
         path: (run / "references" / path).read_text()
@@ -482,22 +479,13 @@ async def evaluate(
     instructions += "\nReturn only JSON matching this schema:\n" + json.dumps(
         protocol["schema"]
     )
-    client = AsyncHTTPHandler()
-    try:
-        response = await litellm.aresponses(
-            **evaluator_options(config.evaluator_model),
-            api_key=os.environ["AWS_BEARER_TOKEN_BEDROCK"],
-            client=client,
-            instructions=instructions,
-            input=json.dumps(payload),
-            stream=False,
-            store=False,
-            num_retries=0,
-            caching=False,
-        )
-    finally:
-        await client.close()
-    result = data(response)
+    async with responses(
+        evaluator_options(config.evaluator_model),
+        instructions=instructions,
+        input=json.dumps(payload),
+        stream=False,
+    ) as response:
+        result = data(response)
     if result.get("status") != "completed":
         raise ValueError("Judge did not complete its response.")
     text = "".join(

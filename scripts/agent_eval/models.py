@@ -1,18 +1,32 @@
 """
-Resolve evaluation selections through the application's Bedrock catalog.
+Freeze the candidate routes for a run and preserve the saved grader route.
 """
 
 import os
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from litigant_portal.agents import bedrock
+from .bedrock import mantle_options
 
 if TYPE_CHECKING:
     from .schema import Config
 
 
 def resolve_models(config: "Config") -> dict:
+    if config.systems == ["raw"]:
+        from .raw_catalog import resolve
+
+        candidates = resolve(config.models)
+        return {
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "models": candidates,
+            "judges": {},
+            "fast": None,
+        }
+
+    # When comparing with chat, freeze one tool-capable route for both systems.
+    from litigant_portal.agents import bedrock
+
     policy = bedrock.BedrockPolicy(
         os.environ.get("AWS_REGION", "us-east-1"),
         os.environ.get("BEDROCK_ALLOWED_GEOGRAPHY", "US"),
@@ -20,12 +34,7 @@ def resolve_models(config: "Config") -> dict:
     catalog = bedrock.discover_catalog(
         policy, os.environ.get("AWS_BEARER_TOKEN_BEDROCK", "")
     )
-    application = any(system != "raw" for system in config.systems)
-    required = (
-        bedrock.model_requirements("assistant")
-        if application
-        else frozenset({"text", "stream"})
-    )
+    required = bedrock.model_requirements("assistant")
     candidates = {
         model: bedrock.resolve_catalog(
             catalog, policy, model, required
@@ -39,34 +48,29 @@ def resolve_models(config: "Config") -> dict:
         for model in config.judges
         if "current" in config.systems
     }
-    fast = None
-    if application:
-        preference = config.legacy_fast_model
-        if preference is None:
-            available = {}
-            for model in bedrock.model_tiers():
-                try:
-                    available[model] = bedrock.resolve_catalog(
-                        catalog,
-                        policy,
-                        model,
-                        bedrock.model_requirements("fast"),
-                    )
-                except bedrock.BedrockModelUnavailable:
-                    continue
-            fast = available[bedrock.default_model("fast", available)]
-        else:
-            fast = bedrock.resolve_catalog(
-                catalog,
-                policy,
-                preference,
-                bedrock.model_requirements("fast"),
-            )
+    preference = config.legacy_fast_model
+    if preference is None:
+        available = {}
+        for model in bedrock.model_tiers():
+            try:
+                available[model] = bedrock.resolve_catalog(
+                    catalog,
+                    policy,
+                    model,
+                    bedrock.model_requirements("fast"),
+                )
+            except bedrock.BedrockModelUnavailable:
+                continue
+        fast = available[bedrock.default_model("fast", available)]
+    else:
+        fast = bedrock.resolve_catalog(
+            catalog, policy, preference, bedrock.model_requirements("fast")
+        )
     return {
         "discovered_at": datetime.now(UTC).isoformat(),
         "models": candidates,
         "judges": judges,
-        "fast": fast.invocation_options(small_task=True) if fast else None,
+        "fast": fast.invocation_options(small_task=True),
     }
 
 
@@ -80,22 +84,7 @@ def pinned_evaluator_options(model: str) -> dict[str, str]:
             "evaluator_model must be bedrock_mantle/REGION/MODEL_ID."
         )
     _, region, model_id = parts
-    identity = bedrock.model_class(model_id)
-    if region not in bedrock.US_REGIONS or identity is None:
-        raise ValueError(
-            "Select a versioned Mantle evaluator in a reviewed US region."
-        )
-    definition = bedrock.model_series(identity[0])
-    if not definition.mantle_capabilities:
-        raise ValueError("Select a versioned Mantle evaluator model.")
-    return bedrock.ResolvedBedrockModel(
-        model=model,
-        region=region,
-        api_base=(
-            f"https://bedrock-mantle.{region}.api.aws/{definition.mantle_base}"
-        ),
-        billing_model=f"bedrock_mantle/{model_id}",
-    ).invocation_options()
+    return mantle_options(region, model_id)
 
 
 def evaluator_options(model: str) -> dict[str, str]:

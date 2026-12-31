@@ -266,7 +266,7 @@ def run(
     intent: Literal["message", "open"] = "message",
 ) -> Iterator[workers.ChatEventType]:
     """
-    Run the agent inline for evaluations.
+    Run one conversation turn inline without submitting a worker job.
     Resolve the model before creating a thread or returning the stream.
     """
     if intent not in {"message", "open"} or (
