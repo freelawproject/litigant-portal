@@ -684,6 +684,8 @@ _FILLED_BLOCKS = {
             }
         ]
     },
+    "contacts": {"contacts": ["clerk"]},
+    "resources": {"resources": ["guide"]},
 }
 
 
@@ -1303,6 +1305,70 @@ def test_an_unknown_contact_kind_is_rejected():
     data["courts"]["north-dakota"]["contacts"][0]["kind"] = "bailiff"
     with pytest.raises(ValidationError):
         CorpusSchema.model_validate(data)
+
+
+# The contacts and resources a flow chooses (#1233)
+
+
+@pytest.mark.parametrize(
+    ("field", "entry"), [("contacts", "clerk"), ("resources", "guide")]
+)
+def test_a_flow_chooses_from_its_courts_entries(field, entry):
+    data = _corpus_data()
+    data["flows"][("north-dakota", "pets", "standard")][field] = [entry]
+    flow = CorpusSchema.model_validate(data).flows[
+        ("north-dakota", "pets", "standard")
+    ]
+    assert getattr(flow, field) == [entry]
+
+
+# "guide" is a resource and "clerk" a contact, so neither fits the other list.
+@pytest.mark.parametrize(
+    ("field", "entry"),
+    [
+        ("contacts", "nobody"),
+        ("contacts", "guide"),
+        ("contacts", "other_clerk"),
+        ("resources", "nothing"),
+        ("resources", "clerk"),
+    ],
+)
+def test_a_flow_cannot_choose_an_entry_its_court_lacks(field, entry):
+    data = _corpus_data()
+    data["courts"]["other-court"] = {
+        "name": "Other",
+        "court_name": "Other Court",
+        "contacts": [{"id": "other_clerk", "name": "Other Clerk"}],
+    }
+    data["flows"][("north-dakota", "pets", "standard")][field] = [entry]
+    with pytest.raises(
+        ValidationError, match=f"{field} not defined by its court.*{entry}"
+    ):
+        CorpusSchema.model_validate(data)
+
+
+@pytest.mark.parametrize("field", ["contacts", "resources"])
+def test_a_flow_chooses_an_entry_once(field):
+    with pytest.raises(ValidationError, match="clerk"):
+        _flow_doc(**{field: ["clerk", "clerk"]})
+
+
+def test_franklin_rent_escrow_is_separate_from_eviction():
+    """Rent escrow is its own topic (#1387): its clerks show only there, and
+    the guide for a tenant with no case yet doesn't bring it up."""
+    flows = {
+        key[1:]: flow
+        for key, flow in corpus_load().flows.items()
+        if key[0] == "franklin-county-oh"
+    }
+    # A flow that lists no contacts shows them all, the escrow clerks too.
+    assert {
+        key
+        for key, flow in flows.items()
+        if not flow.contacts or "rent_escrow_clerks" in flow.contacts
+    } == {("rent-escrow", "tenant")}
+    before_filing = flows[("eviction", "tenant-before-filing")]
+    assert "escrow" not in before_filing.model_dump_json().lower()
 
 
 # Contact address and hours
