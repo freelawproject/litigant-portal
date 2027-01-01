@@ -2116,6 +2116,14 @@ def _choose(**chosen):
     TopicFlow.objects.filter(topic__slug=TOPIC, slug=ROLE).update(**chosen)
 
 
+def _resource_links(client):
+    """Every link in the page's resource list, in order."""
+    flat = _flat(client.get(URL, {"component": "resources"}))
+    section = flat[flat.index('<section id="resources"') :]
+    section = section[: section.index("</ul>")]
+    return re.findall(r'<a [^>]*href="([^"]+)"[^>]*>', section)
+
+
 @pytest.mark.postgres
 def test_a_flow_shows_only_the_contacts_it_chooses(client, synced):
     _choose(contacts=["aid"])
@@ -2131,9 +2139,7 @@ def test_a_flow_shows_only_the_contacts_it_chooses(client, synced):
 @pytest.mark.postgres
 def test_a_flow_shows_only_the_resources_it_chooses(client, synced):
     _choose(resources=["rules"])
-    flat = _flat(client.get(URL, {"component": "resources"}))
-    assert "https://rules.example" in flat
-    assert "https://help.example" not in flat
+    assert _resource_links(client) == ["https://rules.example"]
 
 
 @pytest.mark.postgres
@@ -2148,10 +2154,10 @@ def test_a_flow_shows_its_chosen_entries_in_the_order_it_lists_them(
         client.get(f"{DOWNLOAD_URL}contacts/").content.decode()
     )
     assert [card.fn.value for card in cards] == ["Legal Aid", "Clerk of Court"]
-    flat = _flat(client.get(URL, {"component": "resources"}))
-    assert flat.index("https://rules.example") < flat.index(
-        "https://help.example"
-    )
+    assert _resource_links(client) == [
+        "https://rules.example",
+        "https://help.example",
+    ]
 
 
 @pytest.mark.postgres
