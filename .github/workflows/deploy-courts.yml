@@ -117,7 +117,7 @@ jobs:
       TEMP_POD: temp-pod-${{ needs.plan.outputs.tag }}
     steps:
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::${{ matrix.account }}:role/${{ matrix.court }}-github-deploy
           aws-region: ${{ matrix.region }}
