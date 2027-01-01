@@ -52,6 +52,7 @@ def _make_corpus(
     alpha_layout=None,
     alpha_handoff=None,
     alpha_contacts=None,
+    alpha_chosen=None,
     alpha_branding=None,
     alpha_terms_addendum=None,
 ):
@@ -141,6 +142,7 @@ def _make_corpus(
                 }
             ],
             "packet": [{"form": "license"}],
+            **(alpha_chosen or {}),
         }
     }
     if include_beta:
@@ -524,6 +526,31 @@ class LayoutSyncTests(CorpusSyncTests):
         )
         self._sync(_make_corpus(), court=None)
         self.assertEqual(self._alpha_layout(), self.DEFAULT_LAYOUT)
+
+
+@pytest.mark.postgres
+class ChosenEntriesSyncTests(CorpusSyncTests):
+    """The contacts and resources a flow chooses to show (#1233)."""
+
+    def _alpha_chosen(self):
+        flow = TopicFlow.objects.get(topic__slug="pets", slug="standard")
+        return flow.contacts, flow.resources
+
+    def test_chosen_entries_are_stored_and_dropping_them_clears_them(self):
+        self._sync(
+            _make_corpus(
+                alpha_chosen={
+                    "contacts": ["alpha_help"],
+                    "resources": ["alpha_guide"],
+                }
+            ),
+            court=None,
+        )
+        self.assertEqual(
+            self._alpha_chosen(), (["alpha_help"], ["alpha_guide"])
+        )
+        self._sync(_make_corpus(), court=None)
+        self.assertEqual(self._alpha_chosen(), ([], []))
 
 
 @pytest.mark.postgres

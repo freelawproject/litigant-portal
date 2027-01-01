@@ -479,7 +479,9 @@ class HandoffSchema(BaseSchema):
 class FlowSchema(BaseSchema):
     """Populates a ``TopicFlow`` row. ``layout`` orders the page: section
     ids and block names, every section exactly once. Absent, the page is
-    every section in order and then the blocks."""
+    every section in order and then the blocks. ``contacts`` and
+    ``resources`` pick which of the court's entries the page shows, in that
+    order, by id. Absent, it shows all of them."""
 
     name: str = Field(min_length=1)
     enabled: bool = False
@@ -491,15 +493,22 @@ class FlowSchema(BaseSchema):
     packet: list[PacketEntrySchema] = []
     deadlines: list[DeadlineSchema] = []
     links: list[LinkSchema] = []
+    contacts: list[SlugField] = []
+    resources: list[SlugField] = []
 
-    _layout_none = field_validator("layout", mode="before")(
-        _none_is_empty(list)
-    )
+    _lists_none = field_validator(
+        "layout", "contacts", "resources", mode="before"
+    )(_none_is_empty(list))
 
     @property
     def resolved_layout(self) -> list[str]:
         """The authored layout, or the default when none is authored."""
         return list(self.layout) or default_layout(s.id for s in self.sections)
+
+    @property
+    def court_entry_ids(self) -> list[str]:
+        """The court contacts and resources this flow chooses, by id."""
+        return [*self.contacts, *self.resources]
 
     def unasked_decision_variables(self, variables) -> list[str]:
         """
@@ -574,7 +583,8 @@ class FlowSchema(BaseSchema):
         - every section id appears exactly once
         - every block name appears at most once
         - a block the flow has content for (question groups, packet
-          entries, deadlines) appears, or that content never renders
+          entries, deadlines, chosen contacts or resources) appears, or
+          that content never renders
         - a placed interview block has at least one question group
         """
         if not self.layout:
@@ -596,6 +606,8 @@ class FlowSchema(BaseSchema):
             "interview": self.interview,
             "packet": self.packet,
             "calendar": self.deadlines,
+            "contacts": self.contacts,
+            "resources": self.resources,
         }
         unplaced = sorted(
             block
@@ -610,6 +622,14 @@ class FlowSchema(BaseSchema):
             raise ValueError(
                 "layout places interview but has no question groups"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _no_duplicate_court_entries(self):
+        """Validates:
+        - each contact and resource is chosen at most once
+        """
+        _duplicate_ids("flow contacts and resources", self.court_entry_ids)
         return self
 
     @model_validator(mode="after")
@@ -855,6 +875,7 @@ class CorpusSchema(BaseSchema):
         - contact and resource ids are unique across every court, because
           the sync upserts them globally and multi-court mode loads them all
         - no topic takes the reserved ``court`` slug
+        - every contact and resource a flow chooses belongs to its court
         """
         owners: dict[str, list[str]] = {}
         for court_slug, court in sorted(self.courts.items()):
@@ -872,6 +893,18 @@ class CorpusSchema(BaseSchema):
                     f"court {court_slug}: topic slug {topic_slug!r} is "
                     "reserved for court-level citations"
                 )
+        for key, flow in sorted(self.flows.items()):
+            court = self.courts[key[0]]
+            for scope, chosen, entries in (
+                ("contacts", flow.contacts, court.contacts),
+                ("resources", flow.resources, court.resources),
+            ):
+                unknown = sorted(set(chosen) - {entry.id for entry in entries})
+                if unknown:
+                    raise ValueError(
+                        f"flow {'/'.join(key)}: {scope} not defined by its "
+                        f"court: {unknown}"
+                    )
         return self
 
     @model_validator(mode="after")

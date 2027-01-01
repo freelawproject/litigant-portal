@@ -24,6 +24,22 @@ layout:
   - contacts
   - resources
 
+# Which of the court's contacts and resources this page shows, in order (#1233).
+contacts:
+  - court_clerk
+  - self_help_center
+  - service_bailiff
+  - cba_referral
+  - lasco
+
+resources:
+  - orc_1923
+  - orc_5321_05
+  - fcmc_faq
+  - fcmc_civil_forms
+  - fcmc_fee_waiver_affidavit
+  - fcmc_case_search
+
 # Each id is a citation target stored in user threads. Add ids, never rename them.
 sections:
   - id: overview

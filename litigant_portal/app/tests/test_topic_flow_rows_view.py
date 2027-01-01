@@ -2112,6 +2112,54 @@ def test_contacts_download_uid_names_the_flow_and_the_contact_key(
     ]
 
 
+def _choose(**chosen):
+    TopicFlow.objects.filter(topic__slug=TOPIC, slug=ROLE).update(**chosen)
+
+
+def _resource_links(client):
+    """Every link in the page's resource list, in order."""
+    flat = _flat(client.get(URL, {"component": "resources"}))
+    section = flat[flat.index('<section id="resources"') :]
+    section = section[: section.index("</ul>")]
+    return re.findall(r'<a [^>]*href="([^"]+)"[^>]*>', section)
+
+
+@pytest.mark.postgres
+def test_a_flow_shows_only_the_contacts_it_chooses(client, synced):
+    _choose(contacts=["aid"])
+    flat = _flat(client.get(URL, {"component": "contacts"}))
+    assert "Legal Aid" in flat
+    assert "Clerk of Court" not in flat
+    cards = vobject.readComponents(
+        client.get(f"{DOWNLOAD_URL}contacts/").content.decode()
+    )
+    assert [card.fn.value for card in cards] == ["Legal Aid"]
+
+
+@pytest.mark.postgres
+def test_a_flow_shows_only_the_resources_it_chooses(client, synced):
+    _choose(resources=["rules"])
+    assert _resource_links(client) == ["https://rules.example"]
+
+
+@pytest.mark.postgres
+def test_a_flow_shows_its_chosen_entries_in_the_order_it_lists_them(
+    client, synced
+):
+    # The reverse of the court's order.
+    _choose(contacts=["aid", "clerk"], resources=["rules", "self-help"])
+    flat = _flat(client.get(URL, {"component": "contacts"}))
+    assert flat.index("Legal Aid") < flat.index("Clerk of Court")
+    cards = vobject.readComponents(
+        client.get(f"{DOWNLOAD_URL}contacts/").content.decode()
+    )
+    assert [card.fn.value for card in cards] == ["Legal Aid", "Clerk of Court"]
+    assert _resource_links(client) == [
+        "https://rules.example",
+        "https://help.example",
+    ]
+
+
 @pytest.mark.postgres
 def test_download_of_an_unknown_output_is_404(client, synced):
     # Only the two output block names download; a section key is not an id.

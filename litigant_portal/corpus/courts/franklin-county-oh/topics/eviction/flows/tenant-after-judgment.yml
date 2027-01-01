@@ -43,6 +43,21 @@ layout:
   - contacts
   - resources
 
+# Which of the court's contacts this page shows, in order (#1233).
+contacts:
+  - court_clerk
+  - self_help_center
+  - duty_room
+  - columbus_311
+  - columbus_tenant_hotline
+  - homeless_hotline
+  - handson_211
+  - fabco
+  - service_bailiff
+  - lasco
+  - urban_league
+  - cba_referral
+
 # Each id is a citation target stored in user threads. Add ids, never rename them.
 sections:
   - id: overview
